@@ -124,4 +124,38 @@ describe('quality checks', () => {
     expect(report.checks.find((check) => check.id === 'stitches-present')!.status).toBe('fail');
     expect(report.score).toBeLessThan(100);
   });
+
+  it('supports zigzag underlay roles, connection anchors, trimAfter and stopAfter', () => {
+    const scene = buildScene({ densityMm: 0.5 });
+    scene.embroideryObject.parameters.underlay = 'zigzag';
+    scene.embroideryObject.startPoint = { x: 30, y: 30 };
+    scene.embroideryObject.endPoint = { x: 50, y: 50 };
+    scene.embroideryObject.trimAfter = true;
+    scene.embroideryObject.stopAfter = true;
+    const result = digitize({ design: scene.design, embroidery: scene.embroidery });
+    const underlay = result.stitches.filter((stitch) => stitch.kind === 'normal' && stitch.role === 'underlay');
+    const top = result.stitches.filter((stitch) => stitch.kind === 'normal' && stitch.role === 'top');
+    expect(underlay.length).toBeGreaterThan(0);
+    expect(top.length).toBeGreaterThan(0);
+    expect(result.stats.trim).toBeGreaterThanOrEqual(1);
+    expect(result.stats.stops).toBe(1);
+    expect(result.stitches.some((stitch) => stitch.kind === 'jump' && stitch.x === 30 && stitch.y === 30)).toBe(true);
+    expect(result.stitches.some((stitch) => stitch.kind === 'jump' && stitch.x === 50 && stitch.y === 50)).toBe(true);
+  });
+
+  it('detects a mismatched stored fingerprint during determinism recheck', () => {
+    const scene = buildScene();
+    const result = digitize({ design: scene.design, embroidery: scene.embroidery });
+    const report = runQualityChecks({
+      design: scene.design,
+      embroidery: scene.embroidery,
+      stitches: result.stitches,
+      colorBlocks: result.colorBlocks,
+      checkDeterminism: true,
+      expectedFingerprint: 'stale-fingerprint',
+    });
+    const determinism = report.checks.find((check) => check.id === 'determinism')!;
+    expect(determinism.status).toBe('fail');
+    expect(determinism.detail).toMatch(/不一致/);
+  });
 });

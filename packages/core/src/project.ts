@@ -6,15 +6,21 @@ import { EMBROIDERY_SCHEMA_VERSION, createEmbroideryDocument } from './embroider
 import type { ColorBlock, Stitch, StitchKind } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import { fnv1a64 } from './ids.js';
+import type { EngineRunMeta, ValidationIssue } from './engine.js';
+import type { QualityReport } from './quality.js';
 
 export const PROJECT_FORMAT = 'aemb-project';
 export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_RUNTIME_SCHEMA_VERSION = 1;
+export const PROJECT_VERSION_SCHEMA_VERSION = 1;
 
 export const PROJECT_ENTRY = {
   manifest: 'manifest.json',
   design: 'design.json',
   embroidery: 'embroidery.json',
   stitches: 'stitches.json',
+  runtime: 'runtime.json',
+  versions: 'history/versions.json',
   checksums: 'checksums.json',
   readme: 'README.txt',
   assetsDir: 'assets/',
@@ -42,8 +48,8 @@ export type StitchFile = {
   origin: 'top-left';
   yAxis: 'down';
   kinds: StitchKind[];
-  /** [x, y, kindIndex, sourceObjectId?] tuples in millimetres. */
-  data: Array<[number, number, number, string?]>;
+  /** [x, y, kindIndex, sourceObjectId?, role?] tuples in millimetres. */
+  data: Array<[number, number, number, string?, ('underlay' | 'top')?]>;
   blocks?: ColorBlock[];
 };
 
@@ -53,6 +59,30 @@ export type QualityReportFile = {
   report: unknown;
 };
 
+export type ProjectRuntimeState = {
+  schemaVersion: typeof PROJECT_RUNTIME_SCHEMA_VERSION;
+  run: EngineRunMeta | null;
+  quality: QualityReport | null;
+  validation: ValidationIssue[];
+  warnings: string[];
+  /** True when design/parameters were edited after the last successful digitize. */
+  stitchesStale?: boolean;
+};
+
+/**
+ * Design/embroidery snapshot for rollback. Stitches are intentionally not
+ * duplicated here: the deterministic engine regenerates them from the version
+ * parameters, keeping the file much smaller than full project snapshots.
+ */
+export type ProjectVersion = {
+  schemaVersion: typeof PROJECT_VERSION_SCHEMA_VERSION;
+  id: string;
+  label: string;
+  createdAt: string;
+  design: DesignDocument;
+  embroidery: EmbroideryDocument;
+};
+
 export type ProjectSnapshot = {
   manifest: ProjectManifest;
   design: DesignDocument;
@@ -60,6 +90,10 @@ export type ProjectSnapshot = {
   stitches: Stitch[];
   colorBlocks: ColorBlock[];
   reports: QualityReportFile[];
+  /** Last engine/quality metadata, persisted in runtime.json so reopening a project does not lose audit data. */
+  runtime?: ProjectRuntimeState;
+  /** Design-level history used by the version panel; persisted in history/versions.json. */
+  versions?: ProjectVersion[];
 };
 
 export type ProjectWarning = { code: string; message: string };
@@ -110,12 +144,13 @@ export function encodeStitchFile(
     yAxis: 'down',
     kinds: STITCH_KINDS,
     data: stitches.map((stitch) => {
-      const row: [number, number, number, string?] = [
+      const row: [number, number, number, string?, ('underlay' | 'top')?] = [
         round(stitch.x, 4),
         round(stitch.y, 4),
         index.get(stitch.kind) ?? 0,
       ];
-      if (stitch.sourceObjectId) row[3] = stitch.sourceObjectId;
+      if (stitch.sourceObjectId || stitch.role) row[3] = stitch.sourceObjectId ?? '';
+      if (stitch.role) row[4] = stitch.role;
       return row;
     }),
     blocks: colorBlocks.map((block) => ({ ...block })),
@@ -125,10 +160,11 @@ export function encodeStitchFile(
 export function decodeStitchFile(file: StitchFile): { stitches: Stitch[]; colorBlocks: ColorBlock[] } {
   const kinds = file.kinds && file.kinds.length > 0 ? file.kinds : STITCH_KINDS;
   const stitches = file.data.map((row) => {
-    const [x, y, kindIndex, sourceObjectId] = row;
+    const [x, y, kindIndex, sourceObjectId, role] = row;
     const kind = kinds[kindIndex] ?? 'normal';
     const stitch: Stitch = { x: Number(x), y: Number(y), kind };
     if (sourceObjectId) stitch.sourceObjectId = sourceObjectId;
+    if (role === 'underlay' || role === 'top') stitch.role = role;
     return stitch;
   });
   return { stitches, colorBlocks: file.blocks ?? [] };
@@ -151,12 +187,18 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
   files[PROJECT_ENTRY.stitches] = strToU8(
     JSON.stringify(
       encodeStitchFile(project.stitches, project.colorBlocks, {
-        id: 'builtin-digitizer',
-        version: '0.1.0',
-        fingerprint: project.manifest.id,
+        id: project.runtime?.run?.engineId ?? 'builtin-digitizer',
+        version: project.runtime?.run?.engineVersion ?? '0.1.0',
+        fingerprint: project.runtime?.run?.fingerprint ?? project.manifest.id,
       }),
     ),
   );
+  if (project.runtime) {
+    files[PROJECT_ENTRY.runtime] = strToU8(JSON.stringify(project.runtime, null, 2));
+  }
+  if (project.versions && project.versions.length > 0) {
+    files[PROJECT_ENTRY.versions] = strToU8(JSON.stringify(project.versions, null, 2));
+  }
   for (const report of project.reports) {
     files[`${PROJECT_ENTRY.reportsDir}${report.id}.json`] = strToU8(JSON.stringify(report, null, 2));
   }
@@ -198,10 +240,15 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   if (!manifestBytes) throw new Error('Project is missing manifest.json.');
   const manifest = JSON.parse(strFromU8(manifestBytes)) as ProjectManifest;
   if (manifest.format !== PROJECT_FORMAT) throw new Error(`Unexpected project format: ${String(manifest.format)}`);
-  if (!Number.isFinite(manifest.schemaVersion)) throw new Error('Project manifest has no schemaVersion.');
+  if (!Number.isInteger(manifest.schemaVersion)) throw new Error('Project manifest has no valid integer schemaVersion.');
   if (manifest.schemaVersion > PROJECT_SCHEMA_VERSION) {
     throw new Error(
       `Project schemaVersion ${manifest.schemaVersion} is newer than this app supports (${PROJECT_SCHEMA_VERSION}). Update the app instead of converting.`,
+    );
+  }
+  if (manifest.schemaVersion < 1) {
+    throw new Error(
+      `Project schemaVersion ${manifest.schemaVersion} is invalid or too old; no migration path is registered for it.`,
     );
   }
 
@@ -235,16 +282,91 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   const design = JSON.parse(strFromU8(designBytes)) as DesignDocument;
   const embroidery = JSON.parse(strFromU8(embroideryBytes)) as EmbroideryDocument;
   const stitchFile = JSON.parse(strFromU8(stitchBytes)) as StitchFile;
-  if (design.schemaVersion > PROJECT_SCHEMA_VERSION || embroidery.schemaVersion > EMBROIDERY_SCHEMA_VERSION) {
-    throw new Error('Project documents use a newer schema than this app supports.');
+  if (!design || !Array.isArray(design.objects) || !design.assets || typeof design.assets !== 'object') {
+    throw new Error('Project design.json is malformed: objects/assets are missing.');
+  }
+  if (!embroidery || !Array.isArray(embroidery.objects) || !Array.isArray(embroidery.threadPalette)) {
+    throw new Error('Project embroidery.json is malformed: objects/threadPalette are missing.');
+  }
+  if (!stitchFile || !Array.isArray(stitchFile.data)) {
+    throw new Error('Project stitches.json is malformed: stitch data is missing.');
+  }
+  if (design.schemaVersion !== PROJECT_SCHEMA_VERSION) {
+    throw new Error(`Design schemaVersion ${String(design.schemaVersion)} is unsupported by this app (${PROJECT_SCHEMA_VERSION}).`);
+  }
+  if (embroidery.schemaVersion !== EMBROIDERY_SCHEMA_VERSION) {
+    throw new Error(
+      `Embroidery schemaVersion ${String(embroidery.schemaVersion)} is unsupported by this app (${EMBROIDERY_SCHEMA_VERSION}).`,
+    );
+  }
+  if (stitchFile.schemaVersion !== PROJECT_SCHEMA_VERSION) {
+    throw new Error(`Stitch schemaVersion ${String(stitchFile.schemaVersion)} is unsupported by this app (${PROJECT_SCHEMA_VERSION}).`);
   }
   const { stitches, colorBlocks } = decodeStitchFile(stitchFile);
   // Assets are stored both inline (design.json) and as binary package members.
+  // Older or hand-edited packages may only have the binary member; recover it when possible.
   for (const asset of Object.values(design.assets)) {
-    if (typeof asset.dataBase64 !== 'string' || asset.dataBase64.length === 0) {
+    if (typeof asset.dataBase64 === 'string' && asset.dataBase64.length > 0) continue;
+    const memberPrefix = `${PROJECT_ENTRY.assetsDir}${asset.id}.`;
+    const member = files.find((path) => path.startsWith(memberPrefix));
+    const data = member ? unzipped[member] : undefined;
+    if (data) {
+      asset.dataBase64 = bytesToBase64(data);
+      warnings.push({ code: 'asset-recovered', message: `Asset ${asset.id} recovered from package member ${member}.` });
+    } else {
       warnings.push({ code: 'asset-missing-data', message: `Asset ${asset.id} has no inline payload.` });
     }
   }
+
+  let versions: ProjectVersion[] | undefined;
+  const versionBytes = unzipped[PROJECT_ENTRY.versions];
+  if (versionBytes) {
+    try {
+      const parsed = JSON.parse(strFromU8(versionBytes)) as ProjectVersion[];
+      if (Array.isArray(parsed)) {
+        versions = parsed
+          .filter(
+            (version) =>
+              version &&
+              version.schemaVersion === PROJECT_VERSION_SCHEMA_VERSION &&
+              typeof version.id === 'string' &&
+              typeof version.label === 'string' &&
+              version.design &&
+              Array.isArray(version.design.objects) &&
+              version.embroidery &&
+              Array.isArray(version.embroidery.objects),
+          )
+          .slice(-60);
+      } else {
+        warnings.push({ code: 'bad-versions', message: 'history/versions.json is not an array; version history ignored.' });
+      }
+    } catch {
+      warnings.push({ code: 'bad-versions', message: 'history/versions.json is not valid JSON; version history ignored.' });
+    }
+  }
+
+  let runtime: ProjectRuntimeState | undefined;
+  const runtimeBytes = unzipped[PROJECT_ENTRY.runtime];
+  if (runtimeBytes) {
+    try {
+      const parsed = JSON.parse(strFromU8(runtimeBytes)) as ProjectRuntimeState;
+      if (parsed && typeof parsed === 'object' && parsed.schemaVersion === PROJECT_RUNTIME_SCHEMA_VERSION) {
+        runtime = {
+          schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION,
+          run: parsed.run ?? null,
+          quality: parsed.quality ?? null,
+          validation: Array.isArray(parsed.validation) ? parsed.validation : [],
+          warnings: Array.isArray(parsed.warnings) ? parsed.warnings.filter((item) => typeof item === 'string') : [],
+          stitchesStale: Boolean(parsed.stitchesStale),
+        };
+      } else {
+        warnings.push({ code: 'bad-runtime', message: 'runtime.json has an unsupported schema; runtime metadata ignored.' });
+      }
+    } catch {
+      warnings.push({ code: 'bad-runtime', message: 'runtime.json is not valid JSON; runtime metadata ignored.' });
+    }
+  }
+
   const reports: QualityReportFile[] = [];
   for (const path of files) {
     if (!path.startsWith(PROJECT_ENTRY.reportsDir) || !path.endsWith('.json')) continue;
@@ -257,7 +379,16 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   }
 
   return {
-    project: { manifest, design, embroidery, stitches, colorBlocks, reports },
+    project: {
+      manifest,
+      design,
+      embroidery,
+      stitches,
+      colorBlocks,
+      reports,
+      ...(runtime ? { runtime } : {}),
+      ...(versions && versions.length > 0 ? { versions } : {}),
+    },
     warnings,
     files,
   };

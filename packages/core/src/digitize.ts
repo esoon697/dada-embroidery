@@ -108,12 +108,23 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
   const stitchLength = clamp(density * 8, 2, 4);
   const height = rotatedBounds.maxY - rotatedBounds.minY;
   if (height <= 0) return;
-  const rowCount = Math.max(1, Math.ceil(height / density));
+  let phaseShift = 0;
+  if (parameters.directionCenterMm) {
+    const rotatedCenter = rotatePoint(parameters.directionCenterMm, center, -angle);
+    const delta = rotatedCenter.y - center.y;
+    const normalized = ((delta % density) + density) % density;
+    // Keep the first row within one row-spacing of the top edge; moving the
+    // direction line shifts the scanline phase exactly like a fill origin.
+    phaseShift = normalized > density / 2 ? normalized - density : normalized;
+  }
+  const startY = rotatedBounds.minY + density * 0.5 + phaseShift;
+  const rowCount = Math.max(1, Math.ceil(height / density) + 2);
   let firstRow = true;
   let previousEnd: Vec2 | null = null;
   for (let row = 0; row < rowCount; row += 1) {
-    const y = rotatedBounds.minY + density * (row + 0.5);
+    const y = startY + density * row;
     if (y > rotatedBounds.maxY) break;
+    if (y < rotatedBounds.minY) continue;
     const spans = spansAt(rotated, y);
     if (spans.length === 0) continue;
     const ordered = row % 2 === 0 ? spans : [...spans].reverse();
@@ -178,6 +189,8 @@ export function satinRings(
   const spacing = clamp(parameters.satinSpacingMm, 0.25, 1.2);
   const length = bounds.maxX - bounds.minX;
   if (length <= 0) return;
+  const leanRad = ((parameters.satinLeanDeg ?? 0) * Math.PI) / 180;
+  const tanLean = Math.tan(leanRad);
   const stationCount = Math.max(2, Math.ceil(length / spacing));
   const stations: Array<{ x: number; y0: number; y1: number }> = [];
   for (let i = 0; i <= stationCount; i += 1) {
@@ -188,7 +201,21 @@ export function satinRings(
     for (const span of spans) {
       if (span[1] - span[0] > widest[1] - widest[0]) widest = span;
     }
-    stations.push({ x, y0: widest[0], y1: widest[1] });
+    let y0 = widest[0];
+    let y1 = widest[1];
+    if (Math.abs(tanLean) > 1e-6) {
+      const width = widest[1] - widest[0];
+      const shift = (width / 2) * tanLean;
+      const topSpans = verticalSpans(rotated, x - shift);
+      const bottomSpans = verticalSpans(rotated, x + shift);
+      const top = topSpans[0];
+      const bottom = bottomSpans[bottomSpans.length - 1];
+      if (top && bottom) {
+        y0 = top[0];
+        y1 = bottom[1];
+      }
+    }
+    stations.push({ x, y0, y1 });
   }
   if (stations.length < 2) return;
   let maxWidth = 0;
@@ -231,6 +258,41 @@ function verticalSpans(rings: RingSet, x: number): Array<[number, number]> {
   return spans;
 }
 
+function zigzagUnderlay(
+  builder: StitchBuilder,
+  rings: RingSet,
+  angleDeg: number,
+  spacingMm = 0.8,
+): void {
+  if (rings.length === 0) return;
+  const bounds = boundsOfRings(rings);
+  const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+  const rotated = rotateRings(rings, angleDeg, center);
+  const rotatedBounds = boundsOfRings(rotated);
+  const height = rotatedBounds.maxY - rotatedBounds.minY;
+  if (height <= 0) return;
+  const spacing = clamp(spacingMm, 0.4, 1.2);
+  const rowCount = Math.max(2, Math.ceil(height / spacing));
+  let started = false;
+  for (let row = 0; row <= rowCount; row += 1) {
+    const y = rotatedBounds.minY + (height * row) / rowCount;
+    const spans = spansAt(rotated, y);
+    if (spans.length === 0) continue;
+    let widest = spans[0]!;
+    for (const span of spans) {
+      if (span[1] - span[0] > widest[1] - widest[0]) widest = span;
+    }
+    const local = { x: row % 2 === 0 ? widest[0] : widest[1], y };
+    const point = unrotate(local, angleDeg, center);
+    if (!started) {
+      builder.jumpTo(point.x, point.y);
+      started = true;
+    } else {
+      builder.stitchTo(point.x, point.y);
+    }
+  }
+}
+
 function withUnderlay(
   builder: StitchBuilder,
   rings: RingSet,
@@ -238,22 +300,23 @@ function withUnderlay(
   stitchType: StitchType,
   addWarning: (message: string) => void,
 ): void {
-  if (parameters.underlay === 'none') return;
-  if (parameters.underlay === 'edge' && stitchType !== 'running') {
-    edgeUnderlay(builder, rings[0]!, Math.min(0.8, parameters.densityMm * 2));
+  if (stitchType !== 'running' && parameters.underlay !== 'none') {
+    builder.setRole('underlay');
+    if (parameters.underlay === 'edge') {
+      edgeUnderlay(builder, rings[0]!, Math.min(0.8, parameters.densityMm * 2));
+    }
+    if (parameters.underlay === 'center') {
+      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm);
+    }
+    if (parameters.underlay === 'zigzag') {
+      zigzagUnderlay(builder, rings, parameters.angleDeg, Math.min(1, parameters.densityMm * 2));
+    }
+    if (stitchType === 'satin' && parameters.underlay === 'edge') {
+      // Satin columns typically need a center underlay; add one in addition to the edge run.
+      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm);
+    }
   }
-  if (parameters.underlay === 'center' && stitchType !== 'running') {
-    centerUnderlay(
-      builder,
-      rings,
-      stitchType === 'satin' ? parameters.angleDeg : parameters.angleDeg,
-      parameters.runningStitchLengthMm,
-    );
-  }
-  if (stitchType === 'satin' && parameters.underlay === 'edge') {
-    // Satin columns typically need a center underlay; add one in addition to the edge run.
-    centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm);
-  }
+  builder.setRole('top');
   void addWarning;
 }
 
@@ -288,7 +351,18 @@ function generateObject(
 export type DigitizeOptions = {
   engineId?: string;
   engineVersion?: string;
+  /** Cooperative cancellation checked between objects by synchronous callers. */
+  signal?: AbortSignal;
+  /** Progress callback for async wrappers/workers. */
+  onProgress?: (value: number) => void;
 };
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) return;
+  const error = new Error('Digitizing cancelled');
+  error.name = 'AbortError';
+  throw error;
+}
 
 /**
  * Deterministic full or partial stitch generation. The same design, parameters
@@ -354,8 +428,11 @@ export function digitize(
 
   let previousThread: string | null = null;
   let isFirstObject = true;
+  options.onProgress?.(0.1);
+  let processed = 0;
 
   for (const embroideryObject of embroideryObjects) {
+    throwIfAborted(options.signal);
     const path = designById.get(embroideryObject.designObjectId);
     if (!path || path.type !== 'path') {
       addWarning(`Embroidery object ${embroideryObject.id} has no matching path design object.`);
@@ -363,14 +440,27 @@ export function digitize(
     }
     const thread = getThread(request.embroidery, embroideryObject.threadColorId);
     if (previousThread !== null && previousThread !== thread.id) {
+      // A thread change always cuts; trimBefore only controls same-thread joins.
       builder.trim();
-    } else if (!isFirstObject && previousThread === thread.id) {
+    } else if (!isFirstObject && previousThread === thread.id && embroideryObject.trimBefore !== false) {
       builder.trim();
     }
     builder.setThread(thread.id);
+    if (embroideryObject.startPoint) {
+      builder.setRole('top');
+      builder.jumpTo(embroideryObject.startPoint.x, embroideryObject.startPoint.y);
+    }
     generateObject(builder, path, embroideryObject, addWarning);
+    if (embroideryObject.endPoint) {
+      builder.setRole('top');
+      builder.jumpTo(embroideryObject.endPoint.x, embroideryObject.endPoint.y);
+    }
+    if (embroideryObject.trimAfter) builder.trim();
+    if (embroideryObject.stopAfter) builder.stop();
     previousThread = thread.id;
     isFirstObject = false;
+    processed += 1;
+    options.onProgress?.(0.1 + 0.8 * (processed / Math.max(1, embroideryObjects.length)));
     if (!embroideryObject.provenance) {
       embroideryObject.provenance = {
         engineId: options.engineId ?? BUILTIN_ENGINE_ID,
@@ -385,6 +475,7 @@ export function digitize(
     }
   }
 
+  throwIfAborted(options.signal);
   builder.end();
   const stitchDocument = builder.finish(Date.now() - started);
   const totalStitches = stitchDocument.statistics.total;

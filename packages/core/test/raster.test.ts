@@ -48,7 +48,7 @@ describe('raster trace', () => {
       expect(bounds.maxX).toBeLessThanOrEqual(120);
       expect(bounds.minY).toBeGreaterThanOrEqual(0);
       expect(bounds.maxY).toBeLessThanOrEqual(120);
-      expect(object.sourceRef?.assetId).toBe('ast_test');
+      expect(object.sourceRef.kind === 'raster-trace' ? object.sourceRef.assetId : undefined).toBe('ast_test');
     }
   });
 
@@ -59,6 +59,36 @@ describe('raster trace', () => {
     const first = rasterToObjects(image, options);
     const second = rasterToObjects(image, options);
     expect(second.objects.map((object) => object.rings)).toEqual(first.objects.map((object) => object.rings));
+  });
+
+  it('applies a normalised crop before tracing', () => {
+    const image = blank(40, 40);
+    fillRect(image, 0, 0, 20, 40, [220, 30, 30]);
+    fillRect(image, 20, 0, 20, 40, [30, 60, 220]);
+    const full = rasterToObjects(image, {
+      assetId: 'ast_full',
+      canvasWidthMm: 100,
+      canvasHeightMm: 100,
+      maxColors: 3,
+      minAreaPx: 20,
+      quantize: { removeBackground: false },
+    });
+    const cropped = rasterToObjects(image, {
+      assetId: 'ast_crop',
+      canvasWidthMm: 100,
+      canvasHeightMm: 100,
+      maxColors: 3,
+      minAreaPx: 20,
+      crop: { x: 0.5, y: 0, width: 0.5, height: 1 },
+      quantize: { removeBackground: false },
+    });
+    expect(full.objects.length).toBeGreaterThanOrEqual(2);
+    expect(cropped.quantized.width).toBe(20);
+    expect(cropped.quantized.height).toBe(40);
+    expect(cropped.objects.length).toBeGreaterThanOrEqual(1);
+    for (const object of cropped.objects) {
+      expect(object.fillColor).toBe('#1e3cdc');
+    }
   });
 
   it('rejects an image without pixels', () => {

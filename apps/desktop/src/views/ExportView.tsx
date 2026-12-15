@@ -6,7 +6,7 @@ import { estimateSewSeconds, estimateThreadMm, formatDuration, formatMm, formatN
 
 export function ExportView(): JSX.Element {
   const state = useWorkspace();
-  const { project, quality, run, lastExport, filePath, busy, validation, warnings, appInfo } = state;
+  const { project, quality, run, lastExport, filePath, busy, validation, warnings, appInfo, stitchStale } = state;
   const stats = useProjectStats();
   const [exporting, setExporting] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
@@ -82,20 +82,31 @@ export function ExportView(): JSX.Element {
                   <div className="kv"><span>质量检查</span><Badge tone={quality && !quality.passed ? 'fail' : 'ok'}>{quality ? `${passCount}/${quality.checks.length} 通过` : '未检查'}</Badge></div>
                   <div className="kv"><span>阻断问题</span><strong>{failCount}</strong></div>
                 </div>
+                {stitchStale ? (
+                  <div className="inline-warning">
+                    <Icon name="alert" />
+                    <span>设计或参数已修改，当前针迹已过期。请先回到制版页重新生成，再导出机器文件。</span>
+                  </div>
+                ) : null}
                 {quality && !quality.passed ? (
                   <div className="inline-warning">
                     <Icon name="alert" />
                     <span>质量检查存在未通过项，导出前建议逐项处理。</span>
                   </div>
                 ) : null}
-                <Button variant="gold" size="lg" onClick={() => void handleExport()} disabled={busy !== null || exporting}>
-                  <Icon name="download" /> {exporting ? '生成并校验中…' : '导出 .DST 文件'}
+                <Button variant="gold" size="lg" onClick={() => void handleExport()} disabled={busy !== null || exporting || stitchStale}>
+                  <Icon name="download" /> {exporting ? '生成并校验中…' : stitchStale ? '针迹已过期，请先重新制版' : '导出 .DST 文件'}
                 </Button>
+                {stitchStale ? (
+                  <Button variant="secondary" onClick={() => void state.actions.digitize()} disabled={busy !== null}>
+                    <Icon name="needle" /> 立即重新制版
+                  </Button>
+                ) : null}
                 <Button variant="secondary" onClick={() => void handleSaveReport()} disabled={busy !== null || savingReport}>
                   <Icon name="file" /> {savingReport ? '保存中…' : '保存质检 / 导出报告 JSON'}
                 </Button>
                 <p className="muted small">
-                  DST 导出后会自动回读文件头与针数；只有回读结果与导出记录一致时才标记为已验证。
+                  DST 导出后会用严格回读校验文件头、普通针数、剪线、换色/停止事件；任一项不一致都会标记为未验证并写入报告。
                 </p>
               </>
             ) : (
@@ -110,9 +121,12 @@ export function ExportView(): JSX.Element {
 
         <Panel title="导出前检查清单" subtitle="来自制版与质量引擎的原始判定">
           <ul className="check-list check-list--compact">
-            <li className={`check check--${hasStitches ? 'pass' : 'fail'}`}>
-              <span className="check-icon"><Icon name={hasStitches ? 'check' : 'cross'} /></span>
-              <div><strong>针迹已生成</strong><p>{hasStitches ? `${formatNumber(stitches.length)} 针已就绪` : '尚未制版'}</p></div>
+            <li className={`check check--${hasStitches && !stitchStale ? 'pass' : 'fail'}`}>
+              <span className="check-icon"><Icon name={hasStitches && !stitchStale ? 'check' : 'cross'} /></span>
+              <div>
+                <strong>针迹已生成且与当前设计同步</strong>
+                <p>{!hasStitches ? '尚未制版' : stitchStale ? '针迹已过期，需重新制版' : `${formatNumber(stitches.length)} 针已就绪`}</p>
+              </div>
             </li>
             <li className={`check check--${validation.length === 0 ? 'pass' : 'warn'}`}>
               <span className="check-icon"><Icon name={validation.length === 0 ? 'check' : 'alert'} /></span>

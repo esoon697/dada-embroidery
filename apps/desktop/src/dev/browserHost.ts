@@ -8,35 +8,46 @@
  * It is only installed when `window.aemb` is missing and is never part of the
  * production Electron path. Engine, raster tracing, AI synthesis, quality checks and
  * DST encoding are the real deterministic core implementations — not fixtures.
- * Persistence is limited to browser local storage.
+ * Persistence is limited to browser local storage (with explicit quota errors).
  */
 import type {
   AembApi,
+  AiCandidatesPayload,
   AiGenerateResult,
   AppInfo,
   DigitizeResponse,
   ExportResultDto,
+  ImageSourcePayload,
   ImportImageResult,
   ImportSvgPayload,
   ImportSvgResult,
   MenuAction,
   OpenProjectResult,
   RecentEntry,
+  RecoveryEntry,
   SaveProjectResult,
   SaveReportResult,
+  SimplifyMetrics,
+  SimplifyPreviewPayload,
+  SimplifyPreviewResult,
+  TraceImagePayload,
 } from '../shared/contracts';
 import {
   BuiltinDigitizerAdapter,
+  applySimplify,
   createAsset,
   createEmptyProject,
   createSyntheticDesignProvider,
-  decodeDst,
+  digitize,
+  formatDstVerificationLines,
   importSvg,
   newId,
-  parseDstHeader,
+  PROJECT_SCHEMA_VERSION,
   rasterToObjects,
+  refreshManifest,
   rgbToHex,
   runQualityChecks,
+  verifyDstRoundTrip,
   type AiDesignRequest,
   type ColorBlock,
   type DesignDocument,
@@ -48,9 +59,11 @@ import {
 } from '@aemb/core';
 
 const STORAGE_KEY = 'aemb.preview.projects.v1';
+const RECOVERY_KEY = 'aemb.preview.recovery.v1';
 const engine = new BuiltinDigitizerAdapter();
 const progressListeners = new Set<(value: number) => void>();
 let activeController: AbortController | null = null;
+let activeAiController: AbortController | null = null;
 
 type StoredProject = {
   filePath: string;
@@ -77,8 +90,8 @@ function readStore(): Record<string, StoredProject> {
 function writeStore(store: Record<string, StoredProject>): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Quota exceeded: keep working in memory; the caller still sees a saved result.
+  } catch (error) {
+    throw new Error(`浏览器本地存储写入失败（可能是配额不足）：${(error as Error).message}`);
   }
 }
 
@@ -117,10 +130,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-async function fileToRgba(
-  file: File,
-): Promise<{ raster: RgbaImage; dataBase64: string; widthPx: number; heightPx: number }> {
-  const dataUrl = await readFileAsDataUrl(file);
+async function dataUrlToRgba(dataUrl: string): Promise<{ raster: RgbaImage; widthPx: number; heightPx: number }> {
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve();
@@ -129,6 +139,10 @@ async function fileToRgba(
   });
   const widthPx = image.naturalWidth;
   const heightPx = image.naturalHeight;
+  if (!(widthPx > 0) || !(heightPx > 0)) throw new Error('图片尺寸无效。');
+  if (widthPx > 10_000 || heightPx > 10_000) {
+    throw new Error(`图片尺寸 ${widthPx}×${heightPx} 超过 10000 像素上限，请先缩小图片。`);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = widthPx;
   canvas.height = heightPx;
@@ -136,8 +150,24 @@ async function fileToRgba(
   if (!ctx) throw new Error('浏览器不支持 2D 画布');
   ctx.drawImage(image, 0, 0);
   const data = ctx.getImageData(0, 0, widthPx, heightPx).data;
-  const raster: RgbaImage = { width: widthPx, height: heightPx, data };
-  return { raster, dataBase64: dataUrl.split(',')[1] ?? '', widthPx, heightPx };
+  return { raster: { width: widthPx, height: heightPx, data }, widthPx, heightPx };
+}
+
+function validateSource(source: ImageSourcePayload): void {
+  if (!source || typeof source !== 'object') throw new Error('图片来源缺失，请重新选择图片。');
+  if (typeof source.dataBase64 !== 'string' || source.dataBase64.length === 0) {
+    throw new Error('图片数据为空，请重新选择图片。');
+  }
+  if (source.dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
+  if (!/^image\/(png|jpe?g|webp)$/i.test(source.mime ?? '')) {
+    throw new Error(`不支持的图片类型：${source.mime || 'unknown'}（支持 PNG/JPEG/WebP）。`);
+  }
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
 }
 
 function download(name: string, mime: string, bytes: BlobPart): void {
@@ -155,6 +185,12 @@ function assertName(value: unknown, fallback: string): string {
   return text.length > 0 ? text.slice(0, 120) : fallback;
 }
 
+function abortError(message: string): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
 const provider = createSyntheticDesignProvider();
 
 const api: AembApi = {
@@ -169,6 +205,37 @@ const api: AembApi = {
       aiModel: null,
       engine: engine.getCapabilities(),
     }),
+    closeWindow: async () => {
+      window.close();
+    },
+  },
+  recovery: {
+    load: async (): Promise<RecoveryEntry | null> => {
+      try {
+        const raw = window.localStorage.getItem(RECOVERY_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as RecoveryEntry;
+        const schema = parsed?.project?.manifest?.schemaVersion;
+        const compatible =
+          parsed?.project?.manifest?.format === 'aemb-project' &&
+          typeof schema === 'number' &&
+          Number.isInteger(schema) &&
+          schema >= 1 &&
+          schema <= PROJECT_SCHEMA_VERSION;
+        return compatible ? parsed : null;
+      } catch {
+        return null;
+      }
+    },
+    save: async (entry: RecoveryEntry): Promise<void> => {
+      if (!entry?.project || entry.project.manifest?.format !== 'aemb-project') {
+        throw new Error('Recovery payload is not a project snapshot.');
+      }
+      window.localStorage.setItem(RECOVERY_KEY, JSON.stringify(entry));
+    },
+    clear: async (): Promise<void> => {
+      window.localStorage.removeItem(RECOVERY_KEY);
+    },
   },
   project: {
     create: async (options) =>
@@ -196,7 +263,7 @@ const api: AembApi = {
         filePath: target,
         name: project.design.metadata.name,
         modifiedAt: new Date().toISOString(),
-        snapshot: JSON.parse(JSON.stringify(project)) as ProjectSnapshot,
+        snapshot: JSON.parse(JSON.stringify(refreshManifest(project))) as ProjectSnapshot,
       };
       writeStore(store);
       return { saved: true, filePath: target, warnings: [] };
@@ -227,44 +294,109 @@ const api: AembApi = {
       });
       return { objects: result.objects, warnings: result.warnings };
     },
-    pickImage: async (canvasWidthMm, canvasHeightMm): Promise<ImportImageResult | null> => {
+    pickImageSource: async (): Promise<ImageSourcePayload | null> => {
       const file = await fileFromPicker('image/png,image/jpeg,image/webp');
       if (!file) return null;
-      const { raster, dataBase64, widthPx, heightPx } = await fileToRgba(file);
-      const traced = rasterToObjects(raster, {
-        assetId: 'pending',
-        canvasWidthMm: Math.max(20, Number(canvasWidthMm) || 120),
-        canvasHeightMm: Math.max(20, Number(canvasHeightMm) || 120),
-        maxColors: 8,
-      });
+      const dataUrl = await readFileAsDataUrl(file);
+      const { widthPx, heightPx } = await dataUrlToRgba(dataUrl);
+      const dataBase64 = dataUrl.split(',')[1] ?? '';
+      if (dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
+      const mime = file.type || (file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
+      return { fileName: file.name, mime, dataBase64, widthPx, heightPx };
+    },
+    traceImage: async (payload: TraceImagePayload): Promise<ImportImageResult> => {
+      const source = payload?.source;
+      validateSource(source);
+      const decoded = await dataUrlToRgba(`data:${source.mime};base64,${source.dataBase64}`);
+      if (decoded.widthPx !== source.widthPx || decoded.heightPx !== source.heightPx) {
+        throw new Error('图片源尺寸与解码结果不一致，请重新选择图片。');
+      }
+      const rawOptions = payload.options ?? ({} as TraceImagePayload['options']);
+      const crop = rawOptions.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+      const options = {
+        maxColors: Math.round(clampNumber(rawOptions.maxColors, 8, 2, 16)),
+        removeBackground: rawOptions.removeBackground !== false,
+        backgroundTolerance: clampNumber(rawOptions.backgroundTolerance, 18, 0, 120),
+        marginMm: clampNumber(rawOptions.marginMm, 5, 0, 30),
+        scalePercent: clampNumber(rawOptions.scalePercent, 100, 10, 100),
+        crop: {
+          x: clampNumber(crop.x, 0, 0, 1),
+          y: clampNumber(crop.y, 0, 0, 1),
+          width: clampNumber(crop.width, 1, 0.02, 1),
+          height: clampNumber(crop.height, 1, 0.02, 1),
+        },
+      };
       const asset = createAsset({
         kind: 'import-image',
-        mime: file.type || 'image/png',
-        dataBase64,
-        widthPx,
-        heightPx,
-        fileName: file.name,
+        mime: source.mime,
+        dataBase64: source.dataBase64,
+        widthPx: decoded.widthPx,
+        heightPx: decoded.heightPx,
+        fileName: source.fileName,
+      });
+      const traced = rasterToObjects(decoded.raster, {
+        assetId: asset.id,
+        canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
+        canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
+        maxColors: options.maxColors,
+        marginMm: options.marginMm,
+        scalePercent: options.scalePercent,
+        crop: options.crop,
+        quantize: {
+          removeBackground: options.removeBackground,
+          backgroundTolerance: options.backgroundTolerance,
+        },
       });
       return {
         objects: traced.objects,
         warnings: traced.warnings,
         assetId: asset.id,
-        widthPx,
-        heightPx,
+        widthPx: decoded.widthPx,
+        heightPx: decoded.heightPx,
         asset,
         palette: traced.quantized.palette.map((color) => rgbToHex(color)),
+        croppedWidthPx: traced.quantized.width,
+        croppedHeightPx: traced.quantized.height,
+        options,
       };
     },
   },
   ai: {
-    generate: async (request: AiDesignRequest): Promise<AiGenerateResult> => {
-      const result = await provider.generate(request);
-      const imported = importSvg(result.svg, {
-        canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
-        canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
-        fallbackColors: result.palette.length > 0 ? result.palette : undefined,
-      });
-      return { result, objects: imported.objects, warnings: imported.warnings };
+    generateCandidates: async (payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
+      const request = payload?.request as AiDesignRequest;
+      if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
+        throw new Error('请先描述想要的设计。');
+      }
+      const count = Math.round(clampNumber(payload?.count, 3, 1, 4));
+      activeAiController?.abort(new Error('AI generation superseded'));
+      const controller = new AbortController();
+      activeAiController = controller;
+      try {
+        const candidates: AiGenerateResult[] = [];
+        for (let variation = 0; variation < count; variation += 1) {
+          if (controller.signal.aborted) throw abortError('AI generation cancelled');
+          // Yield so a cancel click can be processed between candidates.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (controller.signal.aborted) throw abortError('AI generation cancelled');
+          const result = await provider.generate({ ...request, variation }, controller.signal);
+          const imported = importSvg(result.svg, {
+            canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
+            canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
+            fallbackColors: result.palette.length > 0 ? result.palette : undefined,
+          });
+          candidates.push({ result, objects: imported.objects, warnings: imported.warnings, variation });
+        }
+        return candidates;
+      } catch (error) {
+        if (controller.signal.aborted) throw abortError('AI generation cancelled');
+        throw error;
+      } finally {
+        if (activeAiController === controller) activeAiController = null;
+      }
+    },
+    cancel: async () => {
+      activeAiController?.abort(new Error('AI generation cancelled'));
+      activeAiController = null;
     },
   },
   engine: {
@@ -292,7 +424,7 @@ const api: AembApi = {
           onProgress: emitProgress,
         });
         return {
-          embroidery: payload.embroidery,
+          embroidery: request.embroidery,
           stitches: run.stitches,
           colorBlocks: run.colorBlocks,
           stats: run.stats,
@@ -303,6 +435,35 @@ const api: AembApi = {
       } finally {
         if (activeController === controller) activeController = null;
       }
+    },
+    simplifyPreview: async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
+      if (!payload?.design || !payload?.embroidery) throw new Error('简化预览缺少设计或刺绣数据。');
+      const simplified = applySimplify(payload.design, payload.embroidery, payload.options);
+      const beforeRun = digitize({ design: payload.design, embroidery: payload.embroidery });
+      const afterRun = digitize({ design: simplified.design, embroidery: simplified.embroidery });
+      const toMetrics = (
+        stats: typeof beforeRun.stats,
+        warnings: string[],
+        objectCount: number,
+        threadCount: number,
+      ): SimplifyMetrics => ({
+        stitchCount: stats.total,
+        normalStitches: stats.normal,
+        trimCount: stats.trim,
+        colorChanges: stats.colorChanges,
+        colorBlocks: stats.colorBlocks,
+        estimatedSeconds: Math.round((stats.total / 14 + stats.stops * 2 + stats.travelMm / 40) * 10) / 10,
+        objectCount,
+        threadCount,
+        warnings,
+      });
+      return {
+        design: simplified.design,
+        embroidery: simplified.embroidery,
+        summary: simplified.summary,
+        before: toMetrics(beforeRun.stats, beforeRun.warnings, payload.design.objects.length, payload.embroidery.threadPalette.length),
+        after: toMetrics(afterRun.stats, afterRun.warnings, simplified.design.objects.length, simplified.embroidery.threadPalette.length),
+      };
     },
     cancel: async () => {
       engine.cancel();
@@ -316,6 +477,7 @@ const api: AembApi = {
         stitches: input.stitches as Stitch[],
         colorBlocks: input.colorBlocks as ColorBlock[],
         checkDeterminism: input.checkDeterminism,
+        expectedFingerprint: input.expectedFingerprint,
         machineAreaMm: input.machineAreaMm,
       }),
   },
@@ -325,25 +487,16 @@ const api: AembApi = {
       if (stitches.length === 0) throw new Error('没有针迹可导出，请先生成针迹。');
       const exported = engine.export(stitches, 'dst');
       const name = `${assertName(payload.name, 'embroidery').replace(/[\\/:*?"<>|]/g, '_')}.dst`;
-      // Copy into a plain ArrayBuffer so the DOM BlobPart type is satisfied.
       download(name, 'application/octet-stream', new Uint8Array(exported.bytes).buffer);
-      const decoded = decodeDst(exported.bytes);
-      const header = decoded.header ?? parseDstHeader(exported.bytes);
-      const decodedNormals = decoded.stitches.filter((stitch) => stitch.kind === 'normal').length;
+      const report = verifyDstRoundTrip(exported.bytes, stitches);
       return {
         saved: true,
         filePath: `浏览器下载/${name}`,
         bytes: exported.bytes.length,
         stitchCount: exported.stitchCount,
-        verified: decodedNormals === exported.stitchCount || decodedNormals === exported.stitchCount - 1,
-        verification: [
-          `文件头名称：${header?.name || '(empty)'}`,
-          `文件头针数：${header?.stitchCount ?? 'n/a'}`,
-          `回读针迹：${decodedNormals}（导出 ${exported.stitchCount}）`,
-          `回读色块换色：${header?.colorChanges ?? 'n/a'}`,
-          `文件字节：${exported.bytes.length}`,
-        ],
-        warnings: exported.warnings,
+        verified: report.ok,
+        verification: formatDstVerificationLines(report),
+        warnings: [...exported.warnings, ...report.problems],
       };
     },
     report: async (payload): Promise<SaveReportResult> => {
@@ -361,6 +514,7 @@ const api: AembApi = {
       void listener;
       return () => undefined;
     },
+    onCloseRequest: (_listener) => () => undefined,
   },
 };
 

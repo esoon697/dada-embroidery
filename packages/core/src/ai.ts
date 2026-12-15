@@ -13,6 +13,8 @@ export type AiDesignRequest = {
   /** Upper bound on distinct colours the design should use. */
   maxColors?: number;
   locale?: 'zh-CN' | 'en-US';
+  /** Zero-based candidate index; lets a provider diversify multiple proposals. */
+  variation?: number;
 };
 
 export type AiDesignProvenance = {
@@ -66,6 +68,9 @@ export function buildAiDesignPrompt(request: AiDesignRequest): {
     request.style ? `Style: ${request.style}` : '',
     `Physical size target: about ${Math.round(request.canvas.widthMm)}mm x ${Math.round(request.canvas.heightMm)}mm.`,
     `Colour limit: ${maxColors}.`,
+    typeof request.variation === 'number' && request.variation > 0
+      ? `Candidate variation: ${request.variation + 1} (produce a clearly different composition while staying on brief).`
+      : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -325,22 +330,24 @@ export function createSyntheticDesignProvider(): AiDesignProvider {
     synthetic: true,
     async generate(request) {
       const prompt = request.prompt.trim() || 'embroidered emblem';
+      const variation = Math.max(0, Math.floor(request.variation ?? 0));
+      const seed = `${prompt}|${request.style ?? ''}|v${variation}`;
       const motif = detectMotif(prompt);
-      const baseHue = hashUnit(prompt, 'hue') * 360;
+      const baseHue = (hashUnit(seed, 'hue') * 360 + variation * 47) % 360;
       const palette = [
         hslHex(baseHue, 62, 46),
         hslHex(baseHue + 148, 54, 42),
         hslHex(baseHue + 48, 78, 52),
         hslHex(baseHue + 18, 30, 18),
       ].slice(0, Math.max(2, Math.min(4, request.maxColors ?? 4)));
-      const svg = motifSvg(motif, prompt, palette);
+      const svg = motifSvg(motif, seed, palette);
       return {
         schemaVersion: AI_DESIGN_SCHEMA_VERSION,
-        title: `${motif} · ${prompt.slice(0, 24)}`,
+        title: `${motif} · ${prompt.slice(0, 24)}${variation > 0 ? ` · 方案 ${variation + 1}` : ''}`,
         svg,
         palette,
         notes: [
-          'Offline synthetic generator: geometry is deterministic and derived from the prompt, not from a model.',
+          'Offline synthetic generator: geometry is deterministic and derived from the prompt, style and candidate index, not from a model.',
           'Import the design, review the shapes, then digitize; adjust density and underlay before exporting.',
         ],
         provenance: {

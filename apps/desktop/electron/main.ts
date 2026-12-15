@@ -1,55 +1,95 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
-import { promises as fsp } from 'node:fs';
+import { existsSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import {
   BuiltinDigitizerAdapter,
+  applySimplify,
   createAsset,
   createEmptyProject,
   createHttpDesignProvider,
   createSyntheticDesignProvider,
-  decodeDst,
   decodeProject,
+  digitize,
   encodeProject,
+  formatDstVerificationLines,
   importSvg,
   newId,
-  parseDstHeader,
+  PROJECT_SCHEMA_VERSION,
   rasterToObjects,
   refreshManifest,
   rgbToHex,
   runQualityChecks,
+  verifyDstRoundTrip,
   type AiDesignRequest,
+  type AiDesignResult,
   type ColorBlock,
   type DigitizeRequest,
+  type EngineRunResult,
+  type EmbroideryDocument,
   type ProjectSnapshot,
   type RgbaImage,
   type Stitch,
 } from '@aemb/core';
 import type {
+  AiCandidatesPayload,
   AiGenerateResult,
   AppInfo,
+  DigitizePayload,
+  DigitizeResponse,
   ExportDstPayload,
   ExportReportPayload,
+  ExportResultDto,
+  ImageSourcePayload,
   ImportImageResult,
   ImportSvgPayload,
   ImportSvgResult,
   NewProjectOptions,
   OpenProjectResult,
   RecentEntry,
+  RecoveryEntry,
   SaveProjectResult,
   SaveReportResult,
-  DigitizePayload,
-  DigitizeResponse,
-  ExportResultDto,
+  SimplifyMetrics,
+  SimplifyPreviewPayload,
+  SimplifyPreviewResult,
+  TraceImagePayload,
 } from '../src/shared/contracts';
 
 const isDev = Boolean(process.env.AEMB_DEV_URL);
 const smokeDir = process.env.AEMB_SMOKE_DIR;
 const engine = new BuiltinDigitizerAdapter();
 let activeController: AbortController | null = null;
+let activeAiController: AbortController | null = null;
 let mainWindow: BrowserWindow | null = null;
+let forceClose = false;
+
+const ENGINE_TIMEOUT_MS = Math.max(5000, Number(process.env.AEMB_ENGINE_TIMEOUT_MS) || 120_000);
+
+type ActiveEngineJob = {
+  id: string;
+  worker: Worker | null;
+  settled: boolean;
+  resolve: (value: { result: EngineRunResult; embroidery: EmbroideryDocument }) => void;
+  reject: (error: Error) => void;
+  cleanup: () => void;
+};
+
+let activeEngineJob: ActiveEngineJob | null = null;
+let jobSequence = 0;
 
 function recentFilePath(): string {
   return path.join(app.getPath('userData'), 'recent-projects.json');
+}
+
+function recoveryFilePath(): string {
+  return path.join(app.getPath('userData'), 'recovery', 'autosave.json');
+}
+
+function abortError(message = 'Digitizing cancelled'): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
 }
 
 async function readRecent(): Promise<RecentEntry[]> {
@@ -84,20 +124,36 @@ async function pushRecent(filePath: string, name: string): Promise<RecentEntry[]
 async function atomicWrite(target: string, data: Uint8Array | string): Promise<void> {
   const directory = path.dirname(target);
   await fsp.mkdir(directory, { recursive: true });
-  const temp = path.join(directory, `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
-  const handle = await fsp.open(temp, 'w');
+  const temp = path.join(directory, `.${path.basename(target)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
+  let handle: Awaited<ReturnType<typeof fsp.open>> | null = null;
   try {
+    handle = await fsp.open(temp, 'w');
     await handle.writeFile(data);
     await handle.sync();
-  } finally {
     await handle.close();
+    handle = null;
+    let exists = true;
+    try {
+      await fsp.stat(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') exists = false;
+      else throw error;
+    }
+    if (exists) {
+      // Backup failures are real errors: do not replace a valid project without its .bak copy.
+      await fsp.copyFile(target, `${target}.bak`);
+    }
+    try {
+      await fsp.rename(temp, target);
+    } catch (error) {
+      await fsp.rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  } catch (error) {
+    if (handle) await handle.close().catch(() => undefined);
+    await fsp.rm(temp, { force: true }).catch(() => undefined);
+    throw error;
   }
-  try {
-    await fsp.copyFile(target, `${target}.bak`);
-  } catch {
-    // First save: nothing to back up.
-  }
-  await fsp.rename(temp, target);
 }
 
 function assertName(value: unknown, fallback = 'Untitled'): string {
@@ -129,6 +185,193 @@ function bgraToRgba(bitmap: Buffer): Uint8ClampedArray {
   return out;
 }
 
+function clampedNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function validateImageSource(source: ImageSourcePayload): Buffer {
+  if (!source || typeof source !== 'object') throw new Error('图片来源缺失，请重新选择图片。');
+  if (typeof source.dataBase64 !== 'string' || source.dataBase64.length === 0) {
+    throw new Error('图片数据为空，请重新选择图片。');
+  }
+  if (source.dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
+  if (!/^image\/(png|jpe?g|webp)$/i.test(source.mime ?? '')) {
+    throw new Error(`不支持的图片类型：${source.mime || 'unknown'}（支持 PNG/JPEG/WebP）。`);
+  }
+  const bytes = Buffer.from(source.dataBase64, 'base64');
+  if (bytes.length === 0) throw new Error('图片解码数据为空。');
+  return bytes;
+}
+
+function decodeRaster(bytes: Buffer): { raster: RgbaImage; widthPx: number; heightPx: number } {
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) throw new Error('图片解码失败，请选择有效的 PNG/JPEG/WebP 图片。');
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) throw new Error('图片尺寸无效。');
+  if (size.width > 10_000 || size.height > 10_000) {
+    throw new Error(`图片尺寸 ${size.width}×${size.height} 超过 10000 像素上限，请先缩小图片。`);
+  }
+  const bitmap = image.toBitmap();
+  return {
+    raster: { width: size.width, height: size.height, data: bgraToRgba(bitmap) },
+    widthPx: size.width,
+    heightPx: size.height,
+  };
+}
+
+async function runDigitizeInWorker(
+  event: Electron.IpcMainInvokeEvent,
+  request: DigitizeRequest,
+): Promise<{ result: EngineRunResult; embroidery: EmbroideryDocument }> {
+  if (activeEngineJob) cancelActiveEngineJob('Superseded by a newer digitizing job');
+
+  const workerPath = path.join(__dirname, 'digitize-worker.js');
+  if (!existsSync(workerPath)) {
+    // Development fallback when the worker bundle has not been built yet.
+    const controller = new AbortController();
+    activeController = controller;
+    try {
+      const result = await engine.generate(request, {
+        signal: controller.signal,
+        onProgress: (value) => {
+          if (!event.sender.isDestroyed()) event.sender.send('engine:progress', value);
+        },
+      });
+      return { result, embroidery: request.embroidery };
+    } finally {
+      if (activeController === controller) activeController = null;
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    jobSequence += 1;
+    const worker = new Worker(workerPath, {
+      workerData: { request, timeoutMs: ENGINE_TIMEOUT_MS },
+      resourceLimits: { maxOldGenerationSizeMb: 512 },
+    });
+    let mainTimer: NodeJS.Timeout | null = null;
+
+    const job: ActiveEngineJob = {
+      id: `job_${Date.now()}_${jobSequence}`,
+      worker,
+      settled: false,
+      resolve,
+      reject,
+      cleanup: () => {
+        if (mainTimer) clearTimeout(mainTimer);
+        mainTimer = null;
+        if (activeEngineJob === job) activeEngineJob = null;
+        void worker.terminate().catch(() => undefined);
+      },
+    };
+    activeEngineJob = job;
+
+    const fail = (error: Error): void => {
+      if (job.settled) return;
+      job.settled = true;
+      job.cleanup();
+      job.reject(error);
+    };
+    const succeed = (value: { result: EngineRunResult; embroidery: EmbroideryDocument }): void => {
+      if (job.settled) return;
+      job.settled = true;
+      job.cleanup();
+      job.resolve(value);
+    };
+
+    mainTimer = setTimeout(() => {
+      fail(abortError(`Digitizing timed out after ${ENGINE_TIMEOUT_MS} ms`));
+    }, ENGINE_TIMEOUT_MS + 1000);
+
+    worker.on('message', (message: unknown) => {
+      const payload = message as {
+        type?: string;
+        value?: number;
+        result?: EngineRunResult;
+        embroidery?: EmbroideryDocument;
+        name?: string;
+        message?: string;
+      };
+      if (payload.type === 'progress') {
+        const value = clampedNumber(payload.value, 0, 0, 1);
+        if (!event.sender.isDestroyed()) event.sender.send('engine:progress', value);
+        return;
+      }
+      if (payload.type === 'result' && payload.result && payload.embroidery) {
+        if (!event.sender.isDestroyed()) event.sender.send('engine:progress', 1);
+        succeed({ result: payload.result, embroidery: payload.embroidery });
+        return;
+      }
+      if (payload.type === 'error') {
+        if (payload.name === 'AbortError') {
+          fail(abortError(payload.message || 'Digitizing cancelled'));
+        } else {
+          fail(new Error(`[engine-error] ${payload.message ?? 'Engine failed'}`));
+        }
+      }
+    });
+    worker.on('error', (error) => {
+      fail(new Error(`[engine-crash] ${error.message}`));
+    });
+    worker.on('exit', (code) => {
+      if (!job.settled) {
+        fail(new Error(code === 0 ? '[engine-error] Engine exited without a result' : `[engine-crash] Engine exited with code ${code}`));
+      }
+    });
+  });
+}
+
+function cancelActiveEngineJob(reason?: string): void {
+  const job = activeEngineJob;
+  if (!job) {
+    engine.cancel();
+    activeController?.abort();
+    activeController = null;
+    return;
+  }
+  if (job.settled) return;
+  job.settled = true;
+  if (job.worker) {
+    job.worker.postMessage({ type: 'cancel' });
+    void job.worker.terminate().catch(() => undefined);
+  }
+  job.cleanup();
+  job.reject(abortError(reason ?? 'Digitizing cancelled'));
+}
+
+async function loadRecovery(): Promise<RecoveryEntry | null> {
+  try {
+    const raw = await fsp.readFile(recoveryFilePath(), 'utf8');
+    const parsed = JSON.parse(raw) as RecoveryEntry;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.savedAt !== 'string' ||
+      !parsed.project ||
+      typeof parsed.project !== 'object' ||
+      parsed.project.manifest?.format !== 'aemb-project' ||
+      !Number.isInteger(parsed.project.manifest?.schemaVersion) ||
+      parsed.project.manifest.schemaVersion < 1 ||
+      parsed.project.manifest.schemaVersion > PROJECT_SCHEMA_VERSION ||
+      !Array.isArray(parsed.project.design?.objects) ||
+      !Array.isArray(parsed.project.embroidery?.objects) ||
+      !Array.isArray(parsed.project.stitches)
+    ) {
+      return null;
+    }
+    return {
+      savedAt: parsed.savedAt,
+      name: typeof parsed.name === 'string' ? parsed.name : parsed.project.manifest.name,
+      filePath: typeof parsed.filePath === 'string' ? parsed.filePath : null,
+      project: parsed.project,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({
     version: app.getVersion(),
@@ -140,6 +383,31 @@ function registerIpc(): void {
     aiModel: process.env.AEMB_AI_MODEL ?? null,
     engine: engine.getCapabilities(),
   }));
+
+  ipcMain.handle('app:close-window', (): void => {
+    forceClose = true;
+    mainWindow?.close();
+  });
+
+  ipcMain.handle('recovery:load', (): Promise<RecoveryEntry | null> => loadRecovery());
+
+  ipcMain.handle('recovery:save', async (_event, entry: RecoveryEntry): Promise<void> => {
+    if (!entry?.project || entry.project.manifest?.format !== 'aemb-project') {
+      throw new Error('Recovery payload is not a project snapshot.');
+    }
+    const payload: RecoveryEntry = {
+      savedAt: typeof entry.savedAt === 'string' ? entry.savedAt : new Date().toISOString(),
+      name: assertName(entry.name, entry.project.manifest.name),
+      filePath: typeof entry.filePath === 'string' ? entry.filePath : null,
+      project: entry.project,
+    };
+    await atomicWrite(recoveryFilePath(), JSON.stringify(payload));
+  });
+
+  ipcMain.handle('recovery:clear', async (): Promise<void> => {
+    await fsp.rm(recoveryFilePath(), { force: true });
+    await fsp.rm(`${recoveryFilePath()}.bak`, { force: true });
+  });
 
   ipcMain.handle('project:new', async (_event, options: NewProjectOptions): Promise<ProjectSnapshot> => {
     const widthMm = Math.max(20, Math.min(600, Number(options?.widthMm) || 120));
@@ -236,65 +504,123 @@ function registerIpc(): void {
     return { objects: imported.objects, warnings: imported.warnings };
   });
 
-  ipcMain.handle(
-    'design:pickImage',
-    async (_event, canvasWidthMm: number, canvasHeightMm: number): Promise<ImportImageResult | null> => {
-      const result = await dialog.showOpenDialog({
-        title: '导入位图并转矢量',
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
-        properties: ['openFile'],
-      });
-      const filePath = result.filePaths[0];
-      if (result.canceled || !filePath) return null;
-      const image = nativeImage.createFromPath(filePath);
-      if (image.isEmpty()) throw new Error('无法读取图片，请选择 PNG 或 JPEG 文件。');
-      const size = image.getSize();
-      const bitmap = image.toBitmap();
-      const raster: RgbaImage = {
-        width: size.width,
-        height: size.height,
-        data: bgraToRgba(bitmap),
-      };
-      const bytes = await fsp.readFile(filePath);
-      const mime = filePath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-      const asset = createAsset({
-        kind: 'import-image',
-        mime,
-        dataBase64: bytes.toString('base64'),
-        widthPx: size.width,
-        heightPx: size.height,
-        fileName: path.basename(filePath),
-      });
-      const traced = rasterToObjects(raster, {
-        assetId: asset.id,
-        canvasWidthMm: Math.max(20, Number(canvasWidthMm) || 120),
-        canvasHeightMm: Math.max(20, Number(canvasHeightMm) || 120),
-        maxColors: 8,
-      });
-      return {
-        objects: traced.objects,
-        warnings: traced.warnings,
-        assetId: asset.id,
-        widthPx: size.width,
-        heightPx: size.height,
-        asset,
-        palette: traced.quantized.palette.map((color) => rgbToHex(color)),
-      };
-    },
-  );
+  ipcMain.handle('design:pickImageSource', async (): Promise<ImageSourcePayload | null> => {
+    const result = await dialog.showOpenDialog({
+      title: '选择位图源素材',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile'],
+    });
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) return null;
+    const bytes = await fsp.readFile(filePath);
+    if (bytes.length > 45_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
+    const lower = filePath.toLowerCase();
+    const mime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    const decoded = decodeRaster(bytes);
+    return {
+      fileName: path.basename(filePath),
+      mime,
+      dataBase64: bytes.toString('base64'),
+      widthPx: decoded.widthPx,
+      heightPx: decoded.heightPx,
+    };
+  });
 
-  ipcMain.handle('ai:generate', async (_event, request: AiDesignRequest): Promise<AiGenerateResult> => {
-    const provider = createAiProvider();
-    if (typeof request?.prompt !== 'string' || !request.prompt.trim()) {
+  ipcMain.handle('design:traceImage', async (_event, payload: TraceImagePayload): Promise<ImportImageResult> => {
+    const source = payload?.source;
+    const bytes = validateImageSource(source);
+    const decoded = decodeRaster(bytes);
+    if (
+      (source.widthPx && source.widthPx !== decoded.widthPx) ||
+      (source.heightPx && source.heightPx !== decoded.heightPx)
+    ) {
+      throw new Error('图片源尺寸与解码结果不一致，请重新选择图片。');
+    }
+    const rawOptions = payload.options ?? ({} as TraceImagePayload['options']);
+    const crop = rawOptions.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+    const options = {
+      maxColors: Math.round(clampedNumber(rawOptions.maxColors, 8, 2, 16)),
+      removeBackground: rawOptions.removeBackground !== false,
+      backgroundTolerance: clampedNumber(rawOptions.backgroundTolerance, 18, 0, 120),
+      marginMm: clampedNumber(rawOptions.marginMm, 5, 0, 30),
+      scalePercent: clampedNumber(rawOptions.scalePercent, 100, 10, 100),
+      crop: {
+        x: clampedNumber(crop.x, 0, 0, 1),
+        y: clampedNumber(crop.y, 0, 0, 1),
+        width: clampedNumber(crop.width, 1, 0.02, 1),
+        height: clampedNumber(crop.height, 1, 0.02, 1),
+      },
+    };
+    const asset = createAsset({
+      kind: 'import-image',
+      mime: source.mime,
+      dataBase64: source.dataBase64,
+      widthPx: decoded.widthPx,
+      heightPx: decoded.heightPx,
+      fileName: source.fileName,
+    });
+    const traced = rasterToObjects(decoded.raster, {
+      assetId: asset.id,
+      canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
+      canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
+      maxColors: options.maxColors,
+      marginMm: options.marginMm,
+      scalePercent: options.scalePercent,
+      crop: options.crop,
+      quantize: {
+        removeBackground: options.removeBackground,
+        backgroundTolerance: options.backgroundTolerance,
+      },
+    });
+    return {
+      objects: traced.objects,
+      warnings: traced.warnings,
+      assetId: asset.id,
+      widthPx: decoded.widthPx,
+      heightPx: decoded.heightPx,
+      asset,
+      palette: traced.quantized.palette.map((color) => rgbToHex(color)),
+      croppedWidthPx: traced.quantized.width,
+      croppedHeightPx: traced.quantized.height,
+      options,
+    };
+  });
+
+  ipcMain.handle('ai:generateCandidates', async (_event, payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
+    const request = payload?.request as AiDesignRequest;
+    if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
       throw new Error('请先描述想要的设计。');
     }
-    const result = await provider.generate(request);
-    const imported = importSvg(result.svg, {
-      canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
-      canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
-      fallbackColors: result.palette.length > 0 ? result.palette : undefined,
-    });
-    return { result, objects: imported.objects, warnings: imported.warnings };
+    const count = Math.round(clampedNumber(payload?.count, 3, 1, 4));
+    activeAiController?.abort(new Error('AI generation superseded'));
+    const controller = new AbortController();
+    activeAiController = controller;
+    const provider = createAiProvider();
+    try {
+      const candidates: AiGenerateResult[] = [];
+      for (let variation = 0; variation < count; variation += 1) {
+        if (controller.signal.aborted) throw abortError('AI generation cancelled');
+        const result: AiDesignResult = await provider.generate({ ...request, variation }, controller.signal);
+        if (controller.signal.aborted) throw abortError('AI generation cancelled');
+        const imported = importSvg(result.svg, {
+          canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
+          canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
+          fallbackColors: result.palette.length > 0 ? result.palette : undefined,
+        });
+        candidates.push({ result, objects: imported.objects, warnings: imported.warnings, variation });
+      }
+      return candidates;
+    } catch (error) {
+      if (controller.signal.aborted) throw abortError('AI generation cancelled');
+      throw error;
+    } finally {
+      if (activeAiController === controller) activeAiController = null;
+    }
+  });
+
+  ipcMain.handle('ai:cancel', async (): Promise<void> => {
+    activeAiController?.abort(new Error('AI generation cancelled'));
+    activeAiController = null;
   });
 
   ipcMain.handle('engine:capabilities', () => engine.getCapabilities());
@@ -313,34 +639,50 @@ function registerIpc(): void {
         .join(' ');
       throw new Error(`输入校验失败：${message}`);
     }
-    activeController?.abort();
-    const controller = new AbortController();
-    activeController = controller;
-    try {
-      const run = await engine.generate(request, {
-        signal: controller.signal,
-        onProgress: (value) => {
-          if (!event.sender.isDestroyed()) event.sender.send('engine:progress', value);
-        },
-      });
-      return {
-        embroidery: payload.embroidery,
-        stitches: run.stitches,
-        colorBlocks: run.colorBlocks,
-        stats: run.stats,
-        run: run.run,
-        warnings: run.run.warnings,
-        validation,
-      };
-    } finally {
-      if (activeController === controller) activeController = null;
-    }
+    const executed = await runDigitizeInWorker(event, request);
+    return {
+      embroidery: executed.embroidery,
+      stitches: executed.result.stitches,
+      colorBlocks: executed.result.colorBlocks,
+      stats: executed.result.stats,
+      run: executed.result.run,
+      warnings: executed.result.run.warnings,
+      validation,
+    };
+  });
+
+  ipcMain.handle('engine:simplifyPreview', async (_event, payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
+    if (!payload?.design || !payload?.embroidery) throw new Error('简化预览缺少设计或刺绣数据。');
+    const simplified = applySimplify(payload.design, payload.embroidery, payload.options);
+    const beforeRun = digitize({ design: payload.design, embroidery: payload.embroidery });
+    const afterRun = digitize({ design: simplified.design, embroidery: simplified.embroidery });
+    const toMetrics = (
+      stats: typeof beforeRun.stats,
+      warnings: string[],
+      objectCount: number,
+      threadCount: number,
+    ): SimplifyMetrics => ({
+      stitchCount: stats.total,
+      normalStitches: stats.normal,
+      trimCount: stats.trim,
+      colorChanges: stats.colorChanges,
+      colorBlocks: stats.colorBlocks,
+      estimatedSeconds: Math.round((stats.total / 14 + stats.stops * 2 + stats.travelMm / 40) * 10) / 10,
+      objectCount,
+      threadCount,
+      warnings,
+    });
+    return {
+      design: simplified.design,
+      embroidery: simplified.embroidery,
+      summary: simplified.summary,
+      before: toMetrics(beforeRun.stats, beforeRun.warnings, payload.design.objects.length, payload.embroidery.threadPalette.length),
+      after: toMetrics(afterRun.stats, afterRun.warnings, simplified.design.objects.length, simplified.embroidery.threadPalette.length),
+    };
   });
 
   ipcMain.handle('engine:cancel', async (): Promise<void> => {
-    engine.cancel();
-    activeController?.abort();
-    activeController = null;
+    cancelActiveEngineJob();
   });
 
   ipcMain.handle(
@@ -353,6 +695,7 @@ function registerIpc(): void {
         stitches: Stitch[];
         colorBlocks: ColorBlock[];
         checkDeterminism: boolean;
+        expectedFingerprint?: string;
         machineAreaMm?: { width: number; height: number };
       },
     ) =>
@@ -362,6 +705,7 @@ function registerIpc(): void {
         stitches: input.stitches,
         colorBlocks: input.colorBlocks,
         checkDeterminism: input.checkDeterminism,
+        expectedFingerprint: input.expectedFingerprint,
         machineAreaMm: input.machineAreaMm,
       }),
   );
@@ -390,24 +734,15 @@ function registerIpc(): void {
     const target = result.filePath.toLowerCase().endsWith('.dst') ? result.filePath : `${result.filePath}.dst`;
     await atomicWrite(target, exported.bytes);
     const readBack = new Uint8Array(await fsp.readFile(target));
-    const decoded = decodeDst(readBack);
-    const header = decoded.header ?? parseDstHeader(readBack);
-    const decodedNormals = decoded.stitches.filter((stitch) => stitch.kind === 'normal').length;
-    const verification = [
-      `文件头名称：${header?.name || '(empty)'}`,
-      `文件头针数：${header?.stitchCount ?? 'n/a'}`,
-      `回读针迹：${decodedNormals}（导出 ${exported.stitchCount}）`,
-      `回读色块换色：${header?.colorChanges ?? 'n/a'}`,
-      `文件字节：${readBack.length}`,
-    ];
+    const report = verifyDstRoundTrip(readBack, stitches);
     return {
       saved: true,
       filePath: target,
       bytes: readBack.length,
       stitchCount: exported.stitchCount,
-      verified: decodedNormals === exported.stitchCount || decodedNormals === exported.stitchCount - 1,
-      verification,
-      warnings: exported.warnings,
+      verified: report.ok,
+      verification: formatDstVerificationLines(report),
+      warnings: [...exported.warnings, ...report.problems],
     };
   });
 
@@ -436,6 +771,8 @@ function buildMenu(): void {
         { label: '打开项目…', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: '另存为…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
+        { type: 'separator' },
+        { label: '关闭项目', click: () => send('close-project') },
         { type: 'separator' },
         { label: '导出 DST…', accelerator: 'CmdOrCtrl+E', click: () => send('export') },
         { type: 'separator' },
@@ -482,6 +819,7 @@ function buildMenu(): void {
 }
 
 async function createWindow(): Promise<void> {
+  forceClose = false;
   const win = new BrowserWindow({
     width: 1480,
     height: 940,
@@ -500,6 +838,14 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  win.on('close', (event) => {
+    if (forceClose) return;
+    event.preventDefault();
+    if (!win.webContents.isDestroyed()) win.webContents.send('app:close-request');
+  });
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url);
@@ -553,6 +899,7 @@ async function createWindow(): Promise<void> {
       await wait(700);
       await shoot('export');
     }
+    forceClose = true;
     app.quit();
   }
 }
@@ -572,4 +919,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   activeController?.abort();
+  activeAiController?.abort();
+  cancelActiveEngineJob('Application closing');
 });

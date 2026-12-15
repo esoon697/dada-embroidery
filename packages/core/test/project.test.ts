@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   PROJECT_ENTRY,
+  PROJECT_RUNTIME_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
+  PROJECT_VERSION_SCHEMA_VERSION,
   buildProjectFiles,
   createEmptyProject,
   decodeProject,
@@ -74,5 +76,52 @@ describe('project container', () => {
 
   it('rejects non-project bytes', () => {
     expect(() => decodeProject(strToU8('not a zip'))).toThrow(/readable project package/i);
+  });
+
+  it('round-trips runtime metadata and quality reports', () => {
+    const original = sealedProject();
+    original.runtime = {
+      schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION,
+      run: {
+        engineId: 'builtin-digitizer',
+        engineVersion: '0.1.0',
+        startedAt: '2026-01-01T00:00:00.000Z',
+        durationMs: 12.3,
+        inputDigest: 'digest',
+        parameterSnapshot: { densityMm: 0.4 },
+        warnings: ['sample warning'],
+        fingerprint: 'fingerprint',
+        paramsHash: 'params',
+      },
+      quality: null,
+      validation: [{ code: 'sample', severity: 'warning', message: 'sample issue' }],
+      warnings: ['sample warning'],
+    };
+    original.reports = [{ id: 'rep_1', createdAt: '2026-01-01T00:00:00.000Z', report: { score: 100 } }];
+    original.versions = [
+      {
+        schemaVersion: PROJECT_VERSION_SCHEMA_VERSION,
+        id: 'ver_1',
+        label: '导入 SVG',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        design: original.design,
+        embroidery: original.embroidery,
+      },
+    ];
+    const loaded = decodeProject(encodeProject(original));
+    expect(loaded.project.runtime?.run?.fingerprint).toBe('fingerprint');
+    expect(loaded.project.runtime?.validation[0]?.code).toBe('sample');
+    expect(loaded.project.reports).toHaveLength(1);
+    expect(loaded.project.versions?.[0]?.label).toBe('导入 SVG');
+    expect(loaded.files).toContain(PROJECT_ENTRY.runtime);
+    expect(loaded.files).toContain(PROJECT_ENTRY.versions);
+  });
+
+  it('refuses invalid older schema versions instead of guessing a migration', () => {
+    const files = buildProjectFiles(sealedProject());
+    const manifest = JSON.parse(new TextDecoder().decode(files[PROJECT_ENTRY.manifest]!)) as Record<string, unknown>;
+    manifest.schemaVersion = 0;
+    const invalid = zipSync({ ...files, [PROJECT_ENTRY.manifest]: strToU8(JSON.stringify(manifest)) });
+    expect(() => decodeProject(invalid)).toThrow(/too old|invalid/i);
   });
 });

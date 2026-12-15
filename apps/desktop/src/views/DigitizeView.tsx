@@ -32,6 +32,10 @@ export function DigitizeView(): JSX.Element {
 
   const errors = validation.filter((issue) => issue.severity === 'error');
   const warningsOnly = validation.filter((issue) => issue.severity !== 'error');
+  const nameOfObject = (id?: string): string => {
+    if (!id) return '';
+    return project.design.objects.find((object) => object.id === id)?.name ?? id;
+  };
 
   return (
     <div className="view-grid view-grid--digitize">
@@ -69,7 +73,7 @@ export function DigitizeView(): JSX.Element {
               <span className="muted small">重新制版并比较指纹</span>
             </div>
             <p className="muted small">
-              制版是确定性过程：相同输入与参数应产生相同指纹。取消只会终止当前任务，不会破坏已保存的项目。
+              桌面端制版任务在独立 worker 中运行（超时、崩溃隔离、取消会终止 worker）；取消或失败都不会破坏已保存的项目。相同输入与参数应产生相同指纹。
             </p>
           </div>
         </Panel>
@@ -143,7 +147,7 @@ export function DigitizeView(): JSX.Element {
       </section>
 
       <aside className="view-column view-column--right">
-        <Panel title="输入校验" subtitle="引擎返回的结构化问题，定位到针迹序号">
+        <Panel title="输入校验" subtitle="引擎返回的结构化问题；错误定位到对象 ID">
           {validation.length === 0 ? (
             <EmptyState title="没有校验问题" description="输入几何、参数与面料约束均通过。" />
           ) : (
@@ -153,7 +157,7 @@ export function DigitizeView(): JSX.Element {
                   <div className="issue-head">
                     <Badge tone={issue.severity === 'error' ? 'fail' : 'warn'}>{issue.severity}</Badge>
                     <code>{issue.code}</code>
-                    {issue.objectId ? <span className="muted ellipsis">{issue.objectId}</span> : null}
+                    {issue.objectId ? <span className="muted ellipsis">{nameOfObject(issue.objectId)}</span> : null}
                   </div>
                   <p>{issue.message}</p>
                 </li>
@@ -170,7 +174,21 @@ export function DigitizeView(): JSX.Element {
                   <span className="check-icon">
                     <Icon name={check.status === 'pass' ? 'check' : check.status === 'warn' ? 'alert' : check.status === 'fail' ? 'cross' : 'info'} />
                   </span>
-                  <div><strong>{check.label}</strong><p>{check.detail}</p></div>
+                  <div>
+                    <strong>{check.label}</strong>
+                    <p>{check.detail}</p>
+                    {check.locations && check.locations.length > 0 ? (
+                      <ul className="location-list">
+                        {check.locations.slice(0, 4).map((location, index) => (
+                          <li key={`${check.id}-loc-${index}`}>
+                            {location.objectId ? `${nameOfObject(location.objectId)}${location.stitchIndex !== undefined ? ' · ' : ''}` : ''}
+                            {location.stitchIndex !== undefined ? `针迹 #${location.stitchIndex}` : ''}
+                            {location.note ? `${location.objectId || location.stitchIndex !== undefined ? ' · ' : ''}${location.note}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>

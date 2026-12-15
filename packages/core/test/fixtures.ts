@@ -42,7 +42,7 @@ export function buildScene(options: {
     name: 'Square',
     rings: [squareRing(options.x ?? 20, options.y ?? 20, options.size ?? 40)],
     fillColor: options.color ?? '#cc2222',
-    sourceRef: { kind: 'manual' },
+    sourceRef: { kind: 'manual', tool: 'test-fixture' },
     zOrder: 0,
   });
   design.objects.push(path);

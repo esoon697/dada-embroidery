@@ -33,7 +33,29 @@ export type IconName =
   | 'nodes'
   | 'move'
   | 'file'
-  | 'refresh';
+  | 'refresh'
+  | 'cursor'
+  | 'rotateCw'
+  | 'rotateCcw'
+  | 'flipH'
+  | 'flipV'
+  | 'target'
+  | 'fit'
+  | 'search'
+  | 'pin'
+  | 'pinOff'
+  | 'chevronLeft'
+  | 'chevronRight'
+  | 'rect'
+  | 'ellipse'
+  | 'pen'
+  | 'curve'
+  | 'eyedropper'
+  | 'round'
+  | 'boolean'
+  | 'direction'
+  | 'machine'
+  | 'stop';
 
 const paths: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9',
@@ -69,6 +91,28 @@ const paths: Record<IconName, string> = {
   move: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
   file: 'M6 3h8l4 4v14H6zM14 3v5h5',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.6M20 5v6h-6',
+  cursor: 'M5 3l14 8-6 1.6L10 19z',
+  rotateCw: 'M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5',
+  rotateCcw: 'M4 12a8 8 0 1 1 2.3 5.6M4 4v5h5',
+  flipH: 'M12 3v18M8 7l-5 5 5 5M16 7l5 5-5 5',
+  flipV: 'M3 12h18M7 8l5-5 5 5M7 16l5 5 5-5',
+  target: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  search: 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5',
+  pin: 'M9 3h6l-1 7 3 3H7l3-3zM12 13v8',
+  pinOff: 'M9 3h6l-1 7 3 3H7l3-3zM12 13v8M4 4l16 16',
+  chevronLeft: 'M14 6l-6 6 6 6',
+  chevronRight: 'M10 6l6 6-6 6',
+  rect: 'M4 5h16v14H4z',
+  ellipse: 'M12 5c5 0 9 3 9 7s-4 7-9 7-9-3-9-7 4-7 9-7z',
+  pen: 'M4 20l4-1L19 8l-3-3L5 16zM14 5l5 5',
+  curve: 'M3 18c4-10 8-13 18-12M3 18h2M19 6h2',
+  eyedropper: 'M15 4l5 5M13 6l5 5-8 8H5v-5z',
+  round: 'M4 10V4h6M4 10c0 6 4 10 10 10h6v-6',
+  boolean: 'M9 7a5 5 0 1 0 0 10M15 7a5 5 0 1 1 0 10',
+  direction: 'M3 12h17M15 7l5 5-5 5',
+  machine: 'M4 17h16v3H4zM6 17V8h12v9M9 8V4h6v4M2 12h2M20 12h2M9 12h6',
+  stop: 'M6 6h12v12H6z',
 };
 
 export function Icon({ name, size = 16, ...rest }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>): JSX.Element {

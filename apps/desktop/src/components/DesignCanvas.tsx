@@ -1,28 +1,128 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { assetDataUrl, objectBounds, sortedObjects, type DesignObject, type PathObject, type ProjectSnapshot, type Vec2 } from '@aemb/core';
 import { ringsToPathD, cn } from '../lib/format';
 import { useWorkspace } from '../state/workspace';
+
+export type CanvasTool = 'select' | 'node' | 'rectangle' | 'ellipse' | 'pen' | 'curve' | 'direction';
+
+export type DirectionLineInfo = {
+  objectId: string;
+  angleDeg: number;
+  center: Vec2;
+  lengthMm: number;
+};
 
 type DragState =
   | { mode: 'object'; id: string; last: Vec2; moved: boolean }
   | { mode: 'point'; id: string; ring: number; index: number; moved: boolean }
   | null;
 
+function pointSegmentDistance(point: Vec2, a: Vec2, b: Vec2): { distance: number; point: Vec2 } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return { distance: Math.hypot(point.x - a.x, point.y - a.y), point: { ...a } };
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq));
+  const projected = { x: a.x + dx * t, y: a.y + dy * t };
+  return { distance: Math.hypot(point.x - projected.x, point.y - projected.y), point: projected };
+}
+
+function nearestSegmentOnPath(
+  rings: readonly Vec2[][],
+  point: Vec2,
+): { ringIndex: number; segmentIndex: number; point: Vec2; distance: number } | null {
+  let best: { ringIndex: number; segmentIndex: number; point: Vec2; distance: number } | null = null;
+  rings.forEach((ring, ringIndex) => {
+    if (ring.length < 2) return;
+    for (let i = 0; i < ring.length; i += 1) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const hit = pointSegmentDistance(point, a, b);
+      if (!best || hit.distance < best.distance) {
+        best = { ringIndex, segmentIndex: i, point: hit.point, distance: hit.distance };
+      }
+    }
+  });
+  return best;
+}
+
+function ellipseRing(center: Vec2, rx: number, ry: number, segments = 56): Vec2[] {
+  const ring: Vec2[] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const t = (i / segments) * Math.PI * 2;
+    ring.push({
+      x: Math.round((center.x + Math.cos(t) * rx) * 1000) / 1000,
+      y: Math.round((center.y + Math.sin(t) * ry) * 1000) / 1000,
+    });
+  }
+  return ring;
+}
+
+/** Sample a closed Catmull-Rom spline through the clicked anchors (stored as editable polygon nodes). */
+function smoothClosedRing(points: Vec2[], samples = 10): Vec2[] {
+  const n = points.length;
+  if (n < 3) return points;
+  const ring: Vec2[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const p0 = points[(i - 1 + n) % n]!;
+    const p1 = points[i]!;
+    const p2 = points[(i + 1) % n]!;
+    const p3 = points[(i + 2) % n]!;
+    for (let s = 0; s < samples; s += 1) {
+      const t = s / samples;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      ring.push({ x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+    }
+  }
+  return ring;
+}
+
 export function DesignCanvas({
   project,
   selectedId,
+  selectedIds,
   zoom = 1,
   nodeEdit = false,
+  tool = 'select',
   onSelect,
+  onZoom,
+  onCreatePath,
+  onInsertPoint,
+  onDeletePoint,
+  direction = null,
+  onDirectionChange,
+  readOnly = false,
   showGrid = true,
+  colorMode = 'fill',
   className,
 }: {
   project: ProjectSnapshot;
   selectedId: string | null;
+  /** Additional selected objects highlighted while a batch (e.g. thread group) is selected. */
+  selectedIds?: string[];
   zoom?: number;
   nodeEdit?: boolean;
+  tool?: CanvasTool;
   onSelect: (id: string | null) => void;
+  /** Ctrl/Cmd + wheel zoom direction (+1 in, -1 out). */
+  onZoom?: (direction: 1 | -1) => void;
+  onCreatePath?: (rings: Vec2[][], tool: 'rectangle' | 'ellipse' | 'pen' | 'curve') => void;
+  onInsertPoint?: (objectId: string, ringIndex: number, afterIndex: number, x: number, y: number) => void;
+  onDeletePoint?: (objectId: string, ringIndex: number, pointIndex: number) => void;
+  direction?: DirectionLineInfo | null;
+  onDirectionChange?: (objectId: string, angleDeg: number, center: Vec2) => void;
+  /** Playback mode: clicking selects only, geometry cannot be dragged or edited. */
+  readOnly?: boolean;
   showGrid?: boolean;
+  /** shape mode uses each path's display fill; thread mode previews the mapped thread colour. */
+  colorMode?: 'fill' | 'thread';
   className?: string;
 }): JSX.Element {
   const { actions } = useWorkspace();
@@ -31,8 +131,24 @@ export function DesignCanvas({
   const dragRef = useRef<DragState>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [selectedNode, setSelectedNode] = useState<{ objectId: string; ringIndex: number; pointIndex: number } | null>(null);
+  const [shapeDraft, setShapeDraft] = useState<{ tool: 'rectangle' | 'ellipse'; start: Vec2; current: Vec2 } | null>(null);
+  const [penPoints, setPenPoints] = useState<Vec2[]>([]);
+  const [penHover, setPenHover] = useState<Vec2 | null>(null);
+  const [directionDraft, setDirectionDraft] = useState<DirectionLineInfo | null>(null);
+  const directionDragRef = useRef<{
+    objectId: string;
+    mode: 'endpoint' | 'center';
+    center: Vec2;
+    angleDeg: number;
+    last: Vec2;
+  } | null>(null);
 
   const canvas = project.design.canvas;
+  const effectiveNodeEdit = nodeEdit || tool === 'node';
+  const isShapeTool = tool === 'rectangle' || tool === 'ellipse';
+  const isPenTool = tool === 'pen' || tool === 'curve';
+  const isDrawingTool = isShapeTool || isPenTool;
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -44,19 +160,47 @@ export function DesignCanvas({
     return () => observer.disconnect();
   }, []);
 
+  // Cancel an in-progress draft when switching tools.
+  useEffect(() => {
+    setShapeDraft(null);
+    setPenPoints([]);
+    setPenHover(null);
+    setDirectionDraft(null);
+    directionDragRef.current = null;
+    if (tool !== 'node') setSelectedNode(null);
+  }, [tool]);
+
+  // A node selection belongs to the current selected object only.
+  useEffect(() => {
+    setSelectedNode(null);
+  }, [selectedId]);
+
   // 100% zoom means "fit the canvas into the visible stage"; user zoom multiplies it.
   const fitScale = useMemo(() => {
     if (viewport.width <= 0 || viewport.height <= 0) return 4;
-    const availableWidth = Math.max(20, viewport.width - 28);
-    const availableHeight = Math.max(20, viewport.height - 28);
+    const availableWidth = Math.max(20, viewport.width - 12);
+    const availableHeight = Math.max(20, viewport.height - 12);
     return Math.max(0.2, Math.min(availableWidth / canvas.widthMm, availableHeight / canvas.heightMm));
   }, [viewport.width, viewport.height, canvas.widthMm, canvas.heightMm]);
   const displayWidth = canvas.widthMm * fitScale * zoom;
   const displayHeight = canvas.heightMm * fitScale * zoom;
   const objects = useMemo(() => sortedObjects(project.design), [project.design]);
+  const threadFillByObject = useMemo(() => {
+    const map = new Map<string, string>();
+    if (colorMode !== 'thread') return map;
+    for (const item of project.embroidery.objects) {
+      const thread = project.embroidery.threadPalette.find((entry) => entry.id === item.threadColorId);
+      if (thread) map.set(item.designObjectId, thread.hex);
+    }
+    return map;
+  }, [colorMode, project.embroidery.objects, project.embroidery.threadPalette]);
   const selected = useMemo(
     () => objects.find((object) => object.id === selectedId) ?? null,
     [objects, selectedId],
+  );
+  const selectedSet = useMemo(
+    () => new Set(selectedIds && selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []),
+    [selectedId, selectedIds],
   );
   const selectedBounds = selected ? objectBounds(selected) : null;
 
@@ -72,31 +216,142 @@ export function DesignCanvas({
     return { x: mapped.x, y: mapped.y };
   };
 
+  const finishPen = useCallback(() => {
+    if (penPoints.length < 3 || !onCreatePath) {
+      setPenPoints([]);
+      setPenHover(null);
+      return;
+    }
+    const kind = tool === 'curve' ? 'curve' : 'pen';
+    const ring =
+      kind === 'curve'
+        ? smoothClosedRing(penPoints)
+        : penPoints.map((point) => ({ x: Math.round(point.x * 1000) / 1000, y: Math.round(point.y * 1000) / 1000 }));
+    onCreatePath([ring], kind);
+    setPenPoints([]);
+    setPenHover(null);
+  }, [onCreatePath, penPoints, tool]);
+
+  useEffect(() => {
+    if (!isPenTool && !selectedNode) return undefined;
+    const handler = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      if (isPenTool && penPoints.length > 0) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          finishPen();
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          setPenPoints([]);
+          setPenHover(null);
+          return;
+        }
+      }
+      if (
+        selectedNode &&
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        onDeletePoint
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onDeletePoint(selectedNode.objectId, selectedNode.ringIndex, selectedNode.pointIndex);
+        setSelectedNode(null);
+      }
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [finishPen, isPenTool, onDeletePoint, penPoints.length, selectedNode]);
+
   const startObjectDrag = (event: ReactPointerEvent<SVGElement>, object: DesignObject) => {
+    if (isDrawingTool) return;
     event.stopPropagation();
     onSelect(object.id);
-    if (object.locked) return;
+    if (readOnly || object.locked) return;
     const point = toSvgPoint(event);
     if (!point) return;
     dragRef.current = { mode: 'object', id: object.id, last: point, moved: false };
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-    actions.beginTransform();
+    actions.beginTransform('移动对象');
   };
 
   const startPointDrag = (event: ReactPointerEvent<SVGCircleElement>, object: PathObject, ring: number, index: number) => {
     event.stopPropagation();
     const point = toSvgPoint(event);
     if (!point) return;
+    setSelectedNode({ objectId: object.id, ringIndex: ring, pointIndex: index });
     dragRef.current = { mode: 'point', id: object.id, ring, index, moved: false };
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-    actions.beginTransform();
+    actions.beginTransform('编辑节点');
+  };
+
+  const startDirectionDrag = (
+    event: ReactPointerEvent<SVGElement>,
+    mode: 'endpoint' | 'center',
+  ): void => {
+    if (!direction) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const point = toSvgPoint(event);
+    if (!point) return;
+    const current = directionDraft ?? direction;
+    directionDragRef.current = {
+      objectId: current.objectId,
+      mode,
+      center: { ...current.center },
+      angleDeg: current.angleDeg,
+      last: point,
+    };
+    setDirectionDraft(current);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const finishDirectionDrag = (): void => {
+    const drag = directionDragRef.current;
+    if (!drag) return;
+    directionDragRef.current = null;
+    setDirectionDraft(null);
+    onDirectionChange?.(drag.objectId, ((drag.angleDeg % 180) + 180) % 180, drag.center);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
     const point = toSvgPoint(event);
     if (!point) return;
+    const dirDrag = directionDragRef.current;
+    if (dirDrag) {
+      if (dirDrag.mode === 'endpoint') {
+        const angle = (Math.atan2(point.y - dirDrag.center.y, point.x - dirDrag.center.x) * 180) / Math.PI;
+        dirDrag.angleDeg = ((angle % 180) + 180) % 180;
+      } else {
+        dirDrag.center = {
+          x: Math.round((dirDrag.center.x + point.x - dirDrag.last.x) * 100) / 100,
+          y: Math.round((dirDrag.center.y + point.y - dirDrag.last.y) * 100) / 100,
+        };
+        dirDrag.last = point;
+      }
+      setDirectionDraft((prev) => ({
+        objectId: dirDrag.objectId,
+        angleDeg: dirDrag.angleDeg,
+        center: { ...dirDrag.center },
+        lengthMm: prev?.lengthMm ?? direction?.lengthMm ?? 24,
+      }));
+      return;
+    }
+    if (shapeDraft) {
+      setShapeDraft((prev) => (prev ? { ...prev, current: point } : prev));
+      return;
+    }
+    if (isPenTool) {
+      setPenHover(point);
+      return;
+    }
+    const drag = dragRef.current;
+    if (!drag) return;
     if (drag.mode === 'object') {
       const dx = point.x - drag.last.x;
       const dy = point.y - drag.last.y;
@@ -116,24 +371,164 @@ export function DesignCanvas({
     actions.endTransform();
   };
 
+  const handlePointerUp = () => {
+    if (directionDragRef.current) {
+      finishDirectionDrag();
+      return;
+    }
+    if (shapeDraft) {
+      const { tool: shapeTool, start, current } = shapeDraft;
+      const x0 = Math.min(start.x, current.x);
+      const y0 = Math.min(start.y, current.y);
+      const x1 = Math.max(start.x, current.x);
+      const y1 = Math.max(start.y, current.y);
+      const width = x1 - x0;
+      const height = y1 - y0;
+      setShapeDraft(null);
+      if (width >= 0.5 && height >= 0.5 && onCreatePath) {
+        if (shapeTool === 'rectangle') {
+          const round = (value: number): number => Math.round(value * 1000) / 1000;
+          onCreatePath(
+            [[
+              { x: round(x0), y: round(y0) },
+              { x: round(x1), y: round(y0) },
+              { x: round(x1), y: round(y1) },
+              { x: round(x0), y: round(y1) },
+            ]],
+            'rectangle',
+          );
+        } else {
+          onCreatePath([ellipseRing({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, width / 2, height / 2)], 'ellipse');
+        }
+      }
+      return;
+    }
+    finishDrag();
+  };
+
+  const handleSvgPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (isShapeTool) {
+      if (event.button !== 0) return;
+      const point = toSvgPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      setShapeDraft({ tool, start: point, current: point });
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      return;
+    }
+    if (isPenTool) {
+      if (event.button !== 0) return;
+      const point = toSvgPoint(event);
+      if (!point) return;
+      if (penPoints.length >= 3) {
+        const first = penPoints[0]!;
+        if (Math.hypot(point.x - first.x, point.y - first.y) < Math.max(0.8, 5 / zoom)) {
+          event.preventDefault();
+          finishPen();
+          return;
+        }
+      }
+      setPenPoints((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.15) return prev;
+        return [...prev, point];
+      });
+      setPenHover(point);
+      return;
+    }
+    if (tool === 'direction') return;
+    if (event.target === event.currentTarget) {
+      setSelectedNode(null);
+      onSelect(null);
+    }
+  };
+
   const imageHref = (assetId: string): string | null => {
     const asset = project.design.assets[assetId];
     return asset ? assetDataUrl(asset) : null;
   };
 
+  const shapePreview = shapeDraft
+    ? (() => {
+        const x = Math.min(shapeDraft.start.x, shapeDraft.current.x);
+        const y = Math.min(shapeDraft.start.y, shapeDraft.current.y);
+        const width = Math.abs(shapeDraft.current.x - shapeDraft.start.x);
+        const height = Math.abs(shapeDraft.current.y - shapeDraft.start.y);
+        if (shapeDraft.tool === 'rectangle') {
+          return <rect x={x} y={y} width={width} height={height} className="draw-preview" />;
+        }
+        return <ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2} className="draw-preview" />;
+      })()
+    : null;
+
+  const effectiveDirection = directionDraft ?? direction;
+  const directionGeometry = effectiveDirection
+    ? (() => {
+        const rad = (effectiveDirection.angleDeg * Math.PI) / 180;
+        const ux = Math.cos(rad);
+        const uy = Math.sin(rad);
+        const half = effectiveDirection.lengthMm / 2;
+        const start = { x: effectiveDirection.center.x - ux * half, y: effectiveDirection.center.y - uy * half };
+        const end = { x: effectiveDirection.center.x + ux * half, y: effectiveDirection.center.y + uy * half };
+        const headBack = 1.7;
+        const headWidth = 0.85;
+        return {
+          start,
+          end,
+          center: effectiveDirection.center,
+          arrow: `${end.x},${end.y} ${end.x - ux * headBack - uy * headWidth},${end.y - uy * headBack + ux * headWidth} ${end.x - ux * headBack + uy * headWidth},${end.y - uy * headBack - ux * headWidth}`,
+        };
+      })()
+    : null;
+
+  const penPreview = isPenTool && penPoints.length > 0
+    ? (() => {
+        const preview = penHover ? [...penPoints, penHover] : penPoints;
+        return (
+        <g className="pen-preview" pointerEvents="none">
+          <polyline
+            points={preview.map((point) => `${point.x},${point.y}`).join(' ')}
+            className="draw-preview-line"
+          />
+          {penPoints.map((point, index) => (
+            <circle
+              key={`pen-${index}`}
+              cx={point.x}
+              cy={point.y}
+              r={index === 0 && penPoints.length >= 3 ? 1.5 : 0.9}
+              className="pen-anchor"
+            />
+          ))}
+        </g>
+        );
+      })()
+    : null;
+
   return (
     <div className={cn('canvas-wrap', className)}>
-      <div className="canvas-scroll" ref={scrollRef}>
+      <div
+        className="canvas-scroll"
+        ref={scrollRef}
+        onWheel={(event) => {
+          if (!onZoom || (!event.ctrlKey && !event.metaKey)) return;
+          event.preventDefault();
+          onZoom(event.deltaY < 0 ? 1 : -1);
+        }}
+      >
         <svg
           ref={svgRef}
-          className="design-canvas"
+          className={cn('design-canvas', isDrawingTool && 'is-drawing-tool')}
           viewBox={`0 0 ${canvas.widthMm} ${canvas.heightMm}`}
           style={{ width: `${displayWidth}px`, height: `${displayHeight}px`, flex: 'none', margin: 'auto' }}
           onPointerMove={handlePointerMove}
-          onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
-          onPointerDown={(event) => {
-            if (event.target === event.currentTarget) onSelect(null);
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerDown={handleSvgPointerDown}
+          onDoubleClick={(event) => {
+            if (isPenTool) {
+              event.preventDefault();
+              finishPen();
+            }
           }}
         >
           <defs>
@@ -162,12 +557,12 @@ export function DesignCanvas({
             if (!object.visible) return null;
             if (object.type === 'path') {
               const path = object as PathObject;
-              const isSelected = path.id === selectedId;
+              const isSelected = selectedSet.has(path.id);
               return (
                 <path
                   key={path.id}
                   d={ringsToPathD(path.rings)}
-                  fill={path.fillColor}
+                  fill={threadFillByObject.get(path.id) ?? path.fillColor}
                   fillRule="evenodd"
                   className={cn(
                     'design-object',
@@ -180,6 +575,16 @@ export function DesignCanvas({
                   onPointerDown={(event) => startObjectDrag(event, path)}
                   onPointerEnter={() => setHoverId(path.id)}
                   onPointerLeave={() => setHoverId((current) => (current === path.id ? null : current))}
+                  onDoubleClick={(event) => {
+                    if (!effectiveNodeEdit || !onInsertPoint) return;
+                    event.stopPropagation();
+                    const point = toSvgPoint(event);
+                    if (!point) return;
+                    const hit = nearestSegmentOnPath(path.rings, point);
+                    if (hit && hit.distance <= Math.max(2, 4 / zoom)) {
+                      onInsertPoint(path.id, hit.ringIndex, hit.segmentIndex, hit.point.x, hit.point.y);
+                    }
+                  }}
                 />
               );
             }
@@ -225,27 +630,92 @@ export function DesignCanvas({
               ))}
             </g>
           ) : null}
-          {nodeEdit && selected && selected.type === 'path' ? (
+          {effectiveDirection && directionGeometry ? (
+            <g className="direction-overlay">
+              <line
+                x1={directionGeometry.start.x}
+                y1={directionGeometry.start.y}
+                x2={directionGeometry.end.x}
+                y2={directionGeometry.end.y}
+                className="direction-line"
+                pointerEvents="none"
+              />
+              <polygon points={directionGeometry.arrow} className="direction-arrow" pointerEvents="none" />
+              <circle
+                cx={directionGeometry.end.x}
+                cy={directionGeometry.end.y}
+                r={1.35}
+                className="direction-handle"
+                onPointerDown={(event) => startDirectionDrag(event, 'endpoint')}
+              >
+                <title>拖动改变填充角度</title>
+              </circle>
+              <circle
+                cx={directionGeometry.start.x}
+                cy={directionGeometry.start.y}
+                r={1.35}
+                className="direction-handle"
+                onPointerDown={(event) => startDirectionDrag(event, 'endpoint')}
+              >
+                <title>拖动改变填充角度</title>
+              </circle>
+              <circle
+                cx={directionGeometry.center.x}
+                cy={directionGeometry.center.y}
+                r={1.6}
+                className="direction-center"
+                onPointerDown={(event) => startDirectionDrag(event, 'center')}
+              >
+                <title>拖动移动方向线（改变填充相位）</title>
+              </circle>
+            </g>
+          ) : null}
+          {effectiveNodeEdit && selected && selected.type === 'path' ? (
             <g className="node-overlay">
               {selected.rings.map((ring, ringIndex) =>
-                ring.map((point, pointIndex) => (
-                  <circle
-                    key={`node-${ringIndex}-${pointIndex}`}
-                    cx={point.x}
-                    cy={point.y}
-                    r={1.15}
-                    className="node-dot"
-                    onPointerDown={(event) => startPointDrag(event, selected, ringIndex, pointIndex)}
-                  />
-                )),
+                ring.map((point, pointIndex) => {
+                  const isNodeSelected =
+                    selectedNode?.objectId === selected.id &&
+                    selectedNode.ringIndex === ringIndex &&
+                    selectedNode.pointIndex === pointIndex;
+                  return (
+                    <circle
+                      key={`node-${ringIndex}-${pointIndex}`}
+                      cx={point.x}
+                      cy={point.y}
+                      r={isNodeSelected ? 1.55 : 1.15}
+                      className={cn('node-dot', isNodeSelected && 'is-selected')}
+                      onPointerDown={(event) => startPointDrag(event, selected, ringIndex, pointIndex)}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation();
+                        if (onDeletePoint) {
+                          onDeletePoint(selected.id, ringIndex, pointIndex);
+                          setSelectedNode(null);
+                        }
+                      }}
+                    >
+                      <title>拖动节点；双击删除节点</title>
+                    </circle>
+                  );
+                }),
               )}
             </g>
           ) : null}
+          {shapePreview}
+          {penPreview}
         </svg>
       </div>
       <div className="canvas-ruler">
         <span>{canvas.widthMm} × {canvas.heightMm} mm</span>
-        <span>1 mm 网格</span>
+        <span>
+          {isDrawingTool
+            ? isPenTool
+              ? '单击添加锚点；双击 / Enter / 点击起点闭合；Esc 取消'
+              : '按住拖动绘制；Esc 取消'
+            : effectiveNodeEdit
+              ? '拖动节点；双击路径段插入节点；双击节点或 Del 删除节点'
+              : '1 mm 网格'}
+        </span>
       </div>
     </div>
   );

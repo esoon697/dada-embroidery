@@ -10,12 +10,14 @@ import type {
   ProjectSnapshot,
   ProjectWarning,
   QualityReport,
+  SimplifyOptions,
+  SimplifySummary,
   Stitch,
   StitchStatistics,
   ValidationIssue,
 } from '@aemb/core';
 
-export type ViewId = 'home' | 'design' | 'digitize' | 'editor' | 'simulate' | 'export';
+export type ViewId = 'home' | 'design' | 'digitize' | 'editor' | 'simulate' | 'machine' | 'export';
 
 export type NewProjectOptions = {
   name: string;
@@ -64,6 +66,38 @@ export type ImportSvgResult = {
   warnings: string[];
 };
 
+/** Raw source image chosen by the user; kept in memory until the preview is applied or discarded. */
+export type ImageSourcePayload = {
+  fileName: string;
+  mime: string;
+  dataBase64: string;
+  widthPx: number;
+  heightPx: number;
+};
+
+export type ImageCrop = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ImageTraceOptions = {
+  maxColors: number;
+  removeBackground: boolean;
+  backgroundTolerance: number;
+  crop: ImageCrop;
+  marginMm: number;
+  scalePercent: number;
+};
+
+export type TraceImagePayload = {
+  source: ImageSourcePayload;
+  canvasWidthMm: number;
+  canvasHeightMm: number;
+  options: ImageTraceOptions;
+};
+
 export type ImportImageResult = {
   objects: PathObject[];
   warnings: string[];
@@ -72,12 +106,21 @@ export type ImportImageResult = {
   heightPx: number;
   asset: DesignDocument['assets'][string];
   palette: string[];
+  croppedWidthPx: number;
+  croppedHeightPx: number;
+  options: ImageTraceOptions;
 };
 
 export type AiGenerateResult = {
   result: AiDesignResult;
   objects: PathObject[];
   warnings: string[];
+  variation: number;
+};
+
+export type AiCandidatesPayload = {
+  request: AiDesignRequest;
+  count: number;
 };
 
 export type DigitizePayload = {
@@ -95,6 +138,33 @@ export type DigitizeResponse = {
   run: EngineRunMeta;
   warnings: string[];
   validation: { ok: boolean; issues: ValidationIssue[] };
+};
+
+export type SimplifyMetrics = {
+  stitchCount: number;
+  normalStitches: number;
+  trimCount: number;
+  colorChanges: number;
+  colorBlocks: number;
+  estimatedSeconds: number;
+  objectCount: number;
+  threadCount: number;
+  warnings: string[];
+};
+
+export type SimplifyPreviewPayload = {
+  design: DesignDocument;
+  embroidery: EmbroideryDocument;
+  colorBlocks: ColorBlock[];
+  options: Partial<SimplifyOptions>;
+};
+
+export type SimplifyPreviewResult = {
+  design: DesignDocument;
+  embroidery: EmbroideryDocument;
+  summary: SimplifySummary;
+  before: SimplifyMetrics;
+  after: SimplifyMetrics;
 };
 
 export type ExportDstPayload = {
@@ -119,11 +189,28 @@ export type ExportReportPayload = {
 
 export type SaveReportResult = { saved: boolean; filePath: string | null };
 
-export type MenuAction = 'new' | 'open' | 'save' | 'save-as' | 'undo' | 'redo' | 'export' | 'digitize';
+export type RecoveryEntry = {
+  savedAt: string;
+  name: string;
+  filePath: string | null;
+  project: ProjectSnapshot;
+};
+
+export type MenuAction =
+  | 'new'
+  | 'open'
+  | 'save'
+  | 'save-as'
+  | 'undo'
+  | 'redo'
+  | 'export'
+  | 'digitize'
+  | 'close-project';
 
 export type AembApi = {
   app: {
     info(): Promise<AppInfo>;
+    closeWindow(): Promise<void>;
   };
   project: {
     create(options: NewProjectOptions): Promise<ProjectSnapshot>;
@@ -136,14 +223,17 @@ export type AembApi = {
   design: {
     pickSvg(): Promise<ImportSvgPayload | null>;
     importSvg(payload: ImportSvgPayload): Promise<ImportSvgResult>;
-    pickImage(canvasWidthMm: number, canvasHeightMm: number): Promise<ImportImageResult | null>;
+    pickImageSource(): Promise<ImageSourcePayload | null>;
+    traceImage(payload: TraceImagePayload): Promise<ImportImageResult>;
   };
   ai: {
-    generate(request: AiDesignRequest): Promise<AiGenerateResult>;
+    generateCandidates(payload: AiCandidatesPayload): Promise<AiGenerateResult[]>;
+    cancel(): Promise<void>;
   };
   engine: {
     capabilities(): Promise<EngineCapabilities>;
     digitize(payload: DigitizePayload): Promise<DigitizeResponse>;
+    simplifyPreview(payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult>;
     cancel(): Promise<void>;
     quality(input: {
       design: DesignDocument;
@@ -151,6 +241,7 @@ export type AembApi = {
       stitches: Stitch[];
       colorBlocks: ColorBlock[];
       checkDeterminism: boolean;
+      expectedFingerprint?: string;
       machineAreaMm?: { width: number; height: number };
     }): Promise<QualityReport>;
   };
@@ -158,9 +249,15 @@ export type AembApi = {
     dst(payload: ExportDstPayload): Promise<ExportResultDto>;
     report(payload: ExportReportPayload): Promise<SaveReportResult>;
   };
+  recovery: {
+    load(): Promise<RecoveryEntry | null>;
+    save(entry: RecoveryEntry): Promise<void>;
+    clear(): Promise<void>;
+  };
   events: {
     onProgress(listener: (value: number) => void): () => void;
     onMenu(listener: (action: MenuAction) => void): () => void;
+    onCloseRequest(listener: () => void): () => void;
   };
 };
 

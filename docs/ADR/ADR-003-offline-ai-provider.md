@@ -21,7 +21,7 @@
 
 ## 决策
 
-采用方案 2 的第一阶段：实现 Provider 适配层（`AiDesignProvider`）与 `createSyntheticDesignProvider` 离线 Provider。它基于提示词关键词与哈希，确定性生成可编辑 SVG 设计图与配色建议，并附带 provenance（provider、版本、seed、提示词哈希、时间）。UI 中显示“AI 合成演示”，生成结果先作为预览，用户点击应用后才写入设计对象；在线 Provider（配置 baseUrl/apiKey/model 后启用）留待后续接入。
+采用方案 2 的第一阶段：实现 Provider 适配层（`AiDesignProvider`）与 `createSyntheticDesignProvider` 离线 Provider。它基于提示词、风格与候选序号的哈希，确定性生成可编辑 SVG 设计图与配色建议，并附带 provenance（provider、模型、提示词版本/哈希、时间）。UI 中显示“AI 合成演示”，生成 1–4 个候选，用户选中并点击应用后才写入设计对象。在线 Provider 已作为同契约的 OpenAI 兼容 HTTP 实现存在，通过 `AEMB_AI_ENDPOINT` / `AEMB_AI_MODEL` / `AEMB_AI_KEY` 启用（仍未接入设置页与系统安全存储）；参考图生图/局部重绘/对话式修改留待后续接入图像模型。
 
 ## 正面影响
 
@@ -36,7 +36,7 @@
 
 ## 许可证/安全/数据影响
 
-无外部依赖与网络调用；提示词不写入日志与项目文件（仅保存脱敏 provenance）。
+离线 Provider 不发起网络调用；在线 Provider 仅在显式配置后由主进程调用。项目文件只保存提示词哈希与脱敏 provenance，不保存原始提示词；API Key 不进入项目文件或导出报告，但目前仍由环境变量注入，尚未接入 `safeStorage` 设置页。
 
 ## 回滚或迁移策略
 
@@ -44,5 +44,5 @@
 
 ## 验证证据与相关任务
 
-- `packages/core/test/ai.test.ts`（6 项）：schema 校验、确定性、配色、版本/来源。
-- 冒烟测试：设计页执行 AI 生成并应用预览对象（通过设计视图与示例项目验证；截图 `.smoke/02-design-starter.png` 为示例项目）。
+- `packages/core/test/ai.test.ts`（6 项）：schema 校验、确定性、配色、版本/来源、候选变体。
+- 本次完善新增 UI 多候选选择、风格/颜色数配置与取消；`.smoke/` 产物需在可运行 Vite/Chrome 的普通终端重新生成。

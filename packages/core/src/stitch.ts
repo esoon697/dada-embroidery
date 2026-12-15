@@ -17,11 +17,15 @@ export const STITCH_KIND_CODE: Record<StitchKind, number> = {
 
 export const CODE_STITCH_KIND: StitchKind[] = ['normal', 'jump', 'trim', 'color-change', 'stop', 'end'];
 
+export type StitchRole = 'underlay' | 'top';
+
 export type Stitch = {
   x: number;
   y: number;
   kind: StitchKind;
   sourceObjectId?: string;
+  /** Underlay stitches are tagged so the editor/preview can hide or style them separately. */
+  role?: StitchRole;
 };
 
 export type ColorBlock = {
@@ -68,7 +72,7 @@ export type SerializedStitchDocument = {
   units: 'mm';
   engine: StitchDocument['engine'];
   blocks: ColorBlock[];
-  stitches: Array<[number, number, number, string?]>;
+  stitches: Array<[number, number, number, string?, StitchRole?]>;
   parameterSnapshot?: Record<string, unknown>;
 };
 
@@ -169,6 +173,7 @@ export class StitchBuilder {
   private readonly colorBlocks: ColorBlock[] = [];
   private currentThread: string | null = null;
   private currentSource: string | undefined;
+  private currentRole: StitchRole | undefined;
   private point: Vec2 = { x: 0, y: 0 };
   private started = false;
   private blockStart = 0;
@@ -182,6 +187,10 @@ export class StitchBuilder {
 
   setSourceObject(id: string | undefined): void {
     this.currentSource = id;
+  }
+
+  setRole(role: StitchRole | undefined): void {
+    this.currentRole = role;
   }
 
   setThread(threadColorId: string): void {
@@ -210,7 +219,9 @@ export class StitchBuilder {
   private push(x: number, y: number, kind: StitchKind): void {
     const rx = roundMm(x, 2);
     const ry = roundMm(y, 2);
-    this.stitches.push({ x: rx, y: ry, kind, sourceObjectId: this.currentSource });
+    const stitch: Stitch = { x: rx, y: ry, kind, sourceObjectId: this.currentSource };
+    if (this.currentRole) stitch.role = this.currentRole;
+    this.stitches.push(stitch);
     if (kind === 'normal') this.blockCount += 1;
   }
 
@@ -300,8 +311,9 @@ export function serializeStitches(document: StitchDocument): SerializedStitchDoc
     engine: document.engine,
     blocks: document.colorBlocks,
     stitches: document.stitches.map((stitch) => {
-      const tuple: [number, number, number, string?] = [stitch.x, stitch.y, STITCH_KIND_CODE[stitch.kind]];
-      if (stitch.sourceObjectId) tuple.push(stitch.sourceObjectId);
+      const tuple: [number, number, number, string?, StitchRole?] = [stitch.x, stitch.y, STITCH_KIND_CODE[stitch.kind]];
+      if (stitch.sourceObjectId || stitch.role) tuple.push(stitch.sourceObjectId ?? '');
+      if (stitch.role) tuple.push(stitch.role);
       return tuple;
     }),
     parameterSnapshot: document.parameterSnapshot,
@@ -312,11 +324,12 @@ export function deserializeStitches(serialized: SerializedStitchDocument): Stitc
   if (serialized.v !== STITCH_SCHEMA_VERSION) {
     throw new Error(`Unsupported stitch schema version: ${String(serialized.v)}`);
   }
-  const stitches: Stitch[] = serialized.stitches.map(([x, y, code, sourceObjectId]) => {
+  const stitches: Stitch[] = serialized.stitches.map(([x, y, code, sourceObjectId, role]) => {
     const kind = CODE_STITCH_KIND[code];
     if (!kind) throw new Error(`Unknown stitch kind code: ${String(code)}`);
     const stitch: Stitch = { x, y, kind };
     if (sourceObjectId) stitch.sourceObjectId = sourceObjectId;
+    if (role === 'underlay' || role === 'top') stitch.role = role;
     return stitch;
   });
   return {

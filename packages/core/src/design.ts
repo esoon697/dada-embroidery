@@ -24,7 +24,7 @@ export type Asset = {
 export type SourceRef =
   | { kind: 'svg'; assetId?: string; fileName?: string; element?: string }
   | { kind: 'raster-trace'; assetId: string; paletteIndex: number; clusterColor: string }
-  | { kind: 'ai'; assetId: string; versionId: string; prompt: string }
+  | { kind: 'ai'; assetId: string; versionId: string; promptHash: string; variation?: number }
   | { kind: 'manual'; tool: string };
 
 export type PathObject = {

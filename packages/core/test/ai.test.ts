@@ -77,6 +77,10 @@ describe('synthetic provider', () => {
 
     const other = await provider.generate({ ...request, prompt: 'a star' });
     expect(other.svg).not.toBe(first.svg);
+
+    const variation = await provider.generate({ ...request, variation: 1 });
+    expect(variation.svg).not.toBe(first.svg);
+    expect(variation.provenance.promptHash).toBe(first.provenance.promptHash);
   });
 
   it('never executes markup: an svg from a hostile provider only yields known shapes', () => {

@@ -218,9 +218,24 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     if (options.signal?.aborted || this.cancelled) throw abortError();
     // Yield once so the UI can paint a progress state before the synchronous pass.
     await Promise.resolve();
-    const result: DigitizeResult = digitize(request);
-    options.onProgress?.(0.95);
+    const result: DigitizeResult = digitize(request, {
+      signal: options.signal,
+      onProgress: (value) => options.onProgress?.(Math.min(0.95, value)),
+    });
     if (options.signal?.aborted || this.cancelled) throw abortError();
+    const generatedIds = request.objectIds && request.objectIds.length > 0 ? new Set(request.objectIds) : null;
+    for (const object of request.embroidery.objects) {
+      if (generatedIds && !generatedIds.has(object.id)) continue;
+      object.status = 'ready';
+      object.provenance = {
+        engineId: BUILTIN_ENGINE_ID,
+        engineVersion: this.getCapabilities().version,
+        generatedAt: new Date().toISOString(),
+        parameterSnapshot: { ...object.parameters },
+        warnings: [],
+      };
+    }
+    options.onProgress?.(0.98);
     const duration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
     const meta: EngineRunMeta = {
       engineId: BUILTIN_ENGINE_ID,

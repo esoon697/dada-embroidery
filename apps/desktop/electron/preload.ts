@@ -4,6 +4,7 @@ import type { AembApi, MenuAction } from '../src/shared/contracts';
 const api: AembApi = {
   app: {
     info: () => ipcRenderer.invoke('app:info'),
+    closeWindow: () => ipcRenderer.invoke('app:close-window'),
   },
   project: {
     create: (options) => ipcRenderer.invoke('project:new', options),
@@ -16,21 +17,28 @@ const api: AembApi = {
   design: {
     pickSvg: () => ipcRenderer.invoke('design:pickSvg'),
     importSvg: (payload) => ipcRenderer.invoke('design:importSvg', payload),
-    pickImage: (canvasWidthMm, canvasHeightMm) =>
-      ipcRenderer.invoke('design:pickImage', canvasWidthMm, canvasHeightMm),
+    pickImageSource: () => ipcRenderer.invoke('design:pickImageSource'),
+    traceImage: (payload) => ipcRenderer.invoke('design:traceImage', payload),
   },
   ai: {
-    generate: (request) => ipcRenderer.invoke('ai:generate', request),
+    generateCandidates: (payload) => ipcRenderer.invoke('ai:generateCandidates', payload),
+    cancel: () => ipcRenderer.invoke('ai:cancel'),
   },
   engine: {
     capabilities: () => ipcRenderer.invoke('engine:capabilities'),
     digitize: (payload) => ipcRenderer.invoke('engine:digitize', payload),
+    simplifyPreview: (payload) => ipcRenderer.invoke('engine:simplifyPreview', payload),
     cancel: () => ipcRenderer.invoke('engine:cancel'),
     quality: (input) => ipcRenderer.invoke('engine:quality', input),
   },
   exporter: {
     dst: (payload) => ipcRenderer.invoke('export:dst', payload),
     report: (payload) => ipcRenderer.invoke('export:report', payload),
+  },
+  recovery: {
+    load: () => ipcRenderer.invoke('recovery:load'),
+    save: (entry) => ipcRenderer.invoke('recovery:save', entry),
+    clear: () => ipcRenderer.invoke('recovery:clear'),
   },
   events: {
     onProgress: (listener) => {
@@ -42,6 +50,11 @@ const api: AembApi = {
       const handler = (_event: Electron.IpcRendererEvent, action: MenuAction) => listener(action);
       ipcRenderer.on('menu:action', handler);
       return () => ipcRenderer.removeListener('menu:action', handler);
+    },
+    onCloseRequest: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on('app:close-request', handler);
+      return () => ipcRenderer.removeListener('app:close-request', handler);
     },
   },
 };

@@ -1,11 +1,11 @@
 import { newId } from './ids.js';
-import { clamp } from './units.js';
+import { clamp, type Vec2 } from './units.js';
 
 export const EMBROIDERY_SCHEMA_VERSION = 1;
 
 export type StitchType = 'tatami' | 'satin' | 'running' | 'fill';
 
-export type UnderlayType = 'none' | 'center' | 'edge';
+export type UnderlayType = 'none' | 'center' | 'edge' | 'zigzag';
 
 export type ThreadColor = {
   id: string;
@@ -39,8 +39,12 @@ export type EmbroideryParameters = {
   minStitchLengthMm: number;
   /** Satin column spacing in mm. */
   satinSpacingMm: number;
+  /** Satin stitch lean in degrees (−45..45); positive slants across the column. */
+  satinLeanDeg?: number;
   /** Running stitch length in mm. */
   runningStitchLengthMm: number;
+  /** Optional fill-direction line origin in mm; changes the fill row phase. */
+  directionCenterMm?: Vec2;
 };
 
 export type EmbroideryObject = {
@@ -52,6 +56,15 @@ export type EmbroideryObject = {
   /** Embroidery order; independent from design z-order. */
   sequence: number;
   status: 'ready' | 'stale';
+  /** Optional travel/connection anchors (not internal stitch order). */
+  startPoint?: Vec2;
+  endPoint?: Vec2;
+  /** Cut before this object when the thread is unchanged; defaults to true. */
+  trimBefore?: boolean;
+  /** Emit a trim after this object. */
+  trimAfter?: boolean;
+  /** Emit a machine stop after this object. */
+  stopAfter?: boolean;
   /** Deterministic engine provenance of the last generation touching this object. */
   provenance?: {
     engineId: string;
@@ -77,6 +90,7 @@ export const DEFAULT_PARAMETERS: EmbroideryParameters = {
   maxStitchLengthMm: 7,
   minStitchLengthMm: 0.6,
   satinSpacingMm: 0.45,
+  satinLeanDeg: 0,
   runningStitchLengthMm: 2.5,
 };
 
@@ -184,7 +198,13 @@ export function clampParameters(parameters: EmbroideryParameters): EmbroideryPar
     maxStitchLengthMm: clamp(parameters.maxStitchLengthMm, 2, 12.7),
     minStitchLengthMm: clamp(parameters.minStitchLengthMm, 0.2, 3),
     satinSpacingMm: clamp(parameters.satinSpacingMm, 0.25, 1.2),
+    satinLeanDeg: clamp(parameters.satinLeanDeg ?? 0, -45, 45),
     runningStitchLengthMm: clamp(parameters.runningStitchLengthMm, 0.8, 6),
+    ...(parameters.directionCenterMm &&
+    Number.isFinite(parameters.directionCenterMm.x) &&
+    Number.isFinite(parameters.directionCenterMm.y)
+      ? { directionCenterMm: { x: parameters.directionCenterMm.x, y: parameters.directionCenterMm.y } }
+      : {}),
   };
 }
 

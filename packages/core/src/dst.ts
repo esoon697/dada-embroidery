@@ -396,33 +396,41 @@ export function decodeDst(bytes: Uint8Array): DstDecodeResult {
   let x = 0;
   let y = 0;
   let pendingJumps: DstRecord[] = [];
-  let trimQueued = false;
   let ended = false;
   const bodyBytes = bytes.length - DST_HEADER_SIZE;
   if (bodyBytes % 3 !== 0) warnings.push(`DST body length ${bodyBytes} is not a multiple of 3; trailing bytes ignored.`);
+  const forwardTrim = TRIM_SEQUENCE.map(([dx, dy]) => `${dx},${dy}`).join(' ');
+  const backwardTrim = TRIM_SEQUENCE.map(([dx, dy]) => `${-dx},${-dy}`).join(' ');
+
+  const matchesTrim = (seq: DstRecord[]): boolean => {
+    if (seq.length !== 3) return false;
+    if (!seq.every((record) => Math.abs(record.x) <= 4 && Math.abs(record.y) <= 4)) return false;
+    const netX = seq.reduce((sum, record) => sum + record.x, 0);
+    const netY = seq.reduce((sum, record) => sum + record.y, 0);
+    if (Math.abs(netX) > 1 || Math.abs(netY) > 1) return false;
+    const signature = seq.map((record) => `${record.x},${record.y}`).join(' ');
+    return signature === forwardTrim || signature === backwardTrim;
+  };
 
   const flushJumps = (): void => {
-    if (pendingJumps.length === 3 && !trimQueued) {
-      const seq = pendingJumps;
-      const small = seq.every((record) => Math.abs(record.x) <= 4 && Math.abs(record.y) <= 4);
-      const netX = seq.reduce((sum, record) => sum + record.x, 0);
-      const netY = seq.reduce((sum, record) => sum + record.y, 0);
-      const signature = seq.map((record) => `${record.x},${record.y}`).join(' ');
-      const forward = TRIM_SEQUENCE.map(([dx, dy]) => `${dx},${dy}`).join(' ');
-      const backward = TRIM_SEQUENCE.map(([dx, dy]) => `${-dx},${-dy}`).join(' ');
-      if (small && Math.abs(netX) <= 1 && Math.abs(netY) <= 1 && (signature === forward || signature === backward)) {
+    // A trim is encoded as a fixed three-jump signature with zero net move.
+    // It can be preceded or followed by ordinary jumps (entry/exit connection
+    // travel), so scan the whole pending jump run instead of only its head.
+    let index = 0;
+    while (index < pendingJumps.length) {
+      if (index + 3 <= pendingJumps.length && matchesTrim(pendingJumps.slice(index, index + 3))) {
+        const seq = pendingJumps.slice(index, index + 3);
         stitches.push({
           x: seq[0]!.position.x / DST_UNITS_PER_MM,
           y: -seq[0]!.position.y / DST_UNITS_PER_MM,
           kind: 'trim',
         });
-        trimQueued = true;
-        pendingJumps = [];
-        return;
+        index += 3;
+      } else {
+        const record = pendingJumps[index]!;
+        stitches.push({ x: record.position.x / DST_UNITS_PER_MM, y: -record.position.y / DST_UNITS_PER_MM, kind: 'jump' });
+        index += 1;
       }
-    }
-    for (const record of pendingJumps) {
-      stitches.push({ x: record.position.x / DST_UNITS_PER_MM, y: -record.position.y / DST_UNITS_PER_MM, kind: 'jump' });
     }
     pendingJumps = [];
   };
@@ -436,7 +444,6 @@ export function decodeDst(bytes: Uint8Array): DstDecodeResult {
     if (decoded.flags === 'color-change' || decoded.flags === 'stop') {
       flushJumps();
       stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'color-change' });
-      trimQueued = false;
       continue;
     }
     x += decoded.x;
@@ -445,10 +452,8 @@ export function decodeDst(bytes: Uint8Array): DstDecodeResult {
     records.push(record);
     if (decoded.flags === 'jump') {
       pendingJumps.push(record);
-      if (pendingJumps.length > 3) flushJumps();
     } else {
       flushJumps();
-      trimQueued = false;
       stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'normal' });
     }
   }
@@ -456,6 +461,106 @@ export function decodeDst(bytes: Uint8Array): DstDecodeResult {
   if (!ended) warnings.push('DST ended without an explicit END record (0xF3).');
   stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'end' });
   return { header, stitches, records, warnings };
+}
+
+export type DstRoundTripReport = {
+  ok: boolean;
+  bytes: number;
+  header: DstHeader | null;
+  warnings: string[];
+  problems: string[];
+  source: { normal: number; trim: number; colorChanges: number; markerEvents: number };
+  decoded: { normal: number; trim: number; colorChanges: number };
+};
+
+/**
+ * Strict read-back verification for an exported DST byte stream.
+ *
+ * The encoder/decoder pair is lossy on purpose (0.01 mm -> 0.1 mm and trim
+ * commands are encoded as jump signatures), so the check focuses on machine
+ * events and counts instead of raw coordinates: normal stitches, trims,
+ * colour-change/stop markers and header counters must all agree exactly.
+ */
+export function verifyDstRoundTrip(
+  bytes: Uint8Array,
+  sourceStitches: readonly Stitch[],
+): DstRoundTripReport {
+  const problems: string[] = [];
+  let header: DstHeader | null = null;
+  let decoded: DstDecodeResult;
+  try {
+    decoded = decodeDst(bytes);
+    header = decoded.header;
+  } catch (error) {
+    return {
+      ok: false,
+      bytes: bytes.length,
+      header: null,
+      warnings: [],
+      problems: [`DST 解码失败：${(error as Error).message}`],
+      source: { normal: 0, trim: 0, colorChanges: 0, markerEvents: 0 },
+      decoded: { normal: 0, trim: 0, colorChanges: 0 },
+    };
+  }
+
+  // Stitches after an explicit END record are ignored by the encoder.
+  const endIndex = sourceStitches.findIndex((stitch) => stitch.kind === 'end');
+  const effective = endIndex >= 0 ? sourceStitches.slice(0, endIndex + 1) : sourceStitches;
+  const source = {
+    normal: effective.filter((stitch) => stitch.kind === 'normal').length,
+    trim: effective.filter((stitch) => stitch.kind === 'trim').length,
+    colorChanges: effective.filter((stitch) => stitch.kind === 'color-change').length,
+    markerEvents:
+      effective.filter((stitch) => stitch.kind === 'color-change' || stitch.kind === 'stop').length,
+  };
+  const decodedCounts = {
+    normal: decoded.stitches.filter((stitch) => stitch.kind === 'normal').length,
+    trim: decoded.stitches.filter((stitch) => stitch.kind === 'trim').length,
+    colorChanges: decoded.stitches.filter((stitch) => stitch.kind === 'color-change').length,
+  };
+
+  if (!header) problems.push('DST 文件缺少可解析的 512 字节文件头');
+  if (bytes.length < DST_HEADER_SIZE || (bytes.length - DST_HEADER_SIZE) % 3 !== 0) {
+    problems.push('DST 记录区长度不是 3 字节记录的整数倍');
+  }
+  for (const warning of decoded.warnings) problems.push(warning);
+  if (header && header.stitchCount !== decodedCounts.normal) {
+    problems.push(`文件头针数 ${header.stitchCount} 与回读普通针迹 ${decodedCounts.normal} 不一致`);
+  }
+  if (header && header.colorChanges !== source.colorChanges) {
+    problems.push(`文件头换色数 ${header.colorChanges} 与源换色数 ${source.colorChanges} 不一致`);
+  }
+  if (decodedCounts.normal !== source.normal) {
+    problems.push(`回读普通针迹 ${decodedCounts.normal} 与源 ${source.normal} 不一致`);
+  }
+  if (decodedCounts.trim !== source.trim) {
+    problems.push(`回读剪线事件 ${decodedCounts.trim} 与源 ${source.trim} 不一致`);
+  }
+  if (decodedCounts.colorChanges !== source.markerEvents) {
+    problems.push(`回读换色/停止事件 ${decodedCounts.colorChanges} 与源 ${source.markerEvents} 不一致`);
+  }
+
+  return {
+    ok: problems.length === 0,
+    bytes: bytes.length,
+    header,
+    warnings: decoded.warnings,
+    problems,
+    source,
+    decoded: decodedCounts,
+  };
+}
+
+export function formatDstVerificationLines(report: DstRoundTripReport): string[] {
+  const lines = [
+    `文件头名称：${report.header?.name || '(empty)'}`,
+    `文件头针数：${report.header?.stitchCount ?? 'n/a'}；回读普通针迹：${report.decoded.normal}（源 ${report.source.normal}）`,
+    `回读剪线：${report.decoded.trim}（源 ${report.source.trim}）；回读换色/停止：${report.decoded.colorChanges}（源 ${report.source.markerEvents}）`,
+    `文件头换色：${report.header?.colorChanges ?? 'n/a'}（源换色 ${report.source.colorChanges}）`,
+    `文件字节：${report.bytes}`,
+  ];
+  for (const problem of report.problems) lines.push(`校验差异：${problem}`);
+  return lines;
 }
 
 export function dstStitchCount(bytes: Uint8Array): number {

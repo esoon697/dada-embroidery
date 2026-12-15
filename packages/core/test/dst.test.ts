@@ -6,6 +6,7 @@ import {
   encodeDst,
   encodeDstRecord,
   parseDstHeader,
+  verifyDstRoundTrip,
   type Stitch,
 } from '../src/index.js';
 
@@ -103,5 +104,57 @@ describe('DST codec', () => {
     expect(decoded.records.every((record) => Math.abs(record.x) <= 121 && Math.abs(record.y) <= 121)).toBe(true);
     const header = parseDstHeader(bytes);
     expect(header!.bounds.maxX).toBe(4000);
+  });
+
+  it('strictly verifies normal, trim and colour-change events', () => {
+    const stitches: Stitch[] = [
+      { x: 0, y: 0, kind: 'jump' },
+      { x: 10, y: 10, kind: 'normal' },
+      { x: 20, y: 10, kind: 'normal' },
+      { x: 20, y: 10, kind: 'trim' },
+      { x: 30, y: 20, kind: 'normal' },
+      { x: 30, y: 20, kind: 'color-change' },
+      { x: 35, y: 25, kind: 'normal' },
+      { x: 35, y: 25, kind: 'end' },
+    ];
+    const bytes = encodeDst(stitches, { name: 'VERIFY' });
+    const report = verifyDstRoundTrip(bytes, stitches);
+    expect(report.ok).toBe(true);
+    expect(report.source).toMatchObject({ normal: 4, trim: 1, colorChanges: 1 });
+    expect(report.decoded).toMatchObject({ normal: 4, trim: 1, colorChanges: 1 });
+  });
+
+  it('recognizes a trim signature surrounded by connection jumps', () => {
+    const stitches: Stitch[] = [
+      { x: 0, y: 0, kind: 'jump' },
+      { x: 10, y: 10, kind: 'normal' },
+      { x: 20, y: 12, kind: 'jump' },
+      { x: 20, y: 12, kind: 'trim' },
+      { x: 35, y: 30, kind: 'jump' },
+      { x: 40, y: 35, kind: 'normal' },
+      { x: 40, y: 35, kind: 'end' },
+    ];
+    const bytes = encodeDst(stitches, { name: 'TRIM-JUMPS' });
+    const report = verifyDstRoundTrip(bytes, stitches);
+    expect(report.ok).toBe(true);
+    expect(report.decoded.trim).toBe(1);
+    expect(report.decoded.normal).toBe(2);
+  });
+
+  it('reports a damaged header count instead of trusting it', () => {
+    const stitches: Stitch[] = [
+      { x: 0, y: 0, kind: 'jump' },
+      { x: 10, y: 10, kind: 'normal' },
+      { x: 10, y: 10, kind: 'end' },
+    ];
+    const bytes = encodeDst(stitches, { name: 'BROKEN' });
+    const text = new TextDecoder('latin1').decode(bytes.subarray(0, DST_HEADER_SIZE));
+    const replaced = text.replace(/ST:\s*\d+/, 'ST:      9');
+    const encoder = new TextEncoder();
+    const damaged = new Uint8Array(bytes);
+    damaged.set(encoder.encode(replaced.slice(0, DST_HEADER_SIZE)), 0);
+    const report = verifyDstRoundTrip(damaged, stitches);
+    expect(report.ok).toBe(false);
+    expect(report.problems.join(' ')).toMatch(/文件头针数/);
   });
 });
