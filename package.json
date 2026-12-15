@@ -1,0 +1,27 @@
+{
+  "name": "ai-embroidery",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop-first AI embroidery design and digitizing application",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @aemb/desktop",
+    "build": "npm run build --workspace @aemb/core && npm run build --workspace @aemb/desktop",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck --workspace @aemb/core && npm run typecheck --workspace @aemb/desktop",
+    "electron": "node scripts/run-electron.mjs",
+    "smoke:ui": "node scripts/ui-smoke.mjs",
+    "dist": "npm run dist --workspace @aemb/desktop"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vitest": "^1.6.0"
+  },
+  "engines": {
+    "node": ">=18.18"
+  }
+}

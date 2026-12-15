@@ -1,0 +1,23 @@
+/**
+ * @ai-embroidery/core — pure, framework-free domain library.
+ *
+ * Layers: units/geometry/color primitives → design & embroidery documents →
+ * digitizing → stitch/DST → project container → quality → engine adapter →
+ * SVG/raster import → AI design providers.
+ */
+export * from './units.js';
+export * from './geometry.js';
+export * from './color.js';
+export * from './ids.js';
+export * from './design.js';
+export * from './embroidery.js';
+export * from './stitch.js';
+export * from './digitize.js';
+export * from './dst.js';
+export * from './project.js';
+export * from './quality.js';
+export * from './engine.js';
+export * from './svg.js';
+export * from './vision.js';
+export * from './raster.js';
+export * from './ai.js';

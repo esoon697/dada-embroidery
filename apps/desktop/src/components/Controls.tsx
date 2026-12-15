@@ -1,0 +1,307 @@
+import type { ReactNode } from 'react';
+import { cn } from '../lib/format';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold';
+
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  icon,
+  children,
+  className,
+  ...rest
+}: {
+  variant?: ButtonVariant;
+  size?: 'sm' | 'md' | 'lg';
+  icon?: ReactNode;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>): JSX.Element {
+  return (
+    <button type="button" className={cn('btn', `btn-${variant}`, `btn-${size}`, className)} {...rest}>
+      {icon ? <span className="btn-icon">{icon}</span> : null}
+      {children ? <span>{children}</span> : null}
+    </button>
+  );
+}
+
+export function Panel({
+  title,
+  subtitle,
+  actions,
+  children,
+  className,
+  flush,
+}: {
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  flush?: boolean;
+}): JSX.Element {
+  return (
+    <section className={cn('panel', className)}>
+      {title || actions ? (
+        <header className="panel-head">
+          <div>
+            {title ? <h3 className="panel-title">{title}</h3> : null}
+            {subtitle ? <p className="panel-sub">{subtitle}</p> : null}
+          </div>
+          {actions ? <div className="panel-actions">{actions}</div> : null}
+        </header>
+      ) : null}
+      <div className={cn('panel-body', flush && 'panel-body-flush')}>{children}</div>
+    </section>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  children,
+  inline,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode;
+  inline?: boolean;
+}): JSX.Element {
+  return (
+    <label className={cn('field', inline && 'field-inline')}>
+      <span className="field-label">{label}</span>
+      <span className="field-control">{children}</span>
+      {hint ? <span className="field-hint">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function NumberField({
+  label,
+  value,
+  min,
+  max,
+  step = 0.05,
+  unit,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+}): JSX.Element {
+  return (
+    <Field label={label} hint={unit ? `单位：${unit}` : undefined} inline>
+      <input
+        className="input"
+        type="number"
+        value={Number.isFinite(value) ? Number(value.toFixed(3)) : 0}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
+        }}
+      />
+    </Field>
+  );
+}
+
+export function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  onBlur,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  onBlur?: () => void;
+  hint?: string;
+}): JSX.Element {
+  return (
+    <Field label={label} hint={hint} inline>
+      <input
+        className="input"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
+      />
+    </Field>
+  );
+}
+
+export function SelectField<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  hint,
+}: {
+  label: string;
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  hint?: string;
+}): JSX.Element {
+  return (
+    <Field label={label} hint={hint} inline>
+      <select
+        className="input select"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value as T)}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+  ariaLabel?: string;
+}): JSX.Element {
+  return (
+    <div className="segmented" role="tablist" aria-label={ariaLabel}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="tab"
+          aria-selected={value === option.value}
+          className={cn('segmented-item', value === option.value && 'is-active')}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}): JSX.Element {
+  return (
+    <label className={cn('toggle', disabled && 'is-disabled')}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span className="toggle-track">
+        <span className="toggle-thumb" />
+      </span>
+      <span className="toggle-label">{label}</span>
+    </label>
+  );
+}
+
+export function Badge({
+  tone = 'neutral',
+  children,
+}: {
+  tone?: 'neutral' | 'ok' | 'warn' | 'fail' | 'info';
+  children: ReactNode;
+}): JSX.Element {
+  return <span className={cn('badge', `badge-${tone}`)}>{children}</span>;
+}
+
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }): JSX.Element {
+  return (
+    <div className="stat">
+      <span className="stat-label">{label}</span>
+      <strong className="stat-value">{value}</strong>
+      {hint ? <span className="stat-hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+export function ProgressBar({ value, label }: { value: number; label?: string }): JSX.Element {
+  return (
+    <div className="progress-wrap" aria-label={label ?? '进度'}>
+      <div className="progress-track">
+        <div className="progress-fill" style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} />
+      </div>
+      {label ? <span className="progress-label">{label}</span> : null}
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="empty-state">
+      <h4>{title}</h4>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+
+export function SwatchRow({
+  colors,
+  value,
+  onChange,
+  paletteNames,
+}: {
+  colors: Array<{ id: string; hex: string; name?: string }>;
+  value: string;
+  onChange: (hex: string) => void;
+  paletteNames?: boolean;
+}): JSX.Element {
+  return (
+    <div className="swatch-row">
+      {colors.map((color) => (
+        <button
+          key={color.id}
+          type="button"
+          className={cn('swatch', value.toLowerCase() === color.hex.toLowerCase() && 'is-active')}
+          style={{ background: color.hex }}
+          title={paletteNames && color.name ? `${color.name} ${color.hex}` : color.hex}
+          aria-label={color.name ?? color.hex}
+          onClick={() => onChange(color.hex)}
+        />
+      ))}
+    </div>
+  );
+}

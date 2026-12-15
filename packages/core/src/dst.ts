@@ -1,0 +1,468 @@
+import type { Stitch, StitchKind } from './stitch.js';
+import { mmToDst } from './units.js';
+import { DST_UNITS_PER_MM } from './units.js';
+
+export const DST_HEADER_SIZE = 512;
+/** Largest single DST displacement: 121 units (12.1 mm). */
+export const DST_MAX_DELTA = 121;
+
+export const DST_HEADER_TEMPLATE = ['LA', 'ST', 'CO', '+X', '-X', '+Y', '-Y', 'AX', 'AY', 'MX', 'MY', 'PD'] as const;
+
+export type DstHeader = {
+  name: string;
+  stitchCount: number;
+  colorChanges: number;
+  bounds: { minX: number; maxX: number; minY: number; maxY: number };
+  endPoint: { x: number; y: number };
+  raw: string;
+};
+
+export type DstRecordFlags = 'stitch' | 'jump' | 'color-change' | 'stop' | 'end' | 'sequin-mode';
+
+export type DstRecord = {
+  x: number;
+  y: number;
+  flags: DstRecordFlags;
+  /** Absolute machine position in 0.1 mm after applying this record. */
+  position: { x: number; y: number };
+};
+
+export type DstEncodeOptions = {
+  /** Header name, max 16 ASCII characters. */
+  name?: string;
+  /** Emit a color change record for every thread change, defaults true. */
+  emitColorChanges?: boolean;
+};
+
+export type DstDecodeResult = {
+  header: DstHeader | null;
+  stitches: Stitch[];
+  records: DstRecord[];
+  warnings: string[];
+};
+
+class BitWriter {
+  private b0 = 0;
+  private b1 = 0;
+  private b2 = 0;
+
+  constructor(private readonly flags: DstRecordFlags) {}
+
+  bit(index: 0 | 1 | 2, bitIndex: number): void {
+    if (index === 0) this.b0 += 1 << bitIndex;
+    else if (index === 1) this.b1 += 1 << bitIndex;
+    else this.b2 += 1 << bitIndex;
+  }
+
+  bytes(): [number, number, number] {
+    if (this.flags === 'color-change' || this.flags === 'stop') return [0, 0, 0xc3];
+    if (this.flags === 'end') return [0, 0, 0xf3];
+    if (this.flags === 'sequin-mode') return [0, 0, 0x43];
+    if (this.flags === 'jump') this.bit(2, 7);
+    this.bit(2, 0);
+    this.bit(2, 1);
+    return [this.b0, this.b1, this.b2];
+  }
+}
+
+/**
+ * Encode one DST record. `x`/`y` are displacements in 0.1 mm with Y pointing up
+ * (the caller is responsible for the Y flip from the internal top-left system).
+ */
+export function encodeDstRecord(x: number, y: number, flags: DstRecordFlags): Uint8Array {
+  if (flags === 'color-change' || flags === 'stop' || flags === 'end' || flags === 'sequin-mode') {
+    return new Uint8Array(new BitWriter(flags).bytes());
+  }
+  let dx = Math.round(x);
+  let dy = Math.round(y);
+  if (Math.abs(dx) > 121 || Math.abs(dy) > 121) {
+    throw new Error(`DST delta out of range: dx=${dx}, dy=${dy} (max ±121 units)`);
+  }
+  const writer = new BitWriter(flags);
+  if (dx > 40) {
+    writer.bit(2, 2);
+    dx -= 81;
+  }
+  if (dx < -40) {
+    writer.bit(2, 3);
+    dx += 81;
+  }
+  if (dx > 13) {
+    writer.bit(1, 2);
+    dx -= 27;
+  }
+  if (dx < -13) {
+    writer.bit(1, 3);
+    dx += 27;
+  }
+  if (dx > 4) {
+    writer.bit(0, 2);
+    dx -= 9;
+  }
+  if (dx < -4) {
+    writer.bit(0, 3);
+    dx += 9;
+  }
+  if (dx > 1) {
+    writer.bit(1, 0);
+    dx -= 3;
+  }
+  if (dx < -1) {
+    writer.bit(1, 1);
+    dx += 3;
+  }
+  if (dx > 0) {
+    writer.bit(0, 0);
+    dx -= 1;
+  }
+  if (dx < 0) {
+    writer.bit(0, 1);
+    dx += 1;
+  }
+  if (dx !== 0) throw new Error(`DST x decomposition failed: ${dx}`);
+  if (dy > 40) {
+    writer.bit(2, 5);
+    dy -= 81;
+  }
+  if (dy < -40) {
+    writer.bit(2, 4);
+    dy += 81;
+  }
+  if (dy > 13) {
+    writer.bit(1, 5);
+    dy -= 27;
+  }
+  if (dy < -13) {
+    writer.bit(1, 4);
+    dy += 27;
+  }
+  if (dy > 4) {
+    writer.bit(0, 5);
+    dy -= 9;
+  }
+  if (dy < -4) {
+    writer.bit(0, 4);
+    dy += 9;
+  }
+  if (dy > 1) {
+    writer.bit(1, 7);
+    dy -= 3;
+  }
+  if (dy < -1) {
+    writer.bit(1, 6);
+    dy += 3;
+  }
+  if (dy > 0) {
+    writer.bit(0, 7);
+    dy -= 1;
+  }
+  if (dy < 0) {
+    writer.bit(0, 6);
+    dy += 1;
+  }
+  if (dy !== 0) throw new Error(`DST y decomposition failed: ${dy}`);
+  return new Uint8Array(writer.bytes());
+}
+
+export function decodeDstRecord(bytes: Uint8Array): { x: number; y: number; flags: DstRecordFlags } {
+  const b0 = bytes[0] ?? 0;
+  const b1 = bytes[1] ?? 0;
+  const b2 = bytes[2] ?? 0;
+  if (b2 === 0xf3) return { x: 0, y: 0, flags: 'end' };
+  if (b2 === 0xc3) return { x: 0, y: 0, flags: 'color-change' };
+  if (b2 === 0x43) return { x: 0, y: 0, flags: 'sequin-mode' };
+  const jump = (b2 & 0x80) !== 0;
+  const stitchFlag = (b2 & 0x03) === 0x03;
+  if (!jump && !stitchFlag) return { x: 0, y: 0, flags: 'stop' };
+  let x = 0;
+  let y = 0;
+  if (b2 & 0x04) x += 81;
+  if (b2 & 0x08) x -= 81;
+  if (b1 & 0x04) x += 27;
+  if (b1 & 0x08) x -= 27;
+  if (b0 & 0x04) x += 9;
+  if (b0 & 0x08) x -= 9;
+  if (b1 & 0x01) x += 3;
+  if (b1 & 0x02) x -= 3;
+  if (b0 & 0x01) x += 1;
+  if (b0 & 0x02) x -= 1;
+  if (b2 & 0x20) y += 81;
+  if (b2 & 0x10) y -= 81;
+  if (b1 & 0x20) y += 27;
+  if (b1 & 0x10) y -= 27;
+  if (b0 & 0x20) y += 9;
+  if (b0 & 0x10) y -= 9;
+  if (b1 & 0x80) y += 3;
+  if (b1 & 0x40) y -= 3;
+  if (b0 & 0x80) y += 1;
+  if (b0 & 0x40) y -= 1;
+  return { x, y, flags: jump ? 'jump' : 'stitch' };
+}
+
+function sanitizeHeaderName(name: string): string {
+  const ascii = name
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7e]/g, '')
+    .trim();
+  return (ascii || 'EMBROIDERY').slice(0, 16);
+}
+
+function padNumber(value: number, width: number): string {
+  const rounded = Math.round(value);
+  const negative = rounded < 0;
+  const digits = Math.abs(rounded).toString().padStart(width, ' ');
+  return negative ? `-${digits}` : digits;
+}
+
+/**
+ * Serialize stitches to Tajima DST bytes (header + 3-byte records).
+ * Internal coordinates are millimetres with Y down; DST stores Y up.
+ */
+export function encodeDst(stitches: readonly Stitch[], options: DstEncodeOptions = {}): Uint8Array {
+  const emitColorChanges = options.emitColorChanges ?? true;
+  const name = sanitizeHeaderName(options.name ?? 'AI EMBROIDERY');
+  const records: Uint8Array[] = [];
+  let machineX = 0;
+  let machineY = 0;
+  let minX = 0;
+  let maxX = 0;
+  let minY = 0;
+  let maxY = 0;
+  let stitchCount = 0;
+  let colorChanges = 0;
+  let ended = false;
+
+  const push = (bytes: Uint8Array, absolute: { x: number; y: number }): void => {
+    records.push(bytes);
+    minX = Math.min(minX, absolute.x);
+    maxX = Math.max(maxX, absolute.x);
+    minY = Math.min(minY, absolute.y);
+    maxY = Math.max(maxY, absolute.y);
+  };
+
+  for (const stitch of stitches) {
+    if (ended) break;
+    if (stitch.kind === 'trim') {
+      const deltas: [number, number][] = [
+        [2, 2],
+        [-4, -4],
+        [2, 2],
+      ];
+      for (const [dx, dy] of deltas) {
+        machineX += dx;
+        machineY += dy;
+        push(encodeDstRecord(dx, dy, 'jump'), { x: machineX, y: machineY });
+      }
+      continue;
+    }
+    if (stitch.kind === 'color-change') {
+      colorChanges += 1;
+      if (emitColorChanges) push(encodeDstRecord(0, 0, 'color-change'), { x: machineX, y: machineY });
+      continue;
+    }
+    if (stitch.kind === 'stop') {
+      push(encodeDstRecord(0, 0, 'stop'), { x: machineX, y: machineY });
+      continue;
+    }
+    if (stitch.kind === 'end') {
+      push(encodeDstRecord(0, 0, 'end'), { x: machineX, y: machineY });
+      ended = true;
+      continue;
+    }
+    const targetX = mmToDst(stitch.x);
+    const targetY = -mmToDst(stitch.y);
+    let dx = targetX - machineX;
+    let dy = targetY - machineY;
+    if (Math.abs(dx) > DST_MAX_DELTA || Math.abs(dy) > DST_MAX_DELTA) {
+      // Break an over-long move into legal chunks of jumps so no record is invalid.
+      // Offsets are interpolated from the position at loop entry: using the
+      // mutating machine position as the base would compound each step.
+      const startX = machineX;
+      const startY = machineY;
+      const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / DST_MAX_DELTA);
+      for (let step = 1; step <= steps; step += 1) {
+        const nextX = step === steps ? targetX : startX + Math.round((dx * step) / steps);
+        const nextY = step === steps ? targetY : startY + Math.round((dy * step) / steps);
+        const stepDx = nextX - machineX;
+        const stepDy = nextY - machineY;
+        machineX = nextX;
+        machineY = nextY;
+        push(encodeDstRecord(stepDx, stepDy, 'jump'), { x: machineX, y: machineY });
+      }
+      if (stitch.kind !== 'jump') {
+        // Keep the destination as a real stitch so splitting never drops a point.
+        stitchCount += 1;
+        push(encodeDstRecord(0, 0, 'stitch'), { x: machineX, y: machineY });
+      }
+      continue;
+    }
+    machineX = targetX;
+    machineY = targetY;
+    const flags: DstRecordFlags = stitch.kind === 'jump' ? 'jump' : 'stitch';
+    if (flags === 'stitch') stitchCount += 1;
+    push(encodeDstRecord(dx, dy, flags), { x: machineX, y: machineY });
+  }
+
+  if (!ended) {
+    push(encodeDstRecord(0, 0, 'end'), { x: machineX, y: machineY });
+  }
+
+  const headerLines: string[] = [];
+  headerLines.push(`LA:${name.padEnd(16, ' ')}\r`);
+  headerLines.push(`ST:${padNumber(stitchCount, 7)}\r`);
+  headerLines.push(`CO:${padNumber(colorChanges, 3)}\r`);
+  headerLines.push(`+X:${padNumber(maxX, 5)}\r`);
+  headerLines.push(`-X:${padNumber(Math.abs(minX), 5)}\r`);
+  headerLines.push(`+Y:${padNumber(maxY, 5)}\r`);
+  headerLines.push(`-Y:${padNumber(Math.abs(minY), 5)}\r`);
+  headerLines.push(`AX:${machineX >= 0 ? '+' : '-'}${padNumber(Math.abs(machineX), 5)}\r`);
+  headerLines.push(`AY:${machineY >= 0 ? '+' : '-'}${padNumber(Math.abs(machineY), 5)}\r`);
+  headerLines.push(`MX:+${padNumber(0, 5)}\r`);
+  headerLines.push(`MY:+${padNumber(0, 5)}\r`);
+  headerLines.push(`PD:${'*'.repeat(6)}\r`);
+  let headerText = headerLines.join('');
+  if (headerText.length > DST_HEADER_SIZE - 1) {
+    throw new Error(`DST header overflow: ${headerText.length} bytes`);
+  }
+  headerText += '\x1a';
+  headerText = headerText.padEnd(DST_HEADER_SIZE, ' ');
+
+  const total = DST_HEADER_SIZE + records.length * 3;
+  const out = new Uint8Array(total);
+  for (let i = 0; i < DST_HEADER_SIZE; i += 1) out[i] = headerText.charCodeAt(i) & 0xff;
+  let offset = DST_HEADER_SIZE;
+  for (const record of records) {
+    out.set(record, offset);
+    offset += 3;
+  }
+  return out;
+}
+
+export function parseDstHeader(bytes: Uint8Array): DstHeader | null {
+  if (bytes.length < DST_HEADER_SIZE) return null;
+  let text = '';
+  for (let i = 0; i < DST_HEADER_SIZE; i += 1) {
+    const code = bytes[i] ?? 0;
+    if (code === 0x1a) break;
+    text += String.fromCharCode(code);
+  }
+  const fields = new Map<string, string>();
+  for (const line of text.split('\r')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const index = trimmed.indexOf(':');
+    if (index <= 0) continue;
+    fields.set(trimmed.slice(0, index).toUpperCase(), trimmed.slice(index + 1).trim());
+  }
+  const number = (key: string): number => {
+    const value = fields.get(key);
+    if (!value) return 0;
+    const parsed = Number.parseInt(value.replace(/[+\s]/g, ''), 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return {
+    name: fields.get('LA') ?? '',
+    stitchCount: number('ST'),
+    colorChanges: number('CO'),
+    bounds: {
+      minX: -Math.abs(number('-X')),
+      maxX: Math.abs(number('+X')),
+      minY: -Math.abs(number('-Y')),
+      maxY: Math.abs(number('+Y')),
+    },
+    endPoint: { x: number('AX'), y: number('AY') },
+    raw: text,
+  };
+}
+
+const TRIM_SEQUENCE: [number, number][] = [
+  [2, 2],
+  [-4, -4],
+  [2, 2],
+];
+
+/**
+ * Decode a DST file back into internal stitches (millimetres, Y down).
+ * Detects the 3-jump trim convention used by common writers.
+ */
+export function decodeDst(bytes: Uint8Array): DstDecodeResult {
+  const warnings: string[] = [];
+  if (bytes.length < DST_HEADER_SIZE) {
+    throw new Error(`DST file too short: ${bytes.length} bytes (header is 512)`);
+  }
+  const header = parseDstHeader(bytes);
+  const records: DstRecord[] = [];
+  const stitches: Stitch[] = [];
+  let x = 0;
+  let y = 0;
+  let pendingJumps: DstRecord[] = [];
+  let trimQueued = false;
+  let ended = false;
+  const bodyBytes = bytes.length - DST_HEADER_SIZE;
+  if (bodyBytes % 3 !== 0) warnings.push(`DST body length ${bodyBytes} is not a multiple of 3; trailing bytes ignored.`);
+
+  const flushJumps = (): void => {
+    if (pendingJumps.length === 3 && !trimQueued) {
+      const seq = pendingJumps;
+      const small = seq.every((record) => Math.abs(record.x) <= 4 && Math.abs(record.y) <= 4);
+      const netX = seq.reduce((sum, record) => sum + record.x, 0);
+      const netY = seq.reduce((sum, record) => sum + record.y, 0);
+      const signature = seq.map((record) => `${record.x},${record.y}`).join(' ');
+      const forward = TRIM_SEQUENCE.map(([dx, dy]) => `${dx},${dy}`).join(' ');
+      const backward = TRIM_SEQUENCE.map(([dx, dy]) => `${-dx},${-dy}`).join(' ');
+      if (small && Math.abs(netX) <= 1 && Math.abs(netY) <= 1 && (signature === forward || signature === backward)) {
+        stitches.push({
+          x: seq[0]!.position.x / DST_UNITS_PER_MM,
+          y: -seq[0]!.position.y / DST_UNITS_PER_MM,
+          kind: 'trim',
+        });
+        trimQueued = true;
+        pendingJumps = [];
+        return;
+      }
+    }
+    for (const record of pendingJumps) {
+      stitches.push({ x: record.position.x / DST_UNITS_PER_MM, y: -record.position.y / DST_UNITS_PER_MM, kind: 'jump' });
+    }
+    pendingJumps = [];
+  };
+
+  for (let offset = DST_HEADER_SIZE; offset + 2 < bytes.length; offset += 3) {
+    const decoded = decodeDstRecord(bytes.subarray(offset, offset + 3));
+    if (decoded.flags === 'end') {
+      ended = true;
+      break;
+    }
+    if (decoded.flags === 'color-change' || decoded.flags === 'stop') {
+      flushJumps();
+      stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'color-change' });
+      trimQueued = false;
+      continue;
+    }
+    x += decoded.x;
+    y += decoded.y;
+    const record: DstRecord = { x: decoded.x, y: decoded.y, flags: decoded.flags, position: { x, y } };
+    records.push(record);
+    if (decoded.flags === 'jump') {
+      pendingJumps.push(record);
+      if (pendingJumps.length > 3) flushJumps();
+    } else {
+      flushJumps();
+      trimQueued = false;
+      stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'normal' });
+    }
+  }
+  flushJumps();
+  if (!ended) warnings.push('DST ended without an explicit END record (0xF3).');
+  stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'end' });
+  return { header, stitches, records, warnings };
+}
+
+export function dstStitchCount(bytes: Uint8Array): number {
+  const header = parseDstHeader(bytes);
+  return header ? header.stitchCount : 0;
+}
+
+export function kindIsStitch(kind: StitchKind): boolean {
+  return kind === 'normal';
+}
