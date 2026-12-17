@@ -28,6 +28,7 @@ import { ArtworkSourceCanvas, type SourceViewMode } from '../components/artwork/
 import { AdoptPanel } from '../components/artwork/AdoptPanel';
 import { AiConversation, PatternInspector, SourceInspector } from '../components/artwork/ArtworkInspector';
 import { StitchParamsPanel, CraftPanel, IssuesPanel } from '../components/embroidery/EmbroideryPanels';
+import { StitchEditPanel } from '../components/embroidery/StitchEditPanel';
 
 const STITCH_LABELS: Record<StitchType, string> = {
   tatami: '榻榻米',
@@ -81,6 +82,7 @@ export function StudioWorkspace(): JSX.Element {
     activeJob,
     actions,
     focusedStitchIndex,
+    selectedStitchIds,
     artworkSources,
     activeSourceId,
     activeSource,
@@ -173,6 +175,14 @@ export function StudioWorkspace(): JSX.Element {
   const progress = total > 0 ? cursor / total : 0;
   const stops = useMemo(() => deriveStitchStops(project), [project.colorBlocks, project.stitches]);
   const activeJobDigitize = activeJob?.kind === 'digitize';
+  const stitchEditingEnabled =
+    viewMode === 'stitch' &&
+    hasStitches &&
+    planStatus.fresh &&
+    status !== 'playing' &&
+    cursor >= total &&
+    !activeJobDigitize &&
+    Boolean(project.stitchEditing);
   const failedChecks = currentQuality?.checks.filter((check) => check.status === 'fail').length ?? 0;
   const planCtaState: 'missing' | 'stale' | 'running' | 'fresh' = activeJobDigitize
     ? 'running'
@@ -706,6 +716,25 @@ export function StudioWorkspace(): JSX.Element {
           showStitchNeedle={viewMode !== 'shape' && (status === 'playing' || status === 'paused' || status === 'stopped')}
           stitchMarkers={viewMode === 'stitch' ? issueMarkers : []}
           highlightStitchIndex={viewMode === 'stitch' ? focusedStitchIndex : null}
+          stitchEdit={
+            viewMode === 'stitch' && project.stitchEditing
+              ? {
+                  enabled: stitchEditingEnabled,
+                  stitches: project.stitchEditing.finalDocument.stitches,
+                  selectedIds: selectedStitchIds,
+                  onSelectStitches: (ids) => actions.selectStitches(ids),
+                  onMoveStitches: (moves) => {
+                    actions.moveStitches(moves);
+                  },
+                  onInsertStitch: (afterStitchId, x, y, kind) => {
+                    actions.insertStitch({ afterStitchId, x, y, ...(kind ? { kind } : {}) });
+                  },
+                  onDeleteStitches: (ids) => {
+                    actions.deleteStitches(ids);
+                  },
+                }
+              : null
+          }
           onSelect={(id) => {
             if (status === 'playing') pausePlayback();
             if (id) {
@@ -733,6 +762,12 @@ export function StudioWorkspace(): JSX.Element {
                 ? '当前针迹为旧版；绣线视图锁定回放，更新针迹后可继续'
                 : '当前针迹为旧版；针迹线与回放锁定，更新针迹后可继续'}
             </span>
+          </div>
+        ) : null}
+        {viewMode === 'stitch' && hasStitches && planStatus.fresh && cursor < total ? (
+          <div className="studio-canvas-lock-tag" role="status">
+            <Icon name="info" size={14} />
+            <span>回放已暂停在中途；拖动时间轴到末尾或完成回放后即可编辑针迹点</span>
           </div>
         ) : null}
         {!planStatus.plan && viewMode !== 'shape' ? (
@@ -1305,6 +1340,7 @@ export function StudioWorkspace(): JSX.Element {
               </button>
             </div>
             <div className="studio-rail-scroll">
+              {viewMode === 'stitch' && hasStitches ? <StitchEditPanel /> : null}
               {panel === 'properties' ? <PatternInspector /> : null}
               {panel === 'stitch' ? (
                 <StitchParamsPanel

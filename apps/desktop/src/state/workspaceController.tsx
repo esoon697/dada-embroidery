@@ -44,6 +44,7 @@ import {
   type EmbroideryParameters,
   type EmbroideryObject,
   type PathObject,
+  type StitchKind,
   type StitchType,
   type UnderlayType,
   type ValidationIssue,
@@ -94,6 +95,7 @@ import {
   ExportService,
   HistoryService,
   ProjectLifecycleService,
+  StitchEditingService,
   StitchPlanService,
   VerificationService,
   applyArtworkCommit,
@@ -183,6 +185,8 @@ export type WorkspaceInternalState = {
   validation: ValidationIssue[];
   selectedId: string | null;
   selectedIds: string[];
+  /** Lines-mode manual stitch selection; identity is StitchId, never array index. */
+  selectedStitchIds: string[];
   /** Non-engine busy work (save/open/import). Engine work lives in jobs. */
   busy: 'save' | 'open' | 'import' | null;
   jobs: JobsState;
@@ -267,6 +271,14 @@ export type WorkspaceActions = {
   dismissAdoption(): void;
   setSelected(id: string | null): void;
   selectObjects(ids: string[]): void;
+  selectStitches(ids: string[]): void;
+  clearStitchSelection(): void;
+  moveStitches(targets: Array<{ stitchId: string; x: number; y: number }>): boolean;
+  insertStitch(input: { afterStitchId: string | null; x: number; y: number; kind?: StitchKind }): string | null;
+  deleteStitches(ids: string[]): boolean;
+  changeStitchKinds(targets: Array<{ stitchId: string; kind: StitchKind }>): boolean;
+  undoStitchEdit(): boolean;
+  redoStitchEdit(): boolean;
   notify(kind: NoticeKind, text: string): void;
   dismissNotice(): void;
   createProject(options: { name: string; widthMm: number; heightMm: number }, withStarter: boolean): Promise<void>;
@@ -647,6 +659,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     validation: [],
     selectedId: null,
     selectedIds: [],
+    selectedStitchIds: [],
     busy: null,
     jobs: createInitialJobsState(),
     notice: null,
@@ -818,6 +831,137 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     [],
   );
 
+  const selectStitches = useCallback((ids: string[]) => {
+    const final = stateRef.current.project.stitchEditing?.finalDocument.stitches ?? [];
+    const valid = new Set(final.map((stitch) => stitch.id));
+    const next = [...new Set(ids.filter((id) => valid.has(id)))];
+    setState((prev) => ({
+      ...prev,
+      selectedStitchIds: next,
+      ...(next.length > 0 ? { selectedId: null, selectedIds: [] } : {}),
+    }));
+  }, []);
+
+  const clearStitchSelection = useCallback(() => {
+    setState((prev) => (prev.selectedStitchIds.length === 0 ? prev : { ...prev, selectedStitchIds: [] }));
+  }, []);
+
+  const applyStitchEdit = useCallback(
+    (
+      label: string,
+      mutate: (editing: NonNullable<ProjectSnapshot['stitchEditing']>) => ReturnType<typeof StitchEditingService.move>,
+      selection: string[] | 'prune' = 'prune',
+      noChangeMessage = '没有可撤销或重做的针迹编辑。',
+    ): boolean => {
+      const current = stateRef.current;
+      const editing = StitchEditingService.ensureForProject(current.project);
+      if (!editing) {
+        notify('warn', '当前项目还没有可编辑的针迹计划。');
+        return false;
+      }
+      const outcome = mutate(editing);
+      if (!outcome.ok) {
+        notify('warn', outcome.message);
+        return false;
+      }
+      if (!outcome.changed) {
+        notify('info', noChangeMessage);
+        return false;
+      }
+      const now = new Date().toISOString();
+      const draft = cloneProjectLight(current.project);
+      draft.stitchEditing = outcome.editing;
+      draft.stitches = outcome.finalDocument.stitches;
+      draft.colorBlocks = outcome.finalDocument.colorBlocks;
+      draft.design.revision = (draft.design.revision ?? 0) + 1;
+      draft.design.metadata.modifiedAt = now;
+      if (draft.runtime) draft.runtime = { ...draft.runtime, quality: null };
+      pushVersion(draft, label);
+      const finalIds = new Set(outcome.finalDocument.stitches.map((stitch) => stitch.id));
+      const nextSelected =
+        selection === 'prune'
+          ? current.selectedStitchIds.filter((id) => finalIds.has(id))
+          : selection.filter((id) => finalIds.has(id));
+      const snapshot = snapshotOf(current);
+      setState((prev) => {
+        if (prev.project.manifest.id !== current.project.manifest.id) return prev;
+        return {
+          ...prev,
+          project: draft,
+          past: [...prev.past, snapshot].slice(-60),
+          future: [],
+          dirty: true,
+          quality: null,
+          lastExport: null,
+          focusedStitchIndex: null,
+          selectedStitchIds: nextSelected,
+          ...(nextSelected.length > 0 ? { selectedId: null, selectedIds: [] } : {}),
+        };
+      });
+      return true;
+    },
+    [notify],
+  );
+
+  const moveStitches = useCallback(
+    (targets: Array<{ stitchId: string; x: number; y: number }>): boolean =>
+      applyStitchEdit(
+        `移动 ${targets.length} 个针迹点`,
+        (editing) => StitchEditingService.move(editing, targets),
+      ),
+    [applyStitchEdit],
+  );
+
+  const insertStitch = useCallback(
+    (input: { afterStitchId: string | null; x: number; y: number; kind?: StitchKind }): string | null => {
+      const stitchId = newId('st');
+      const ok = applyStitchEdit(
+        '插入针迹',
+        (editing) =>
+          StitchEditingService.insert(editing, {
+            afterStitchId: input.afterStitchId,
+            x: input.x,
+            y: input.y,
+            kind: input.kind ?? 'normal',
+            id: stitchId,
+          }),
+        [stitchId],
+      );
+      return ok ? stitchId : null;
+    },
+    [applyStitchEdit],
+  );
+
+  const deleteStitches = useCallback(
+    (ids: string[]): boolean =>
+      applyStitchEdit(
+        `删除 ${ids.length} 个针迹点`,
+        (editing) => StitchEditingService.delete(editing, ids),
+      ),
+    [applyStitchEdit],
+  );
+
+  const changeStitchKinds = useCallback(
+    (targets: Array<{ stitchId: string; kind: StitchKind }>): boolean =>
+      applyStitchEdit(
+        `修改 ${targets.length} 个针迹类型`,
+        (editing) => StitchEditingService.changeKind(editing, targets),
+      ),
+    [applyStitchEdit],
+  );
+
+  const undoStitchEdit = useCallback(
+    (): boolean =>
+      applyStitchEdit('撤销针迹编辑', (editing) => StitchEditingService.undo(editing), 'prune', '没有可撤销的针迹编辑。'),
+    [applyStitchEdit],
+  );
+
+  const redoStitchEdit = useCallback(
+    (): boolean =>
+      applyStitchEdit('重做针迹编辑', (editing) => StitchEditingService.redo(editing), 'prune', '没有可重做的针迹编辑。'),
+    [applyStitchEdit],
+  );
+
   const attachObjects = useCallback(
     (draft: ProjectSnapshot, objects: PathObject[], asset?: ProjectSnapshot['design']['assets'][string]) => {
       if (asset) draft.design.assets[asset.id] = asset;
@@ -863,7 +1007,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
 
   const applyOpenedProject = useCallback(
     (opened: { project: ProjectSnapshot; filePath: string; warnings: { message: string }[] }) => {
-      const project = ensureInitialVersion(opened.project, '打开项目');
+      const project = StitchEditingService.hydrateProject(ensureInitialVersion(opened.project, '打开项目'));
       const runtime = project.runtime;
       setState((prev) => ({
         ...prev,
@@ -878,6 +1022,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         validation: runtime?.validation ?? [],
         selectedId: null,
         selectedIds: [],
+        selectedStitchIds: [],
         shell: {
           ...prev.shell,
           screen: 'workbench',
@@ -929,6 +1074,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
               validation: [],
               selectedId: null,
               selectedIds: [],
+              selectedStitchIds: [],
               shell: {
                 ...prev.shell,
                 screen: 'workbench',
@@ -1134,6 +1280,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     const project = cloneProjectLight(baseProject);
     project.design = design;
     project.embroidery = structuredClone(result.embroidery);
+    delete project.stitchEditing;
     project.stitches = [];
     project.colorBlocks = [];
     project.runtime = {
@@ -1156,6 +1303,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       // until "应用简化" commits the baseline -> result pair exactly once.
       selectedId: prev.selectedId && project.design.objects.some((object) => object.id === prev.selectedId) ? prev.selectedId : null,
       selectedIds: prev.selectedIds.filter((id) => project.design.objects.some((object) => object.id === id)),
+      selectedStitchIds: [],
       quality: null,
       run: null,
       warnings: [],
@@ -1186,6 +1334,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
             validation: [],
             lastExport: null,
             focusedStitchIndex: null,
+            selectedStitchIds: [],
             artworkSources: reconcileSourcesWithProject(prev.artworkSources, prev.project),
           };
         });
@@ -1211,6 +1360,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           validation: session.baseline.validation,
           selectedId: stillExists(session.baselineSelectedId) ? session.baselineSelectedId : null,
           selectedIds: session.baselineSelectedIds.filter((id) => stillExists(id)),
+          selectedStitchIds: [],
           dirty: session.baselineDirty,
           lastExport: session.baselineLastExport,
           focusedStitchIndex: session.baselineFocusedStitchIndex,
@@ -1512,6 +1662,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           activeSourceId: source.id,
           selectedId: null,
           selectedIds: [],
+          selectedStitchIds: [],
           past: [...prev.past, snapshot].slice(-60),
           future: [],
           dirty: true,
@@ -1977,6 +2128,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         activeSourceId: null,
         selectedId: null,
         selectedIds: [],
+        selectedStitchIds: [],
         past: [...prev.past, snapshot].slice(-60),
         future: [],
         dirty: true,
@@ -3293,6 +3445,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         selectedIds: prev.selectedIds.filter((id) =>
           previous.project.design.objects.some((item) => item.id === id),
         ),
+        selectedStitchIds: [],
       };
     });
   }, []);
@@ -3322,6 +3475,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         selectedIds: prev.selectedIds.filter((id) =>
           next.project.design.objects.some((item) => item.id === id),
         ),
+        selectedStitchIds: [],
       };
     });
   }, []);
@@ -3339,6 +3493,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     }
     const plan = status.plan;
     const captured = current.project;
+    const finalStitches = StitchPlanService.effectiveStitches(captured);
+    const finalColorBlocks = StitchPlanService.effectiveColorBlocks(captured);
+    const finalDigest = captured.stitchEditing?.finalDocument.digest ?? null;
+    const hasManualStitchEdits = StitchPlanService.hasManualStitchEdits(captured);
     const projectId = captured.manifest.id;
     const runPromise = coordinatorRef.current!.run(
       { projectId, kind: 'quality', inputDigest: plan.inputDigest },
@@ -3347,9 +3505,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         const report = await window.aemb.engine.quality({
           design: captured.design,
           embroidery: captured.embroidery,
-          stitches: captured.stitches,
-          colorBlocks: captured.colorBlocks,
-          checkDeterminism,
+          stitches: finalStitches,
+          colorBlocks: finalColorBlocks,
+          // Re-digitized determinism does not apply to manual stitch edits.
+          checkDeterminism: checkDeterminism && !hasManualStitchEdits,
           expectedFingerprint: plan.fingerprint,
           ...(hoop ? { hoop } : {}),
           planId: plan.id,
@@ -3364,7 +3523,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           return latest.project.manifest.id === projectId &&
             latestStatus.plan?.id === plan.id &&
             latestStatus.plan?.inputDigest === plan.inputDigest &&
-            StitchPlanService.isFresh(latest.project, latestStatus.plan)
+            StitchPlanService.isFresh(latest.project, latestStatus.plan) &&
+            (latest.project.stitchEditing?.finalDocument.digest ?? null) === finalDigest
             ? { projectId, inputDigest: plan.inputDigest }
             : false;
         },
@@ -3379,9 +3539,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
     if (outcome.status === 'completed') {
       const report = outcome.value;
       const latest = stateRef.current;
-      if (latest.project.manifest.id !== projectId || StitchPlanService.status(latest.project).plan?.id !== plan.id) {
+      if (
+        latest.project.manifest.id !== projectId ||
+        StitchPlanService.status(latest.project).plan?.id !== plan.id ||
+        (latest.project.stitchEditing?.finalDocument.digest ?? null) !== finalDigest
+      ) {
         setState((prev) => ({ ...prev, jobs: { active: null, progress: 0 } }));
-        notify('info', '项目已切换，本次质检结果已丢弃。');
+        notify('info', '项目或针迹已变化，本次质检结果已丢弃。');
         return;
       }
       setState((prev) => ({
@@ -3411,7 +3575,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         notify('warn', '没有刺绣对象可制版，请先导入或绘制设计。');
         return;
       }
+      const conflict = StitchEditingService.redigitizeConflict(current.project);
+      if (conflict.hasConflict) {
+        const confirmed = window.confirm(
+          `${conflict.message}\n\n继续会丢弃这些手工针迹编辑并重新生成基础针迹。是否继续？`,
+        );
+        if (!confirmed) {
+          notify('warn', '已保留手工针迹编辑，未重新制版。');
+          return;
+        }
+      }
       const captured = current.project;
+      const editDigestAtStart = captured.stitchEditing?.finalDocument.digest ?? null;
       const projectId = captured.manifest.id;
       const inputDigest = StitchPlanService.computeInputDigest(captured);
       const runPromise = coordinatorRef.current!.run(
@@ -3453,7 +3628,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           validate: () => {
             const latest = stateRef.current;
             return latest.project.manifest.id === projectId &&
-              StitchPlanService.computeInputDigest(latest.project) === inputDigest
+              StitchPlanService.computeInputDigest(latest.project) === inputDigest &&
+              (latest.project.stitchEditing?.finalDocument.digest ?? null) === editDigestAtStart
               ? { projectId, inputDigest }
               : false;
           },
@@ -3467,15 +3643,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         setState((prev) => {
           if (
             prev.project.manifest.id !== projectId ||
-            StitchPlanService.computeInputDigest(prev.project) !== inputDigest
+            StitchPlanService.computeInputDigest(prev.project) !== inputDigest ||
+            (prev.project.stitchEditing?.finalDocument.digest ?? null) !== editDigestAtStart
           ) {
             return { ...prev, jobs: { active: null, progress: 0 } };
           }
           const snapshot = snapshotOf(prev);
           const project = cloneProjectLight(prev.project);
           project.embroidery = response.embroidery;
-          project.stitches = response.stitches;
-          project.colorBlocks = response.colorBlocks;
+          const stitchEditing = StitchEditingService.createFromPlan({
+            plan,
+            stitches: response.stitches,
+            colorBlocks: response.colorBlocks,
+            now: plan.createdAt,
+          });
+          project.stitchEditing = stitchEditing;
+          project.stitches = stitchEditing.finalDocument.stitches;
+          project.colorBlocks = stitchEditing.finalDocument.colorBlocks;
           const priorRuntime = project.runtime;
           project.runtime = {
             schemaVersion: 2,
@@ -3506,6 +3690,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
             validation: response.validation.issues,
             dirty: true,
             focusedStitchIndex: null,
+            selectedStitchIds: [],
           };
         });
         notify(
@@ -3670,6 +3855,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           validation: [],
           selectedId: null,
           selectedIds: [],
+          selectedStitchIds: [],
           shell: { screen: 'launcher', workspace: 'artwork', embroideryPanel: 'properties', overlay: null },
           busy: null,
           jobs: { active: null, progress: 0 },
@@ -3703,6 +3889,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         draft.embroidery.objects = [];
         draft.stitches = [];
         draft.colorBlocks = [];
+        delete draft.stitchEditing;
         draft.runtime = {
           schemaVersion: 2,
           run: null,
@@ -3721,6 +3908,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       ...prev,
       selectedId: null,
       selectedIds: [],
+      selectedStitchIds: [],
       quality: null,
       run: null,
       warnings: [],
@@ -3753,6 +3941,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           draft.embroidery = restored.embroidery;
           draft.stitches = [];
           draft.colorBlocks = [];
+          delete draft.stitchEditing;
           draft.runtime = {
             schemaVersion: 2,
             run: null,
@@ -3772,6 +3961,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         ...prev,
         selectedId: null,
         selectedIds: [],
+        selectedStitchIds: [],
         quality: null,
         run: null,
         warnings: missingAssetIds.length > 0 ? [`版本引用的资产缺失：${missingAssetIds.join(', ')}`] : [],
@@ -3797,7 +3987,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
   const restoreRecovery = useCallback(() => {
     const entry = stateRef.current.recoveryOffer;
     if (!entry) return;
-    entry.project = ensureInitialVersion(entry.project, '恢复草稿');
+    entry.project = StitchEditingService.hydrateProject(ensureInitialVersion(entry.project, '恢复草稿'));
     const runtime = entry.project.runtime;
     setState((prev) => ({
       ...prev,
@@ -3812,6 +4002,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       validation: runtime?.validation ?? [],
       selectedId: null,
       selectedIds: [],
+      selectedStitchIds: [],
       shell: {
         screen: 'workbench',
         workspace: entry.project.embroidery.objects.length > 0 ? 'embroidery' : 'artwork',
@@ -4103,6 +4294,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       dismissAdoption,
       setSelected,
       selectObjects,
+      selectStitches,
+      clearStitchSelection,
+      moveStitches,
+      insertStitch,
+      deleteStitches,
+      changeStitchKinds,
+      undoStitchEdit,
+      redoStitchEdit,
       notify,
       dismissNotice,
       createProject,
@@ -4209,6 +4408,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       dismissAdoption,
       setSelected,
       selectObjects,
+      selectStitches,
+      clearStitchSelection,
+      moveStitches,
+      insertStitch,
+      deleteStitches,
+      changeStitchKinds,
+      undoStitchEdit,
+      redoStitchEdit,
       notify,
       dismissNotice,
       createProject,

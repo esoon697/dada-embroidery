@@ -129,6 +129,27 @@ async function clickLeftTab(sessionId, label) {
   );
 }
 
+async function mouseClickAt(sessionId, x, y, clickCount = 1) {
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount }, sessionId);
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount }, sessionId);
+}
+
+async function mouseDragBetween(sessionId, from, to) {
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 }, sessionId);
+  for (let step = 1; step <= 4; step += 1) {
+    const t = step / 4;
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t,
+      button: 'left',
+      buttons: 1,
+    }, sessionId);
+    await sleep(30);
+  }
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 }, sessionId);
+}
+
 async function waitFor(sessionId, expression, timeoutMs = 20000, label = expression) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -719,6 +740,90 @@ async function main() {
     if (linesState.threadBodies !== 0) throw new Error('stitch-lines view leaked woven-thread shading paths');
     await shot(sessionId, '06-stitch-lines-view');
     return `same canvas ${Math.round(shapeState.rect.width)}x${Math.round(shapeState.rect.height)} in shape / thread / stitch-lines; auto-planned on first Thread switch`;
+  });
+
+  await step('Lines mode edits real stitch points with stable IDs, drag, insert/delete and undo', async () => {
+    await waitFor(
+      sessionId,
+      `!!document.querySelector('[data-testid="stitch-edit-panel"]') && !!document.querySelector('[data-testid="stitch-edit-overlay"]')`,
+      5000,
+      'stitch edit panel/overlay in Lines mode',
+    );
+    const point = await evalInPage(
+      sessionId,
+      `(() => {
+        const candidates = [...document.querySelectorAll('[data-testid="stitch-edit-overlay"] .stitch-edit-point[data-kind="normal"]')];
+        const el = candidates.find((node) => {
+          const r = node.getBoundingClientRect();
+          return r.width > 0 && r.x > 80 && r.y > 120 && r.x < window.innerWidth - 420 && r.y < window.innerHeight - 160;
+        });
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { id: el.getAttribute('data-stitch-id'), x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()`,
+    );
+    if (!point) throw new Error('no visible stitch edit point');
+    await mouseClickAt(sessionId, point.x, point.y);
+    await waitFor(
+      sessionId,
+      `!!document.querySelector('[data-testid="stitch-edit-overlay"] .stitch-edit-point.is-selected') && (document.querySelector('[data-testid="stitch-edit-panel"]')?.innerText ?? '').includes('已选针迹')`,
+      3000,
+      'stitch point selection',
+    );
+    await mouseDragBetween(sessionId, { x: point.x, y: point.y }, { x: point.x + 12, y: point.y + 8 });
+    await waitFor(
+      sessionId,
+      `document.querySelectorAll('[data-testid="stitch-edit-panel"] .stitch-edit-op-list li').length === 1`,
+      3000,
+      'stitch move recorded as one operation',
+    );
+    await evalInPage(sessionId, `[...document.querySelectorAll('button')].find((el) => el.textContent.includes('撤销针迹编辑'))?.click()`);
+    await waitFor(
+      sessionId,
+      `(document.querySelector('[data-testid="stitch-edit-panel"]')?.innerText ?? '').includes('尚无手工针迹编辑')`,
+      3000,
+      'stitch edit undo',
+    );
+    await evalInPage(sessionId, `document.querySelector('[data-testid="stitch-insert-after"]')?.click()`);
+    await waitFor(
+      sessionId,
+      `document.querySelectorAll('[data-testid="stitch-edit-panel"] .stitch-edit-op-list li').length === 1 && (document.querySelector('[data-testid="stitch-edit-panel"]')?.innerText ?? '').includes('插入')`,
+      3000,
+      'stitch insert after selection',
+    );
+    await evalInPage(sessionId, `document.querySelector('[data-testid="stitch-delete-selected"]')?.click()`);
+    await waitFor(
+      sessionId,
+      `document.querySelectorAll('[data-testid="stitch-edit-panel"] .stitch-edit-op-list li').length === 2`,
+      3000,
+      'inserted stitch delete',
+    );
+    await shot(sessionId, '06b-stitch-edit-lines');
+    // Undo both operations so later export/simplify steps keep the original plan geometry.
+    await evalInPage(sessionId, `[...document.querySelectorAll('button')].find((el) => el.textContent.includes('撤销针迹编辑'))?.click()`);
+    await evalInPage(sessionId, `[...document.querySelectorAll('button')].find((el) => el.textContent.includes('撤销针迹编辑'))?.click()`);
+    await waitFor(
+      sessionId,
+      `(document.querySelector('[data-testid="stitch-edit-panel"]')?.innerText ?? '').includes('尚无手工针迹编辑')`,
+      3000,
+      'stitch edits fully undone',
+    );
+    // Manual edits invalidate the bound quality report; return to the normal
+    // inspector and explicitly re-run quality before later export steps.
+    await evalInPage(sessionId, `document.querySelector('[data-testid="view-thread"]')?.click()`);
+    await waitFor(sessionId, `!!document.querySelector('[data-testid="view-thread"][aria-selected="true"]')`, 3000, 'thread view after stitch edits');
+    const qualityClicked = await clickByText(sessionId, '运行质检');
+    if (qualityClicked) {
+      await waitFor(
+        sessionId,
+        `(document.querySelector('.studio-rail-cta')?.innerText ?? '').includes('可导出 DST')`,
+        20000,
+        'quality re-run after stitch edits',
+      );
+    }
+    await evalInPage(sessionId, `document.querySelector('[data-testid="view-stitch"]')?.click()`);
+    await waitFor(sessionId, `!!document.querySelector('[data-testid="view-stitch"][aria-selected="true"]')`, 3000, 'stitch-lines view after quality re-run');
+    return 'select stitch point -> drag move (1 op) -> undo -> insert after -> delete inserted -> undo all -> re-run quality';
   });
 
   await step('single stitch player: play/pause, speed and previous/next stop only; no separate machine-preview or extra controls', async () => {

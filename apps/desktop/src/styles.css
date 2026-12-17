@@ -4212,3 +4212,99 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* Phase 2: Lines-mode manual stitch editing */
+.stitch-edit-overlay {
+  pointer-events: none;
+}
+
+.stitch-edit-point {
+  fill: #f8f4ec;
+  stroke: #2a2118;
+  stroke-width: 0.18;
+  vector-effect: non-scaling-stroke;
+}
+
+.stitch-edit-point.is-event {
+  fill: #f59e0b;
+  stroke: #7c2d12;
+}
+
+.stitch-edit-point.is-jump {
+  fill: #94a3b8;
+  stroke: #334155;
+}
+
+.stitch-edit-point.is-trim {
+  fill: #fb923c;
+  stroke: #7c2d12;
+}
+
+.stitch-edit-point.is-color-change {
+  fill: #facc15;
+  stroke: #713f12;
+}
+
+.stitch-edit-point.is-stop {
+  fill: #ef4444;
+  stroke: #7f1d1d;
+}
+
+.stitch-edit-point.is-selected {
+  fill: #f97316;
+  stroke: #7c2d12;
+  stroke-width: 0.34;
+}
+
+.stitch-drag-tether {
+  stroke: rgba(249, 115, 22, 0.75);
+  stroke-width: 0.16;
+  stroke-dasharray: 0.8 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.stitch-selection-box {
+  fill: rgba(249, 115, 22, 0.1);
+  stroke: #f97316;
+  stroke-width: 0.22;
+  stroke-dasharray: 1.4 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.stitch-edit-panel .stitch-edit-op-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.stitch-edit-panel .stitch-edit-op-list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.stitch-edit-panel .stitch-edit-op-list li span {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.stitch-edit-panel .stitch-edit-op-list li strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.stitch-edit-panel .stitch-edit-op-list li code {
+  grid-column: 1 / -1;
+  color: var(--text-faint);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

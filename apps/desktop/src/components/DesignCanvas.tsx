@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { assetDataUrl, objectBounds, sortedObjects, type DesignObject, type PathObject, type ProjectSnapshot, type Vec2 } from '@aemb/core';
+import {
+  assetDataUrl,
+  objectBounds,
+  sortedObjects,
+  type DesignObject,
+  type IdentifiedStitch,
+  type PathObject,
+  type ProjectSnapshot,
+  type StitchKind,
+  type Vec2,
+} from '@aemb/core';
 import { openRingsToPathD, ringsToPathD, cn } from '../lib/format';
 import { buildStitchOverlay, type StitchVisualStyle } from '../lib/stitchOverlay';
 import { useWorkspace } from '../state/workspace';
@@ -11,6 +21,17 @@ export type DirectionLineInfo = {
   angleDeg: number;
   center: Vec2;
   lengthMm: number;
+};
+
+/** Lines-mode stitch editing contract. DesignCanvas only renders/hit-tests and emits intents. */
+export type StitchCanvasEdit = {
+  enabled: boolean;
+  stitches: readonly IdentifiedStitch[];
+  selectedIds: readonly string[];
+  onSelectStitches: (ids: string[]) => void;
+  onMoveStitches: (moves: Array<{ stitchId: string; x: number; y: number }>) => void;
+  onInsertStitch: (afterStitchId: string | null, x: number, y: number, kind?: StitchKind) => void;
+  onDeleteStitches: (ids: string[]) => void;
 };
 
 type DragState =
@@ -108,6 +129,7 @@ export function DesignCanvas({
   showStitchNeedle = false,
   stitchMarkers = [],
   highlightStitchIndex = null,
+  stitchEdit = null,
   className,
 }: {
   project: ProjectSnapshot;
@@ -144,6 +166,8 @@ export function DesignCanvas({
   showStitchNeedle?: boolean;
   stitchMarkers?: Array<{ stitchIndex: number; label: string; severity?: 'fail' | 'warn' }>;
   highlightStitchIndex?: number | null;
+  /** Manual stitch editing in the Lines view (selection, box-select, drag, insert, delete). */
+  stitchEdit?: StitchCanvasEdit | null;
   className?: string;
 }): JSX.Element {
   const { actions } = useWorkspace();
@@ -157,6 +181,16 @@ export function DesignCanvas({
   const [penPoints, setPenPoints] = useState<Vec2[]>([]);
   const [penHover, setPenHover] = useState<Vec2 | null>(null);
   const [directionDraft, setDirectionDraft] = useState<DirectionLineInfo | null>(null);
+  const [stitchDragPreview, setStitchDragPreview] = useState<{ dx: number; dy: number; ids: string[] } | null>(null);
+  const [stitchBoxDraft, setStitchBoxDraft] = useState<{ start: Vec2; current: Vec2; additive: boolean } | null>(null);
+  const stitchDragRef = useRef<{
+    start: Vec2;
+    originals: Array<{ stitchId: string; x: number; y: number }>;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const stitchBoxRef = useRef<{ start: Vec2; current: Vec2; additive: boolean } | null>(null);
   const directionDragRef = useRef<{
     objectId: string;
     mode: 'endpoint' | 'center';
@@ -242,6 +276,115 @@ export function DesignCanvas({
         : null,
     [project, project.colorBlocks, project.embroidery.threadPalette, project.stitches, overlayStyle, showStitchNeedle, stitchLimit, stitchOverlayActive, zoom],
   );
+
+  const stitchEditActive = Boolean(stitchEdit?.enabled && renderStyle === 'lines' && stitchEdit.stitches.length > 0);
+  const selectedStitchIdSet = useMemo(() => new Set(stitchEdit?.selectedIds ?? []), [stitchEdit?.selectedIds]);
+  const stitchHitRadiusMm = Math.max(0.8, 8 / Math.max(0.25, fitScale * zoom));
+  const stitchDisplayPoints = useMemo(() => {
+    if (!stitchEditActive || !stitchEdit) return [] as IdentifiedStitch[];
+    const all = stitchEdit.stitches;
+    const stride = Math.max(1, Math.ceil(all.length / 1600));
+    const points: IdentifiedStitch[] = [];
+    const rendered = new Set<string>();
+    for (let index = 0; index < all.length; index += stride) {
+      const stitch = all[index]!;
+      points.push(stitch);
+      rendered.add(stitch.id);
+    }
+    for (const stitch of all) {
+      if (!selectedStitchIdSet.has(stitch.id) || rendered.has(stitch.id)) continue;
+      points.push(stitch);
+      rendered.add(stitch.id);
+    }
+    return points;
+  }, [selectedStitchIdSet, stitchEdit, stitchEditActive]);
+
+  const findNearestStitch = (point: Vec2): IdentifiedStitch | null => {
+    if (!stitchEditActive || !stitchEdit) return null;
+    let best: IdentifiedStitch | null = null;
+    let bestDistance = stitchHitRadiusMm;
+    for (const stitch of stitchEdit.stitches) {
+      const distance = Math.hypot(stitch.x - point.x, stitch.y - point.y);
+      if (distance <= bestDistance) {
+        best = stitch;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  };
+
+  const findNearestStitchSegment = (point: Vec2): { afterStitchId: string; distance: number } | null => {
+    if (!stitchEditActive || !stitchEdit) return null;
+    let best: { afterStitchId: string; distance: number } | null = null;
+    const stitches = stitchEdit.stitches;
+    for (let index = 0; index < stitches.length - 1; index += 1) {
+      const from = stitches[index]!;
+      const to = stitches[index + 1]!;
+      if (from.kind !== 'normal' || to.kind !== 'normal') continue;
+      if (Math.hypot(to.x - from.x, to.y - from.y) > 40) continue;
+      const hit = pointSegmentDistance(point, from, to);
+      if (hit.distance <= stitchHitRadiusMm && (!best || hit.distance < best.distance)) {
+        best = { afterStitchId: from.id, distance: hit.distance };
+      }
+    }
+    return best;
+  };
+
+  const finishStitchDrag = (): void => {
+    const drag = stitchDragRef.current;
+    stitchDragRef.current = null;
+    setStitchDragPreview(null);
+    if (!drag || !drag.moved || !stitchEdit) return;
+    if (Math.hypot(drag.dx, drag.dy) < 0.05) return;
+    const round = (value: number): number => Math.round(value * 100) / 100;
+    stitchEdit.onMoveStitches(
+      drag.originals.map((original) => ({
+        stitchId: original.stitchId,
+        x: round(original.x + drag.dx),
+        y: round(original.y + drag.dy),
+      })),
+    );
+  };
+
+  const finishStitchBox = (): void => {
+    const box = stitchBoxRef.current;
+    stitchBoxRef.current = null;
+    setStitchBoxDraft(null);
+    if (!box || !stitchEdit) return;
+    const x0 = Math.min(box.start.x, box.current.x);
+    const y0 = Math.min(box.start.y, box.current.y);
+    const x1 = Math.max(box.start.x, box.current.x);
+    const y1 = Math.max(box.start.y, box.current.y);
+    if (x1 - x0 < 0.4 && y1 - y0 < 0.4) {
+      if (!box.additive) stitchEdit.onSelectStitches([]);
+      return;
+    }
+    const ids = stitchEdit.stitches
+      .filter((stitch) => stitch.x >= x0 && stitch.x <= x1 && stitch.y >= y0 && stitch.y <= y1)
+      .map((stitch) => stitch.id);
+    stitchEdit.onSelectStitches(box.additive ? [...new Set([...stitchEdit.selectedIds, ...ids])] : ids);
+  };
+
+  useEffect(() => {
+    if (!stitchEditActive || !stitchEdit) return undefined;
+    const handler = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (stitchEdit.selectedIds.length === 0) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        stitchEdit.onDeleteStitches([...stitchEdit.selectedIds]);
+      } else if (event.key === 'Escape' && stitchEdit.selectedIds.length > 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        stitchEdit.onSelectStitches([]);
+      }
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [stitchEdit, stitchEditActive]);
 
   const toSvgPoint = (event: { clientX: number; clientY: number }): Vec2 | null => {
     const svg = svgRef.current;
@@ -361,6 +504,26 @@ export function DesignCanvas({
   const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const point = toSvgPoint(event);
     if (!point) return;
+    const stitchDrag = stitchDragRef.current;
+    if (stitchDrag) {
+      const dx = point.x - stitchDrag.start.x;
+      const dy = point.y - stitchDrag.start.y;
+      stitchDrag.dx = dx;
+      stitchDrag.dy = dy;
+      if (Math.hypot(dx, dy) > 0.05) stitchDrag.moved = true;
+      setStitchDragPreview({
+        dx,
+        dy,
+        ids: stitchDrag.originals.map((original) => original.stitchId),
+      });
+      return;
+    }
+    const stitchBox = stitchBoxRef.current;
+    if (stitchBox) {
+      stitchBox.current = point;
+      setStitchBoxDraft({ ...stitchBox, current: point });
+      return;
+    }
     const dirDrag = directionDragRef.current;
     if (dirDrag) {
       if (dirDrag.mode === 'endpoint') {
@@ -411,6 +574,14 @@ export function DesignCanvas({
   };
 
   const handlePointerUp = () => {
+    if (stitchDragRef.current) {
+      finishStitchDrag();
+      return;
+    }
+    if (stitchBoxRef.current) {
+      finishStitchBox();
+      return;
+    }
     if (directionDragRef.current) {
       finishDirectionDrag();
       return;
@@ -446,6 +617,39 @@ export function DesignCanvas({
   };
 
   const handleSvgPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (stitchEditActive && stitchEdit && !isDrawingTool && tool !== 'direction') {
+      if (event.button !== 0) return;
+      const point = toSvgPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      const hit = findNearestStitch(point);
+      if (hit) {
+        const wasSelected = selectedStitchIdSet.has(hit.id);
+        const nextIds = additive
+          ? wasSelected
+            ? stitchEdit.selectedIds.filter((id) => id !== hit.id)
+            : [...stitchEdit.selectedIds, hit.id]
+          : wasSelected
+            ? [...stitchEdit.selectedIds]
+            : [hit.id];
+        stitchEdit.onSelectStitches(nextIds);
+        if (nextIds.includes(hit.id)) {
+          const originals = nextIds
+            .map((id) => stitchEdit.stitches.find((stitch) => stitch.id === id))
+            .filter((stitch): stitch is IdentifiedStitch => Boolean(stitch))
+            .map((stitch) => ({ stitchId: stitch.id, x: stitch.x, y: stitch.y }));
+          stitchDragRef.current = { start: point, originals, dx: 0, dy: 0, moved: false };
+          setStitchDragPreview({ dx: 0, dy: 0, ids: nextIds });
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }
+        return;
+      }
+      stitchBoxRef.current = { start: point, current: point, additive };
+      setStitchBoxDraft({ start: point, current: point, additive });
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      return;
+    }
     if (isShapeTool) {
       if (event.button !== 0) return;
       const point = toSvgPoint(event);
@@ -564,6 +768,20 @@ export function DesignCanvas({
           onPointerCancel={handlePointerUp}
           onPointerDown={handleSvgPointerDown}
           onDoubleClick={(event) => {
+            if (stitchEditActive && stitchEdit && !isDrawingTool && tool !== 'direction') {
+              const point = toSvgPoint(event);
+              if (!point) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const hit = findNearestStitch(point);
+              if (hit) {
+                stitchEdit.onInsertStitch(hit.id, point.x, point.y, 'normal');
+                return;
+              }
+              const segment = findNearestStitchSegment(point);
+              if (segment) stitchEdit.onInsertStitch(segment.afterStitchId, point.x, point.y, 'normal');
+              return;
+            }
             if (isPenTool) {
               event.preventDefault();
               finishPen();
@@ -625,7 +843,7 @@ export function DesignCanvas({
                   strokeWidth={invisibleHitTarget ? 0 : runningLook ? (isSelected ? 0.65 : 0.42) : isSelected ? 0.35 : 0.25}
                   strokeLinecap={runningLook || path.openContours ? 'round' : undefined}
                   strokeLinejoin={runningLook || path.openContours ? 'round' : undefined}
-                  pointerEvents={invisibleHitTarget ? 'all' : path.openContours ? 'visibleStroke' : undefined}
+                  pointerEvents={stitchEditActive ? 'none' : invisibleHitTarget ? 'all' : path.openContours ? 'visibleStroke' : undefined}
                   onPointerDown={(event) => startObjectDrag(event, path)}
                   onPointerEnter={() => setHoverId(path.id)}
                   onPointerLeave={() => setHoverId((current) => (current === path.id ? null : current))}
@@ -654,6 +872,7 @@ export function DesignCanvas({
                 height={object.heightMm}
                 opacity={object.opacity}
                 preserveAspectRatio="xMidYMid meet"
+                pointerEvents={stitchEditActive ? 'none' : undefined}
                 onPointerDown={(event) => startObjectDrag(event, object)}
               />
             );
@@ -786,6 +1005,59 @@ export function DesignCanvas({
             </g>
           ) : null}
 
+          {stitchEditActive && stitchEdit ? (
+            <g className="stitch-edit-overlay" data-testid="stitch-edit-overlay" pointerEvents="none">
+              {stitchDisplayPoints.map((point) => {
+                const selected = selectedStitchIdSet.has(point.id);
+                const preview = selected && stitchDragPreview ? stitchDragPreview : null;
+                const cx = point.x + (preview?.dx ?? 0);
+                const cy = point.y + (preview?.dy ?? 0);
+                return (
+                  <circle
+                    key={point.id}
+                    data-stitch-id={point.id}
+                    data-kind={point.kind}
+                    cx={cx}
+                    cy={cy}
+                    r={selected ? 1.65 : 0.78}
+                    className={cn(
+                      'stitch-edit-point',
+                      `is-${point.kind}`,
+                      selected && 'is-selected',
+                      point.kind !== 'normal' && 'is-event',
+                    )}
+                  />
+                );
+              })}
+              {stitchDragPreview && stitchDragPreview.ids.length > 0
+                ? stitchDragPreview.ids.map((id) => {
+                    const original = stitchEdit.stitches.find((stitch) => stitch.id === id);
+                    if (!original) return null;
+                    return (
+                      <line
+                        key={`stitch-drag-${id}`}
+                        x1={original.x}
+                        y1={original.y}
+                        x2={original.x + stitchDragPreview.dx}
+                        y2={original.y + stitchDragPreview.dy}
+                        className="stitch-drag-tether"
+                      />
+                    );
+                  })
+                : null}
+              {stitchBoxDraft ? (
+                <rect
+                  data-testid="stitch-selection-box"
+                  x={Math.min(stitchBoxDraft.start.x, stitchBoxDraft.current.x)}
+                  y={Math.min(stitchBoxDraft.start.y, stitchBoxDraft.current.y)}
+                  width={Math.abs(stitchBoxDraft.current.x - stitchBoxDraft.start.x)}
+                  height={Math.abs(stitchBoxDraft.current.y - stitchBoxDraft.start.y)}
+                  className="stitch-selection-box"
+                />
+              ) : null}
+            </g>
+          ) : null}
+
           {selectedBounds ? (
             <g className="selection-overlay" pointerEvents="none">
               <rect
@@ -894,9 +1166,11 @@ export function DesignCanvas({
             ? isPenTool
               ? '单击添加锚点；双击 / Enter / 点击起点闭合；Esc 取消'
               : '按住拖动绘制；Esc 取消'
-            : effectiveNodeEdit
-              ? '拖动节点；双击路径段插入节点；双击节点或 Del 删除节点'
-              : '1 mm 网格'}
+            : stitchEditActive
+              ? '单击针迹点选择；Shift/Ctrl 多选；拖动空白框选；拖动选中点移动；双击线段插入；Del 删除'
+              : effectiveNodeEdit
+                ? '拖动节点；双击路径段插入节点；双击节点或 Del 删除节点'
+                : '1 mm 网格'}
         </span>
       </div>
     </div>
