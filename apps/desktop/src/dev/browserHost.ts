@@ -12,8 +12,11 @@
  */
 import type {
   AembApi,
+  AiCancelResult,
   AiCandidatesPayload,
+  AiGeneratePayload,
   AiGenerateResult,
+  AiProviderConfigStatus,
   AppInfo,
   DigitizeResponse,
   ExportResultDto,
@@ -41,6 +44,7 @@ import {
   PROJECT_SCHEMA_VERSION,
   refreshManifest,
   type AiDesignRequest,
+  type AiGenerationResult as AiProviderGenerationResult,
   type ColorBlock,
   type DesignDocument,
   type DigitizeRequest,
@@ -58,6 +62,8 @@ import {
   validateImageSource as validateDesignImageSource,
 } from '../application/index';
 import { buildSimplifyPreview } from '../application/SimplifyService';
+import { createSyntheticAiProvider } from '../application/ai/syntheticProvider';
+import { buildAiProviderStatuses } from '../application/ai/providerFactory';
 
 const STORAGE_KEY = 'aemb.preview.projects.v1';
 const RECOVERY_KEY = 'aemb.preview.recovery.v1';
@@ -186,6 +192,8 @@ function abortError(message: string): Error {
 }
 
 const provider = createSyntheticDesignProvider();
+const syntheticAiProvider = createSyntheticAiProvider();
+const activeAiJobs = new Map<string, AbortController>();
 
 const api: AembApi = {
   app: {
@@ -326,6 +334,47 @@ const api: AembApi = {
     },
   },
   ai: {
+    config: async (): Promise<AiProviderConfigStatus> =>
+      buildAiProviderStatuses({ secureStorageAvailable: false }),
+    configure: async () => {
+      throw new Error('浏览器预览不支持系统安全存储 API Key；请使用桌面端配置真实 Provider，或使用离线 Mock Provider。');
+    },
+    generate: async (payload: AiGeneratePayload): Promise<AiProviderGenerationResult> => {
+      const request = payload?.request;
+      const requestId = payload?.requestId;
+      if (!requestId) throw new Error('AI 任务缺少 requestId。');
+      if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
+        throw new Error('请先描述想要的设计。');
+      }
+      const validation = syntheticAiProvider.validateRequest(request);
+      if (!validation.ok) {
+        throw new Error(validation.issues.map((item) => item.message).join('；'));
+      }
+      activeAiJobs.get(requestId)?.abort(new Error('AI generation superseded'));
+      const controller = new AbortController();
+      activeAiJobs.set(requestId, controller);
+      try {
+        return await syntheticAiProvider.generate(request, { signal: controller.signal, timeoutMs: 30_000 });
+      } catch (error) {
+        if (controller.signal.aborted) throw abortError('AI generation cancelled');
+        throw error;
+      } finally {
+        if (activeAiJobs.get(requestId) === controller) activeAiJobs.delete(requestId);
+      }
+    },
+    cancel: async (requestId?: string): Promise<AiCancelResult> => {
+      if (requestId) {
+        const controller = activeAiJobs.get(requestId);
+        if (!controller) return { cancelled: false, reason: '任务已经结束或不存在。' };
+        controller.abort(new Error('AI generation cancelled'));
+        activeAiJobs.delete(requestId);
+        return { cancelled: true };
+      }
+      if (activeAiJobs.size === 0) return { cancelled: false, reason: '没有可取消的任务。' };
+      for (const controller of activeAiJobs.values()) controller.abort(new Error('AI generation cancelled'));
+      activeAiJobs.clear();
+      return { cancelled: true };
+    },
     generateCandidates: async (payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
       const request = payload?.request as AiDesignRequest;
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
@@ -348,10 +397,6 @@ const api: AembApi = {
       } finally {
         if (activeAiController === controller) activeAiController = null;
       }
-    },
-    cancel: async () => {
-      activeAiController?.abort(new Error('AI generation cancelled'));
-      activeAiController = null;
     },
   },
   engine: {

@@ -66,6 +66,10 @@ export type ArtworkSource = {
   /** Raw machine document/source asset links for kind === 'embroidery'. */
   machineDocumentId?: string;
   sourceAssetId?: string;
+  /** Phase 4: AI candidate provenance and generated output asset link. */
+  aiCandidateId?: string;
+  candidateAssetId?: string;
+  candidateOutputType?: 'raster' | 'svg';
   /** Pure raw-stitch preview (read from ImportedMachineDocument, not converted paths). */
   machinePreviewSvg?: string;
 };
@@ -154,6 +158,9 @@ export function artworkSourceRecordOf(source: ArtworkSource): ArtworkSourceRecor
     ...(source.fileName ? { fileName: source.fileName } : {}),
     ...(source.machineDocumentId ? { machineDocumentId: source.machineDocumentId } : {}),
     ...(source.sourceAssetId ? { sourceAssetId: source.sourceAssetId } : {}),
+    ...(source.aiCandidateId ? { aiCandidateId: source.aiCandidateId } : {}),
+    ...(source.candidateAssetId ? { candidateAssetId: source.candidateAssetId } : {}),
+    ...(source.candidateOutputType ? { candidateOutputType: source.candidateOutputType } : {}),
   };
 }
 

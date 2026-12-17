@@ -34,3 +34,5 @@ export * from './svg.js';
 export * from './vision.js';
 export * from './raster.js';
 export * from './ai.js';
+export * from './aiSession.js';
+export * from './aiProvider.js';

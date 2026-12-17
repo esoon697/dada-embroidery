@@ -1,6 +1,12 @@
 import type { ProjectSnapshot } from '@aemb/core';
-import { machinePreviewSvgForProject, orphanMachineSourceRecords } from '../application/index';
-import type { ArtworkSource } from './artworkTypes';
+import { candidateDigestOf, importSvgDesign, machinePreviewSvgForProject, orphanMachineSourceRecords } from '../application/index';
+import {
+  DEFAULT_TRACE_OPTIONS,
+  aiPreviewDataUrl,
+  newArtworkCandidateId,
+  type ArtworkSource,
+} from './artworkTypes';
+import { base64ToUtf8 } from '../application/ai/base64';
 
 /**
  * Keep live source adoption badges aligned with the objects that still exist
@@ -48,6 +54,49 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
     const machinePreviewSvg = record.machineDocumentId
       ? machinePreviewSvgForProject(project, record.machineDocumentId)
       : undefined;
+    const aiAsset = record.candidateAssetId ? project.design.assets[record.candidateAssetId] : undefined;
+    let aiCandidate: ArtworkSource['candidate'] = null;
+    let aiImage: ArtworkSource['image'];
+    if (record.kind === 'ai' && aiAsset?.dataBase64) {
+      if (record.candidateOutputType === 'raster' || !record.candidateOutputType) {
+        if (!aiAsset.mime.includes('svg')) {
+          aiImage = {
+            fileName: aiAsset.fileName ?? record.fileName ?? `${record.id}.png`,
+            mime: aiAsset.mime,
+            dataBase64: aiAsset.dataBase64,
+            widthPx: aiAsset.widthPx,
+            heightPx: aiAsset.heightPx,
+          };
+        }
+      }
+      if (record.candidateOutputType === 'svg' || aiAsset.mime.includes('svg')) {
+        try {
+          const svgText = base64ToUtf8(aiAsset.dataBase64);
+          const imported = importSvgDesign({
+            text: svgText,
+            fileName: aiAsset.fileName ?? `${record.id}.svg`,
+            canvasWidthMm: project.design.canvas.widthMm,
+            canvasHeightMm: project.design.canvas.heightMm,
+          });
+          aiCandidate = {
+            id: newArtworkCandidateId(),
+            kind: 'ai-svg',
+            objects: imported.objects,
+            palette: [...new Set(imported.objects.map((object) => object.fillColor.toUpperCase()))],
+            warnings: imported.warnings,
+            digest: candidateDigestOf(imported.objects, record.aiCandidateId ?? record.id),
+            createdAt: record.updatedAt,
+            asset: aiAsset,
+            previewSvg: svgText,
+            previewDataUrl: aiPreviewDataUrl(svgText),
+            providerLabel: aiAsset.provenance?.synthetic === 'true' ? 'Mock 演示' : record.model ?? record.provider ?? 'AI',
+            synthetic: aiAsset.provenance?.synthetic === 'true',
+          };
+        } catch {
+          // Keep the record; the original asset remains available for re-adoption.
+        }
+      }
+    }
     return {
       id: record.id,
       name: record.name,
@@ -57,14 +106,18 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       sourceRevisionId: `${record.id}_r${record.adopted?.revision ?? 0}`,
-      candidate: null,
+      candidate: aiCandidate,
       adopted: record.adopted ?? null,
+      ...(aiImage ? { image: aiImage, traceOptions: DEFAULT_TRACE_OPTIONS } : {}),
       promptHash: record.promptHash,
       provider: record.provider,
       model: record.model,
       fileName: record.fileName,
       ...(record.machineDocumentId ? { machineDocumentId: record.machineDocumentId } : {}),
       ...(record.sourceAssetId ? { sourceAssetId: record.sourceAssetId } : {}),
+      ...(record.aiCandidateId ? { aiCandidateId: record.aiCandidateId } : {}),
+      ...(record.candidateAssetId ? { candidateAssetId: record.candidateAssetId } : {}),
+      ...(record.candidateOutputType ? { candidateOutputType: record.candidateOutputType } : {}),
       ...(machinePreviewSvg ? { machinePreviewSvg } : {}),
     };
   });

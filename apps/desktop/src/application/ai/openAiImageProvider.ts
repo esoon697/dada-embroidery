@@ -1,0 +1,233 @@
+import {
+  AiProviderError,
+  base64ToBytes,
+  bytesToBase64,
+  redactAiSecrets,
+  validateAiProviderRequest,
+  type AiExecutionContext,
+  type AiGenerationRequest,
+  type AiGenerationResult,
+  type AiProvider,
+  type AiProviderCapabilities,
+  type AiValidationResult,
+} from '@aemb/core';
+
+export type OpenAiImageProviderOptions = {
+  id?: string;
+  name?: string;
+  /** Base URL (e.g. https://api.openai.com/v1) or full /images/generations endpoint. */
+  endpoint: string;
+  model: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+};
+
+const CAPABILITIES: AiProviderCapabilities = {
+  textToImage: true,
+  imageToImage: true,
+  imageEdit: true,
+  textToSvg: false,
+  imageToSvg: false,
+  supportsNegativePrompt: false,
+  supportsSeed: false,
+  supportsBatch: true,
+  supportsCancellation: true,
+  supportedFormats: ['png', 'webp', 'jpeg', 'jpg'],
+};
+
+function endpointBase(endpoint: string): string {
+  const trimmed = endpoint.replace(/\/+$/, '');
+  if (/\/images\/(generations|edits)$/i.test(trimmed)) return trimmed.replace(/\/images\/(generations|edits)$/i, '');
+  return trimmed;
+}
+
+function generationsEndpoint(endpoint: string): string {
+  const trimmed = endpoint.replace(/\/+$/, '');
+  if (/\/images\/generations$/i.test(trimmed)) return trimmed;
+  if (/\/images\/edits$/i.test(trimmed)) return trimmed.replace(/\/images\/edits$/i, '/images/generations');
+  return `${trimmed}/images/generations`;
+}
+
+function editsEndpoint(endpoint: string): string {
+  const trimmed = endpoint.replace(/\/+$/, '');
+  if (/\/images\/edits$/i.test(trimmed)) return trimmed;
+  if (/\/images\/generations$/i.test(trimmed)) return trimmed.replace(/\/images\/generations$/i, '/images/edits');
+  return `${trimmed}/images/edits`;
+}
+
+function pngDimensions(base64: string): { width: number; height: number } | null {
+  try {
+    const bytes = base64ToBytes(base64);
+    if (bytes.length < 24) return null;
+    // PNG signature + IHDR width/height (big-endian).
+    const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    if (!signature.every((value, index) => bytes[index] === value)) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeMime(mime: string): string {
+  const lower = mime.split(';')[0]!.trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  return lower;
+}
+
+function providerErrorFromResponse(status: number, body: string, apiKey?: string): AiProviderError {
+  const safeBody = redactAiSecrets(body.slice(0, 400), [apiKey]);
+  const retryable = status === 408 || status === 409 || status === 429 || status >= 500;
+  const code = status === 401 || status === 403
+    ? 'auth'
+    : status === 429
+      ? 'rate-limit'
+      : status >= 500
+        ? 'provider-unavailable'
+        : 'http-error';
+  return new AiProviderError(code, `AI 图像 Provider HTTP ${status}: ${safeBody}`, { retryable, status });
+}
+
+function sizeFor(request: AiGenerationRequest): string | undefined {
+  if (!request.width || !request.height) return undefined;
+  return `${Math.round(request.width)}x${Math.round(request.height)}`;
+}
+
+/**
+ * Native OpenAI Images API adapter (POST /images/generations and /images/edits).
+ * API keys are supplied by the Electron main process only and never persisted or logged here.
+ */
+export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): AiProvider {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') throw new Error('createOpenAiImageProvider: no fetch implementation available');
+  const provider: AiProvider = {
+    id: options.id ?? 'openai-image',
+    name: options.name ?? 'OpenAI Images Provider',
+    synthetic: false,
+    capabilities: CAPABILITIES,
+    validateRequest(request: AiGenerationRequest): AiValidationResult {
+      return validateAiProviderRequest(provider, request);
+    },
+    async generate(request: AiGenerationRequest, context: AiExecutionContext): Promise<AiGenerationResult> {
+      const validation = validateAiProviderRequest(provider, request);
+      if (!validation.ok) {
+        throw new AiProviderError('validation-failed', validation.issues.map((item) => item.message).join('；'));
+      }
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutMs = context.timeoutMs ?? options.timeoutMs ?? 120_000;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(new Error('AI image request timed out'));
+      }, timeoutMs);
+      const onAbort = (): void => controller.abort(context.signal.reason);
+      context.signal.addEventListener('abort', onAbort, { once: true });
+      const headers: Record<string, string> = {};
+      if (options.apiKey) headers.authorization = `Bearer ${options.apiKey}`;
+      try {
+        let response: Response;
+        const size = sizeFor(request);
+        if (request.mode === 'text-to-image') {
+          headers['content-type'] = 'application/json';
+          response = await fetchImpl(generationsEndpoint(options.endpoint), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model: options.model,
+              prompt: request.prompt,
+              n: 1,
+              ...(size ? { size } : {}),
+              response_format: 'b64_json',
+            }),
+            signal: controller.signal,
+          });
+        } else {
+          const reference = request.referenceAssets?.[0];
+          if (!reference) throw new AiProviderError('reference-required', '图像编辑模式需要至少一张参考图。');
+          if (typeof FormData === 'undefined' || typeof Blob === 'undefined') {
+            throw new AiProviderError('unsupported-runtime', '当前运行时缺少 multipart/form-data 支持。');
+          }
+          const form = new FormData();
+          form.append('model', options.model);
+          form.append('prompt', request.prompt);
+          form.append('n', '1');
+          form.append('response_format', 'b64_json');
+          if (size) form.append('size', size);
+          const sourceBytes = base64ToBytes(reference.dataBase64);
+          const bytes = new Uint8Array(sourceBytes.byteLength);
+          bytes.set(sourceBytes);
+          const blob = new Blob([bytes.buffer], { type: reference.mime || 'image/png' });
+          form.append('image', blob, reference.fileName ?? `reference-${reference.assetId}.png`);
+          response = await fetchImpl(editsEndpoint(options.endpoint), {
+            method: 'POST',
+            headers,
+            body: form,
+            signal: controller.signal,
+          });
+        }
+        if (!response.ok) {
+          const body = await response.text().catch(() => '');
+          throw providerErrorFromResponse(response.status, body, options.apiKey);
+        }
+        const payload = (await response.json()) as {
+          data?: Array<{ b64_json?: string; url?: string }>;
+        };
+        const item = payload.data?.[0];
+        if (!item || (!item.b64_json && !item.url)) {
+          throw new AiProviderError('empty-output', 'AI 图像 Provider 未返回图片数据。', { retryable: true });
+        }
+        let dataBase64 = item.b64_json ?? '';
+        let mime = 'image/png';
+        if (!dataBase64 && item.url) {
+          const imageResponse = await fetchImpl(item.url, { signal: controller.signal });
+          if (!imageResponse.ok) {
+            throw new AiProviderError('image-download-failed', `下载生成图片失败：HTTP ${imageResponse.status}`, { retryable: true });
+          }
+          const type = normalizeMime(imageResponse.headers.get('content-type') ?? '');
+          if (!/^image\/(png|webp|jpeg)$/.test(type)) {
+            throw new AiProviderError('unexpected-format', `生成结果不是受支持的位图（${type || 'unknown'}）。`);
+          }
+          mime = type;
+          dataBase64 = bytesToBase64(new Uint8Array(await imageResponse.arrayBuffer()));
+        }
+        if (!dataBase64) throw new AiProviderError('empty-output', 'AI 图像 Provider 返回了空图片。', { retryable: true });
+        if (!/^image\/(png|webp|jpeg)$/.test(mime)) {
+          throw new AiProviderError('unexpected-format', `不支持的位图类型：${mime}`);
+        }
+        const dimensions = mime === 'image/png' ? pngDimensions(dataBase64) : null;
+        context.onProgress?.(1);
+        return {
+          outputType: 'raster',
+          providerId: provider.id,
+          providerName: provider.name,
+          modelId: options.model,
+          synthetic: false,
+          notes: ['OpenAI Images API 生成结果；原始位图已保留，需经栅格描摹后生成可编辑路径。'],
+          createdAt: new Date().toISOString(),
+          outputs: [
+            {
+              mime,
+              dataBase64,
+              widthPx: dimensions?.width ?? request.width ?? 1024,
+              heightPx: dimensions?.height ?? request.height ?? 1024,
+              fileName: `ai-image-${request.candidateId}.${mime === 'image/webp' ? 'webp' : mime === 'image/jpeg' ? 'jpg' : 'png'}`,
+            },
+          ],
+        };
+      } catch (error) {
+        if (error instanceof AiProviderError) throw error;
+        if (context.signal.aborted) throw new AiProviderError('cancelled', '已取消生成。', { retryable: true });
+        if (timedOut) throw new AiProviderError('timeout', `AI 图像 Provider 超时（${timeoutMs} ms）。`, { retryable: true });
+        const message = redactAiSecrets(error instanceof Error ? error.message : String(error), [options.apiKey]);
+        throw new AiProviderError('network', message, { retryable: true });
+      } finally {
+        clearTimeout(timer);
+        context.signal.removeEventListener('abort', onAbort);
+      }
+    },
+  };
+  return provider;
+}
+
+export const openAiImageEndpointBase = endpointBase;

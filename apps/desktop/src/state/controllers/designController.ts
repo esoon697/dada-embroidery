@@ -868,8 +868,9 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         warnings: [],
         validation: [],
         lastExport: null,
-        aiCandidates: [],
-        aiSelected: 0,
+        aiJobs: [],
+        aiActiveCandidateId: null,
+        aiReferenceAssetIds: [],
         focusedStitchIndex: null,
       }));
       notify(

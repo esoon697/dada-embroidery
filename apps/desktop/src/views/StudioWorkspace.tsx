@@ -86,7 +86,6 @@ export function StudioWorkspace(): JSX.Element {
     artworkSources,
     activeSourceId,
     activeSource,
-    aiMessages,
   } = state;
   const stitches = project.stitches;
   const total = stitches.length;

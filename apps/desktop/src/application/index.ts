@@ -13,3 +13,8 @@ export * from './ArtworkCommitService';
 export * from './MachineImportService';
 export * from './EngineCapabilityService';
 export * from './ValidationPresentation';
+export * from './AiSessionService';
+export * from './AiCandidateService';
+export * from './AiAssetService';
+export * from './AiJobCoordinator';
+export * from './ai/providerFactory';

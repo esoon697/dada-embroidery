@@ -6,10 +6,12 @@ import {
   type ProjectSnapshot,
 } from '@aemb/core';
 import {
+  AiSessionService,
   StitchEditingService,
   cloneProjectLight,
   restoreProjectVersion,
 } from '../../application/index';
+import { createInitialAiDraft } from '../aiDraftSlice';
 import { buildStarterObjects } from '../../lib/starter';
 import { artworkSourceRecordOf, type ArtworkSource } from '../artworkTypes';
 import { hydrateSourcesFromCatalog } from '../artworkState';
@@ -49,8 +51,11 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
 
   const applyOpenedProject = useCallback(
     (opened: { project: ProjectSnapshot; filePath: string; warnings: { message: string }[] }) => {
-      const project = StitchEditingService.hydrateProject(ensureInitialVersion(opened.project, '打开项目'));
+      const hydrated = StitchEditingService.hydrateProject(ensureInitialVersion(opened.project, '打开项目'));
+      AiSessionService.hydrateProject(hydrated);
+      const project = hydrated;
       const runtime = project.runtime;
+      const activeSession = AiSessionService.activeSession(project);
       setState((prev) => ({
         ...prev,
         project,
@@ -74,13 +79,13 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         },
         busy: null,
         jobs: { active: null, progress: 0 },
-        aiCandidates: [],
-        aiSelected: 0,
-        aiDraft: { prompt: '', style: '', count: 3, maxColors: 6 },
+        aiJobs: [],
+        aiActiveCandidateId: activeSession?.activeCandidateId ?? null,
+        aiReferenceAssetIds: [],
+        aiDraft: createInitialAiDraft(),
         artworkSources: hydrateSourcesFromCatalog(project),
         activeSourceId: null,
         pendingImageImport: null,
-        aiMessages: [],
         lastAdoption: null,
         lastExport: null,
         recoveryOffer: null,
@@ -126,13 +131,13 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
               },
               busy: null,
               jobs: { active: null, progress: 0 },
-              aiCandidates: [],
-              aiSelected: 0,
-              aiDraft: { prompt: '', style: '', count: 3, maxColors: 6 },
+              aiJobs: [],
+              aiActiveCandidateId: null,
+              aiReferenceAssetIds: [],
+              aiDraft: createInitialAiDraft(),
               artworkSources: [],
               activeSourceId: null,
               pendingImageImport: null,
-              aiMessages: [],
               lastAdoption: null,
               lastExport: null,
               recoveryOffer: null,
@@ -302,13 +307,13 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           shell: { screen: 'launcher', workspace: 'artwork', embroideryPanel: 'properties', overlay: null },
           busy: null,
           jobs: { active: null, progress: 0 },
-          aiCandidates: [],
-          aiSelected: 0,
-          aiDraft: { prompt: '', style: '', count: 3, maxColors: 6 },
+          aiJobs: [],
+          aiActiveCandidateId: null,
+          aiReferenceAssetIds: [],
+          aiDraft: createInitialAiDraft(),
           artworkSources: [],
           activeSourceId: null,
           pendingImageImport: null,
-          aiMessages: [],
           lastAdoption: null,
           lastExport: null,
           recoveryOffer: null,
@@ -357,8 +362,9 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
       warnings: [],
       validation: [],
       lastExport: null,
-      aiCandidates: [],
-      aiSelected: 0,
+      aiJobs: [],
+      aiActiveCandidateId: null,
+      aiReferenceAssetIds: [],
       focusedStitchIndex: null,
       lastAdoption: null,
       activeSourceId: null,
@@ -410,8 +416,9 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         warnings: missingAssetIds.length > 0 ? [`版本引用的资产缺失：${missingAssetIds.join(', ')}`] : [],
         validation: [],
         lastExport: null,
-        aiCandidates: [],
-        aiSelected: 0,
+        aiJobs: [],
+        aiActiveCandidateId: null,
+        aiReferenceAssetIds: [],
         artworkSources: hydrateSourcesFromCatalog(prev.project),
         activeSourceId: null,
         lastAdoption: null,
@@ -431,7 +438,9 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
     const entry = stateRef.current.recoveryOffer;
     if (!entry) return;
     entry.project = StitchEditingService.hydrateProject(ensureInitialVersion(entry.project, '恢复草稿'));
+    AiSessionService.hydrateProject(entry.project);
     const runtime = entry.project.runtime;
+    const activeSession = AiSessionService.activeSession(entry.project);
     setState((prev) => ({
       ...prev,
       project: entry.project,
@@ -454,12 +463,12 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
       },
       busy: null,
       jobs: { active: null, progress: 0 },
-      aiCandidates: [],
-      aiSelected: 0,
-      aiDraft: { prompt: '', style: '', count: 3, maxColors: 6 },
+      aiJobs: [],
+      aiActiveCandidateId: activeSession?.activeCandidateId ?? null,
+      aiReferenceAssetIds: [],
+      aiDraft: createInitialAiDraft(),
       artworkSources: hydrateSourcesFromCatalog(entry.project),
       activeSourceId: null,
-      aiMessages: [],
       lastAdoption: null,
       lastExport: null,
       recoveryOffer: null,

@@ -19,6 +19,12 @@ import type { ImportedMachineDocument } from './machineTypes.js';
 import { MACHINE_DOCUMENT_SCHEMA_VERSION, isEmbroideryFileFormat } from './machineTypes.js';
 import type { BaseStitchPlan, StitchEditLayer, StitchEditingState } from './stitchEditing.js';
 import { STITCH_EDIT_SCHEMA_VERSION, restoreStitchEditingState } from './stitchEditing.js';
+import type { AiWorkspaceState } from './aiSession.js';
+import {
+  AI_WORKSPACE_SCHEMA_VERSION,
+  interruptPendingAiCandidates,
+  validateAiWorkspaceState,
+} from './aiSession.js';
 
 export const PROJECT_FORMAT = 'aemb-project';
 /** Current package schema: v3 adds machines.json + raw machine asset links. */
@@ -28,6 +34,7 @@ export const PROJECT_LEGACY_SCHEMA_VERSION = 1;
 export const PROJECT_MIGRATABLE_SCHEMA_VERSIONS = [1, 2] as const;
 export const PROJECT_MACHINE_FILE_SCHEMA_VERSION = 1;
 export const PROJECT_STITCH_EDITS_SCHEMA_VERSION = STITCH_EDIT_SCHEMA_VERSION;
+export const PROJECT_AI_SESSIONS_SCHEMA_VERSION = AI_WORKSPACE_SCHEMA_VERSION;
 export const PROJECT_RUNTIME_SCHEMA_VERSION = 2;
 export const PROJECT_VERSION_SCHEMA_VERSION = 1;
 export const STITCH_FILE_SCHEMA_VERSION = 1;
@@ -40,6 +47,7 @@ export const PROJECT_ENTRY = {
   plan: 'plan.json',
   machines: 'machines.json',
   stitchEdits: 'stitch-edits.json',
+  aiSessions: 'ai-sessions.json',
   runtime: 'runtime.json',
   versions: 'history/versions.json',
   checksums: 'checksums.json',
@@ -67,7 +75,12 @@ export type ProjectManifest = {
   machineAssetCount?: number;
   /** Phase 2: number of applied manual stitch-edit operations in stitch-edits.json. */
   stitchEditCount?: number;
+  /** Phase 4: AI session/candidate counts in ai-sessions.json. */
+  aiSessionCount?: number;
+  aiCandidateCount?: number;
 };
+
+export type ProjectAiSessionsFile = AiWorkspaceState;
 
 export type ProjectMachineFile = {
   schemaVersion: number;
@@ -145,6 +158,8 @@ export type ProjectSnapshot = {
   machineDocuments?: Record<string, ImportedMachineDocument>;
   /** Phase 2: base plan + manual edit layer; stitches/colorBlocks mirror finalDocument. */
   stitchEditing?: StitchEditingState;
+  /** Phase 4: AI sessions/candidates metadata; image binaries live in design.assets. */
+  aiWorkspace?: AiWorkspaceState;
 };
 
 export type ProjectWarning = { code: string; message: string };
@@ -296,6 +311,8 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
     machineDocumentCount: machineDocumentList.length,
     machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
     stitchEditCount: project.stitchEditing?.editLayer.operations.length ?? 0,
+    aiSessionCount: project.aiWorkspace?.sessions.length ?? 0,
+    aiCandidateCount: project.aiWorkspace?.candidates.length ?? 0,
   };
   files[PROJECT_ENTRY.manifest] = strToU8(JSON.stringify(manifest, null, 2));
   const designFile = { ...design, assetRefs: Object.keys(design.assets).sort() };
@@ -313,6 +330,9 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       editLayer: project.stitchEditing.editLayer,
     };
     files[PROJECT_ENTRY.stitchEdits] = strToU8(JSON.stringify(stitchEditsFile, null, 2));
+  }
+  if (project.aiWorkspace) {
+    files[PROJECT_ENTRY.aiSessions] = strToU8(JSON.stringify(project.aiWorkspace, null, 2));
   }
   files[PROJECT_ENTRY.stitches] = strToU8(
     JSON.stringify(
@@ -355,6 +375,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       'Imported machine files keep their untouched original bytes under assets/ and their parsed raw stitch stream in machines.json (schema v3).',
       'Raw machine stitches and converted editable objects are separate; conversion provenance and loss notes live on PathObject.machineConversion.',
       'Manual stitch edits are stored separately from the deterministic base plan: stitch-edits.json holds BaseStitchPlan + StitchEditLayer; stitches.json mirrors the resulting FinalStitchDocument.',
+      'AI sessions/candidates are stored in ai-sessions.json; generated images/SVG live in assets/ and are referenced by asset id. API keys are never stored in project files.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
       'Unknown future schema versions are refused instead of silently converted.',
       'v1/v2 projects are migrated without fabricating raw machine documents that the old package did not contain.',
@@ -704,6 +725,36 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     colorBlocks = finalDocument.colorBlocks;
   }
 
+  // Phase 4: AI sessions/candidates live in ai-sessions.json. Running jobs from a
+  // previous process are marked interrupted (never silently resumed).
+  let aiWorkspace: AiWorkspaceState | undefined;
+  const aiSessionsBytes = unzipped[PROJECT_ENTRY.aiSessions];
+  if (aiSessionsBytes) {
+    let parsedAi: unknown;
+    try {
+      parsedAi = JSON.parse(strFromU8(aiSessionsBytes));
+    } catch {
+      throw new Error('Project ai-sessions.json is not valid JSON.');
+    }
+    if (!parsedAi || typeof parsedAi !== 'object' || (parsedAi as { schemaVersion?: unknown }).schemaVersion !== PROJECT_AI_SESSIONS_SCHEMA_VERSION) {
+      throw new Error(
+        `Project ai-sessions.json schemaVersion ${String((parsedAi as { schemaVersion?: unknown } | null)?.schemaVersion)} is unsupported by this app (${PROJECT_AI_SESSIONS_SCHEMA_VERSION}).`,
+      );
+    }
+    const validated = validateAiWorkspaceState(parsedAi);
+    if (!validated.ok) {
+      throw new Error(`Project ai-sessions.json is invalid: ${validated.issues.map((item) => item.message).join('；')}`);
+    }
+    const interrupted = interruptPendingAiCandidates(validated.workspace);
+    aiWorkspace = interrupted.workspace;
+    if (interrupted.interruptedIds.length > 0) {
+      warnings.push({
+        code: 'ai-jobs-interrupted',
+        message: `AI 任务在项目关闭/重载时被中断（${interrupted.interruptedIds.length} 个候选标记为 failed，可重试）。`,
+      });
+    }
+  }
+
   let versions: ProjectVersion[] | undefined;
   const versionBytes = unzipped[PROJECT_ENTRY.versions];
   if (versionBytes) {
@@ -827,6 +878,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       ...(versions && versions.length > 0 ? { versions } : {}),
       ...(machineDocuments ? { machineDocuments } : {}),
       ...(stitchEditing ? { stitchEditing } : {}),
+      ...(aiWorkspace ? { aiWorkspace } : {}),
     },
     warnings,
     files,
@@ -863,6 +915,8 @@ export function createEmptyProject(input: {
       machineDocumentCount: 0,
       machineAssetCount: 0,
       stitchEditCount: 0,
+      aiSessionCount: 0,
+      aiCandidateCount: 0,
     },
     design,
     embroidery: createEmbroideryDocument(),
@@ -898,6 +952,8 @@ export function refreshManifest(project: ProjectSnapshot): ProjectSnapshot {
       machineDocumentCount: Object.keys(project.machineDocuments ?? {}).length,
       machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
       stitchEditCount: project.stitchEditing?.editLayer.operations.length ?? 0,
+      aiSessionCount: project.aiWorkspace?.sessions.length ?? 0,
+      aiCandidateCount: project.aiWorkspace?.candidates.length ?? 0,
     },
   };
 }

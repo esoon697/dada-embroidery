@@ -36,6 +36,11 @@ export type ArtworkSourceRecord = {
   machineDocumentId?: string;
   /** design.assets id holding the untouched raw machine file. */
   sourceAssetId?: string;
+  /** AI candidate that produced this source (Phase 4). */
+  aiCandidateId?: string;
+  /** Generated output asset id used as the artwork source payload/preview. */
+  candidateAssetId?: string;
+  candidateOutputType?: 'raster' | 'svg';
 };
 
 export type ConversionRecord = {

@@ -3,6 +3,7 @@ import { existsSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
+  AiProviderError,
   BuiltinDigitizerAdapter,
   createEmptyProject,
   createHttpDesignProvider,
@@ -12,8 +13,12 @@ import {
   encodeProject,
   newId,
   PROJECT_SCHEMA_VERSION,
+  redactAiSecrets,
   refreshManifest,
+  validateAiProviderRequest,
   type AiDesignRequest,
+  type AiGenerationRequest,
+  type AiGenerationResult,
   type ColorBlock,
   type DigitizeRequest,
   type EngineRunResult,
@@ -32,9 +37,24 @@ import {
   type ExportFilePort,
 } from '../src/application/index';
 import { buildSimplifyPreview } from '../src/application/SimplifyService';
+import {
+  buildAiProviderStatuses,
+  createAiProviderById,
+  type AiProviderCredentials,
+} from '../src/application/ai/providerFactory';
+import {
+  loadStoredAiCredentials,
+  mergeEnvCredentials,
+  saveStoredAiCredentials,
+  type StoredAiCredentials,
+} from './ai-provider/credentials';
 import type {
   AiCandidatesPayload,
+  AiCancelResult,
+  AiConfigurePayload,
+  AiGeneratePayload,
   AiGenerateResult,
+  AiProviderConfigStatus,
   AppInfo,
   DigitizePayload,
   DigitizeResponse,
@@ -62,6 +82,9 @@ const smokeDir = process.env.AEMB_SMOKE_DIR;
 const engine = new BuiltinDigitizerAdapter();
 let activeController: AbortController | null = null;
 let activeAiController: AbortController | null = null;
+let aiCredentials: AiProviderCredentials = {};
+let storedAiCredentials: StoredAiCredentials = {};
+const activeAiJobs = new Map<string, { controller: AbortController; supportsCancellation: boolean }>();
 let mainWindow: BrowserWindow | null = null;
 let forceClose = false;
 
@@ -162,17 +185,20 @@ function assertName(value: unknown, fallback = 'Untitled'): string {
   return fallback;
 }
 
-function createAiProvider() {
-  const endpoint = process.env.AEMB_AI_ENDPOINT;
-  const model = process.env.AEMB_AI_MODEL;
-  if (endpoint && model) {
-    return createHttpDesignProvider({ endpoint, model, apiKey: process.env.AEMB_AI_KEY });
+function createLegacyAiProvider() {
+  const svg = aiCredentials.openaiSvg;
+  if (svg?.endpoint && svg.model) {
+    return createHttpDesignProvider({ endpoint: svg.endpoint, model: svg.model, apiKey: svg.apiKey });
   }
   return createSyntheticDesignProvider();
 }
 
+function aiConfigStatus(): AiProviderConfigStatus {
+  return buildAiProviderStatuses(aiCredentials);
+}
+
 function aiConfigured(): boolean {
-  return Boolean(process.env.AEMB_AI_ENDPOINT && process.env.AEMB_AI_MODEL);
+  return aiConfigStatus().providers.some((provider) => !provider.synthetic && provider.configured);
 }
 
 function bgraToRgba(bitmap: Buffer): Uint8ClampedArray {
@@ -407,7 +433,7 @@ function registerIpc(): void {
     node: process.versions.node ?? '',
     platform: process.platform,
     aiConfigured: aiConfigured(),
-    aiModel: process.env.AEMB_AI_MODEL ?? null,
+    aiModel: aiConfigStatus().defaultModelId ?? null,
     engine: engine.getCapabilities(),
   }));
 
@@ -593,6 +619,66 @@ function registerIpc(): void {
     });
   });
 
+  ipcMain.handle('ai:config', async (): Promise<AiProviderConfigStatus> => aiConfigStatus());
+
+  ipcMain.handle('ai:configure', async (_event, payload: AiConfigurePayload): Promise<AiProviderConfigStatus> => {
+    if (!payload || typeof payload.providerId !== 'string') throw new Error('AI Provider 配置缺少 providerId。');
+    if (payload.providerId !== 'openai-image' && payload.providerId !== 'openai-svg') {
+      throw new Error('只能配置真实 Provider（openai-image / openai-svg）；Mock Provider 无需配置。');
+    }
+    const endpoint = typeof payload.endpoint === 'string' ? payload.endpoint.trim() : '';
+    const model = typeof payload.model === 'string' ? payload.model.trim() : '';
+    if (!endpoint || !model) throw new Error('AI Provider 配置需要 endpoint 和 model。');
+    const existing = payload.providerId === 'openai-image' ? storedAiCredentials.openaiImage : storedAiCredentials.openaiSvg;
+    const apiKey = typeof payload.apiKey === 'string' && payload.apiKey.trim() ? payload.apiKey.trim() : existing?.apiKey;
+    const next: StoredAiCredentials = {
+      ...storedAiCredentials,
+      defaultProviderId: payload.providerId,
+      [payload.providerId === 'openai-image' ? 'openaiImage' : 'openaiSvg']: {
+        endpoint,
+        model,
+        ...(apiKey ? { apiKey } : {}),
+      },
+    };
+    // This writes only safeStorage-encrypted bytes; the key is never returned or logged.
+    await saveStoredAiCredentials(next);
+    storedAiCredentials = next;
+    aiCredentials = mergeEnvCredentials(storedAiCredentials);
+    return aiConfigStatus();
+  });
+
+  ipcMain.handle('ai:generate', async (_event, payload: AiGeneratePayload): Promise<AiGenerationResult> => {
+    const requestId = payload?.requestId;
+    const request = payload?.request as AiGenerationRequest;
+    if (!requestId || !request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
+      throw new Error('AI 生成请求缺少 requestId 或 prompt。');
+    }
+    let provider;
+    try {
+      provider = createAiProviderById(request.providerId, aiCredentials);
+    } catch (error) {
+      throw new Error(redactAiSecrets(error instanceof Error ? error.message : String(error)));
+    }
+    const validation = validateAiProviderRequest(provider, request);
+    if (!validation.ok) {
+      throw new Error(validation.issues.map((issue) => `[${issue.code}] ${issue.message}`).join('；'));
+    }
+    activeAiJobs.get(requestId)?.controller.abort(new Error('AI generation superseded'));
+    const controller = new AbortController();
+    activeAiJobs.set(requestId, { controller, supportsCancellation: provider.capabilities.supportsCancellation });
+    try {
+      return await provider.generate(request, { signal: controller.signal, timeoutMs: 120_000 });
+    } catch (error) {
+      if (error instanceof AiProviderError) {
+        throw new Error(`[${error.code}] ${redactAiSecrets(error.message)}`);
+      }
+      if (controller.signal.aborted) throw abortError('AI generation cancelled');
+      throw new Error(redactAiSecrets(error instanceof Error ? error.message : String(error)));
+    } finally {
+      if (activeAiJobs.get(requestId)?.controller === controller) activeAiJobs.delete(requestId);
+    }
+  });
+
   ipcMain.handle('ai:generateCandidates', async (_event, payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
     const request = payload?.request as AiDesignRequest;
     if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
@@ -603,7 +689,7 @@ function registerIpc(): void {
     activeAiController = controller;
     try {
       return await generateAiCandidates({
-        provider: createAiProvider(),
+        provider: createLegacyAiProvider(),
         request,
         count: Number(payload?.count) || 3,
         signal: controller.signal,
@@ -616,9 +702,30 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle('ai:cancel', async (): Promise<void> => {
-    activeAiController?.abort(new Error('AI generation cancelled'));
-    activeAiController = null;
+  ipcMain.handle('ai:cancel', async (_event, requestId?: string): Promise<AiCancelResult> => {
+    if (requestId) {
+      const job = activeAiJobs.get(requestId);
+      if (!job) return { cancelled: false, reason: '任务已经结束或不存在。' };
+      if (!job.supportsCancellation) {
+        return { cancelled: false, reason: '当前 Provider 不支持取消，远端任务可能继续执行。' };
+      }
+      job.controller.abort(new Error('AI generation cancelled'));
+      activeAiJobs.delete(requestId);
+      return { cancelled: true };
+    }
+    let cancelled = false;
+    for (const [id, job] of activeAiJobs) {
+      if (!job.supportsCancellation) continue;
+      job.controller.abort(new Error('AI generation cancelled'));
+      activeAiJobs.delete(id);
+      cancelled = true;
+    }
+    if (activeAiController) {
+      activeAiController.abort(new Error('AI generation cancelled'));
+      activeAiController = null;
+      cancelled = true;
+    }
+    return cancelled ? { cancelled: true } : { cancelled: false, reason: '没有可取消的任务。' };
   });
 
   ipcMain.handle('engine:capabilities', () => engine.getCapabilities());
@@ -857,6 +964,8 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  storedAiCredentials = await loadStoredAiCredentials();
+  aiCredentials = mergeEnvCredentials(storedAiCredentials);
   registerIpc();
   buildMenu();
   await createWindow();

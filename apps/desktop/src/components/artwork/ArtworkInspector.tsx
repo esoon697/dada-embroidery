@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { THREAD_PALETTE, type PathObject } from '@aemb/core';
+import { THREAD_PALETTE, type AiGenerationMode, type PathObject } from '@aemb/core';
 import { useWorkspace } from '../../state/workspace';
 import type { ArtworkSource } from '../../state/artworkTypes';
 import {
@@ -31,132 +31,368 @@ function SourcePalette({ source }: { source: ArtworkSource }): JSX.Element | nul
 
 export function AiConversation(): JSX.Element {
   const state = useWorkspace();
-  const { aiDraft, aiMessages, aiBusy, artworkSources, activeSourceId, actions } = state;
-  const aiSources = useMemo(() => artworkSources.filter((source) => source.kind === 'ai'), [artworkSources]);
-  const sourceById = useMemo(() => new Map(artworkSources.map((source) => [source.id, source])), [artworkSources]);
-  const modelHint = aiSources[0]?.candidate?.providerLabel
-    ? `${aiSources[0].candidate.providerLabel}`
-    : '先输入描述，候选会进入素材托盘';
+  const {
+    aiDraft,
+    aiBusy,
+    aiProviderStatus,
+    aiSelectedProviderId,
+    aiActiveCandidateId,
+    aiReferenceAssetIds,
+    aiJobs,
+    project,
+    activeSource,
+    actions,
+  } = state;
+  const workspace = project.aiWorkspace;
+  const activeSession = workspace
+    ? workspace.sessions.find((session) => session.id === workspace.activeSessionId) ??
+      workspace.sessions.find((session) => session.status === 'active') ??
+      workspace.sessions[workspace.sessions.length - 1]
+    : undefined;
+  const candidates = useMemo(
+    () => (workspace && activeSession ? workspace.candidates.filter((candidate) => candidate.sessionId === activeSession.id) : []),
+    [workspace, activeSession],
+  );
+  const selectedCandidate =
+    candidates.find((candidate) => candidate.id === aiActiveCandidateId) ??
+    candidates.find((candidate) => candidate.id === activeSession?.activeCandidateId) ??
+    candidates[candidates.length - 1];
+  const selectedProvider =
+    aiProviderStatus?.providers.find((provider) => provider.id === (aiSelectedProviderId ?? aiProviderStatus.defaultProviderId)) ??
+    aiProviderStatus?.providers.find((provider) => provider.id === aiDraft.providerId);
+  const projectJobs = aiJobs.filter((job) => job.projectId === project.manifest.id);
+  const referenceAssets = Object.values(project.design.assets).filter((asset) => /^image\//i.test(asset.mime));
+  const [configEndpoint, setConfigEndpoint] = useState('');
+  const [configModel, setConfigModel] = useState('');
+  const [configKey, setConfigKey] = useState('');
+  const [showConfig, setShowConfig] = useState(false);
+  const statusLabel: Record<string, string> = {
+    queued: '排队中',
+    generating: '生成中',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+    adopted: '已采用',
+  };
   const submit = (): void => {
     if (!aiDraft.prompt.trim() || aiBusy) return;
     void actions.generateAi(aiDraft.prompt);
   };
+  const previewUrl = (candidateId: string): string | null => {
+    const candidate = candidates.find((item) => item.id === candidateId);
+    const asset = candidate?.outputAssetIds[0] ? project.design.assets[candidate.outputAssetIds[0]] : undefined;
+    return asset?.dataBase64 ? `data:${asset.mime};base64,${asset.dataBase64}` : null;
+  };
+  const depthOf = (candidateId: string): number => {
+    let depth = 0;
+    let current = candidates.find((candidate) => candidate.id === candidateId);
+    const seen = new Set<string>();
+    while (current?.parentCandidateId && !seen.has(current.id)) {
+      seen.add(current.id);
+      depth += 1;
+      current = candidates.find((candidate) => candidate.id === current?.parentCandidateId);
+    }
+    return depth;
+  };
+  const canAdopt = selectedCandidate && (selectedCandidate.status === 'completed' || selectedCandidate.status === 'adopted');
 
   return (
     <div className="studio-ai-panel">
       <div className="studio-ai-head">
         <div>
-          <span className="studio-kicker">AI 素材会话</span>
-          <h3>对话生成候选 → 修图/描摹 → 采用到图案</h3>
+          <span className="studio-kicker">AI 创作会话</span>
+          <h3>生成候选 → 查看版本树 → 采用为 Artwork Source</h3>
         </div>
-        <Badge tone={aiSources[0]?.synthetic ? 'warn' : 'info'}>
-          {aiSources[0]?.synthetic ? '离线演示' : aiSources[0]?.candidate?.providerLabel ?? 'AI 对话'}
+        <Badge tone={selectedProvider?.synthetic ? 'warn' : selectedProvider?.configured ? 'info' : 'warn'}>
+          {selectedProvider?.synthetic
+            ? 'Mock 演示（非真实模型）'
+            : selectedProvider?.configured
+              ? selectedProvider.modelId ?? selectedProvider.name
+              : 'Provider 未配置'}
         </Badge>
       </div>
       <p className="muted small studio-ai-note">
-        每一轮对话生成的是素材候选，不是画布对象；点选缩略图后可点顶部“使用此方案”直接加入画布。继续输入会生成新的候选分支。
-        <span className="studio-inline-hint">{modelHint}</span>
+        每轮生成都会保存为带稳定 ID 的 Candidate，并记录 Provider、模型、提示词、参考图与参数；候选不会自动成为 Artwork Source，采用后才会进入素材与编辑器。
+        <span className="studio-inline-hint">
+          {activeSession ? `会话「${activeSession.title}」· ${candidates.length} 个候选` : '新建会话后开始生成'}
+        </span>
       </p>
 
-      <div className="studio-chat-log" role="log" aria-label="AI 对话记录">
-        {aiMessages.length === 0 ? (
+      <div className="studio-ai-grid">
+        <div className="studio-form-grid">
+          <SelectField
+            label="Provider"
+            value={aiSelectedProviderId ?? aiProviderStatus?.defaultProviderId ?? ''}
+            options={(aiProviderStatus?.providers ?? []).map((provider) => ({
+              value: provider.id,
+              label: `${provider.name}${provider.synthetic ? '（Mock）' : provider.configured ? '' : '（未配置）'}`,
+            }))}
+            onChange={(value) => actions.setAiProvider(value)}
+          />
+          <SelectField
+            label="生成模式"
+            value={aiDraft.mode ?? ''}
+            options={[
+              { value: '', label: '自动（按参考图与 Provider 能力）' },
+              { value: 'text-to-image', label: '文生图 text-to-image' },
+              { value: 'image-to-image', label: '图生图 image-to-image' },
+              { value: 'image-edit', label: '图像编辑 image-edit' },
+              { value: 'text-to-svg', label: '文生 SVG text-to-svg' },
+              { value: 'image-to-svg', label: '图生 SVG image-to-svg' },
+            ]}
+            onChange={(value) => actions.updateAiDraft({ mode: (value || undefined) as AiGenerationMode | undefined })}
+          />
+        </div>
+        {selectedProvider && !selectedProvider.synthetic ? (
+          <div className="studio-note-card">
+            <Icon name="info" size={15} />
+            <div>
+              <p>
+                {selectedProvider.configured
+                  ? `真实 Provider 已配置：${selectedProvider.endpoint ?? ''} · ${selectedProvider.modelId ?? ''}`
+                  : '真实 Provider 尚未配置 endpoint/model/API Key。'}
+              </p>
+              <div className="button-row">
+                <Button size="sm" variant="ghost" onClick={() => setShowConfig((value) => !value)}>
+                  {showConfig ? '收起 Provider 配置' : '配置 Provider'}
+                </Button>
+              </div>
+              {showConfig ? (
+                <div className="studio-form-grid">
+                  <label className="studio-field">
+                    <span>Endpoint</span>
+                    <input value={configEndpoint} placeholder="https://api.openai.com/v1" onChange={(event) => setConfigEndpoint(event.target.value)} />
+                  </label>
+                  <label className="studio-field">
+                    <span>Model</span>
+                    <input value={configModel} placeholder="gpt-image-1 / gpt-4o-mini" onChange={(event) => setConfigModel(event.target.value)} />
+                  </label>
+                  <label className="studio-field">
+                    <span>API Key（只写入系统安全存储）</span>
+                    <input type="password" value={configKey} placeholder="留空表示沿用已保存 Key" onChange={(event) => setConfigKey(event.target.value)} />
+                  </label>
+                  <div className="button-row">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        void actions.saveAiProviderConfig({
+                          providerId: selectedProvider.id,
+                          endpoint: configEndpoint.trim(),
+                          model: configModel.trim(),
+                          ...(configKey.trim() ? { apiKey: configKey.trim() } : {}),
+                        });
+                        setConfigKey('');
+                      }}
+                    >
+                      保存配置
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="studio-inspector-section">
+          <h4>参考图（可选）</h4>
+          <div className="button-row">
+            <Button size="sm" variant="secondary" onClick={() => void actions.addAiReferenceImage()}>
+              上传参考图
+            </Button>
+            <span className="muted small">已选 {aiReferenceAssetIds.length} 张；不选则由 Provider 决定文生图/文生 SVG。</span>
+          </div>
+          {referenceAssets.length > 0 ? (
+            <div className="studio-ai-reference-list">
+              {referenceAssets.map((asset) => (
+                <label key={asset.id} className="studio-ai-reference">
+                  <input
+                    type="checkbox"
+                    checked={aiReferenceAssetIds.includes(asset.id)}
+                    onChange={() => actions.toggleAiReferenceAsset(asset.id)}
+                  />
+                  {asset.dataBase64 && /^image\/(png|jpe?g|webp|svg\+xml|bmp)$/i.test(asset.mime) ? (
+                    <img src={`data:${asset.mime};base64,${asset.dataBase64}`} alt={asset.fileName ?? asset.id} />
+                  ) : null}
+                  <span>{asset.fileName ?? asset.id.slice(-8)}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="muted small">项目中暂无参考图；可上传，或先生成/导入素材。</p>
+          )}
+        </div>
+      </div>
+
+      <div className="studio-chat-log" role="log" aria-label="AI 候选记录">
+        {candidates.length === 0 ? (
           <div className="studio-chat-empty">
             <Icon name="sparkles" size={24} />
             <strong>描述你想绣的图案</strong>
-            <p>例如：“一朵玫瑰与心形徽章，扁平矢量刺绣风格，最多 5 色，适合 100 mm 方巾”。生成后候选会带缩略图出现在对话与素材托盘。</p>
+            <p>例如：“一朵玫瑰与心形徽章，扁平矢量刺绣风格，最多 5 色，适合 100 mm 方巾”。生成后候选会带缩略图出现在这里；采用后进入素材托盘。</p>
           </div>
         ) : (
-          aiMessages.map((message) => (
-            <article key={message.id} className={`studio-chat-msg studio-chat-msg--${message.role}`}>
-              <span className="studio-chat-role">{message.role === 'user' ? '你' : message.role === 'error' ? '错误' : 'AI'}</span>
-              <div className="studio-chat-bubble">
-                <p>{message.text}</p>
-                {message.sourceIds && message.sourceIds.length > 0 ? (
-                  <div className="studio-candidate-grid">
-                    {message.sourceIds.map((sourceId) => {
-                      const source = sourceById.get(sourceId);
-                      if (!source) return null;
-                      const thumb = previewUrlOfSource(source);
-                      return (
-                        <button
-                          key={sourceId}
-                          type="button"
-                          className={sourceId === activeSourceId ? 'studio-candidate-card is-active' : 'studio-candidate-card'}
-                          onClick={() => actions.selectArtworkSource(sourceId)}
-                        >
-                          <span className="studio-candidate-thumb">
-                            {thumb ? <img src={thumb} alt={source.name} /> : <Icon name="sparkles" size={18} />}
-                          </span>
-                          <span className="studio-candidate-meta">
-                            <strong>{source.name.replace(/^AI 方案\s*/, '方案 ').slice(0, 24)}</strong>
-                            <small>{source.candidate ? `${source.candidate.objects.length} 对象 · ${source.candidate.palette.length} 色` : '候选计算中'}</small>
-                          </span>
-                        </button>
-                      );
-                    })}
+          <div className="studio-candidate-grid">
+            {candidates.map((candidate) => {
+              const url = previewUrl(candidate.id);
+              const active = selectedCandidate?.id === candidate.id;
+              return (
+                <article
+                  key={candidate.id}
+                  className={`studio-candidate-card${active ? ' is-active' : ''}`}
+                  onClick={() => actions.selectAiCandidate(candidate.id)}
+                  title={candidate.prompt}
+                >
+                  {url ? <img src={url} alt={`候选 ${candidate.id.slice(-6)}`} /> : <div className="studio-candidate-placeholder">{statusLabel[candidate.status] ?? candidate.status}</div>}
+                  <div className="studio-candidate-meta">
+                    <strong>{candidate.title ?? `候选 ${candidate.id.slice(-6)}`}</strong>
+                    <span>{statusLabel[candidate.status] ?? candidate.status} · {candidate.requestSnapshot.mode}</span>
+                    {candidate.parentCandidateId ? <span>父候选 {candidate.parentCandidateId.slice(-6)}</span> : null}
+                    <span>{candidate.provenance?.synthetic ? 'Mock 演示' : `${candidate.providerId} · ${candidate.modelId}`}</span>
                   </div>
-                ) : null}
-              </div>
-            </article>
-          ))
-        )}
-        {aiBusy ? (
-          <div className="studio-chat-thinking" role="status">
-            <span className="studio-spinner" /> 正在生成候选，可取消
+                  <div className="button-row" onClick={(event) => event.stopPropagation()}>
+                    {candidate.status === 'failed' || candidate.status === 'cancelled' ? (
+                      <Button size="sm" variant="ghost" onClick={() => void actions.retryAiCandidate(candidate.id)}>
+                        重试
+                      </Button>
+                    ) : null}
+                    {candidate.status === 'completed' ? (
+                      <Button size="sm" variant="gold" data-testid="ai-candidate-adopt" onClick={() => actions.adoptAiCandidate(candidate.id)}>
+                        采用为素材
+                      </Button>
+                    ) : null}
+                    {candidate.status === 'adopted' ? <Badge tone="ok">已采用</Badge> : null}
+                    <Button size="sm" variant="ghost" onClick={() => actions.deleteAiCandidate(candidate.id)}>
+                      删除
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-        ) : null}
+        )}
       </div>
 
+      {candidates.length > 0 ? (
+        <details className="studio-inspector-section" open>
+          <summary>版本树（父子分支）</summary>
+          <div className="studio-ai-tree">
+            {candidates.map((candidate) => (
+              <button
+                key={candidate.id}
+                type="button"
+                className={`studio-ai-tree-row${selectedCandidate?.id === candidate.id ? ' is-active' : ''}`}
+                style={{ paddingLeft: `${12 + depthOf(candidate.id) * 16}px` }}
+                onClick={() => actions.selectAiCandidate(candidate.id)}
+              >
+                <span>{candidate.id.slice(-6)}</span>
+                <span>{statusLabel[candidate.status] ?? candidate.status}</span>
+                <span>{candidate.prompt.slice(0, 28)}</span>
+              </button>
+            ))}
+          </div>
+        </details>
+      ) : null}
+
+      {selectedCandidate ? (
+        <section className="studio-inspector-section">
+          <h4>候选详情</h4>
+          <div className="studio-kv"><span>ID</span><code>{selectedCandidate.id}</code></div>
+          <div className="studio-kv"><span>状态</span><strong>{statusLabel[selectedCandidate.status] ?? selectedCandidate.status}</strong></div>
+          <div className="studio-kv"><span>模式</span><strong>{selectedCandidate.requestSnapshot.mode}</strong></div>
+          <div className="studio-kv"><span>Provider / 模型</span><strong>{selectedCandidate.providerId} · {selectedCandidate.modelId}</strong></div>
+          <div className="studio-kv"><span>来源</span><strong>{selectedCandidate.provenance?.synthetic ? 'Mock 演示（非真实模型）' : '真实 Provider'}</strong></div>
+          <div className="studio-kv"><span>父候选</span><strong>{selectedCandidate.parentCandidateId ?? '无（根节点）'}</strong></div>
+          <div className="studio-kv"><span>提示词</span><strong>{selectedCandidate.prompt}</strong></div>
+          {selectedCandidate.negativePrompt ? <div className="studio-kv"><span>负向提示词</span><strong>{selectedCandidate.negativePrompt}</strong></div> : null}
+          {selectedCandidate.error ? (
+            <div className="studio-error-card" role="alert">
+              <Icon name="alert" size={15} />
+              <div><strong>{selectedCandidate.error.code}</strong><p>{selectedCandidate.error.message}</p></div>
+            </div>
+          ) : null}
+          <details>
+            <summary>请求快照（Provider / 模型 / 参考素材 / 参数）</summary>
+            <pre className="studio-ai-snapshot">{JSON.stringify(selectedCandidate.requestSnapshot, null, 2)}</pre>
+          </details>
+          <div className="button-row">
+            {canAdopt && selectedCandidate.status === 'completed' ? (
+              <Button variant="gold" data-testid="ai-candidate-adopt" onClick={() => actions.adoptAiCandidate(selectedCandidate.id)}>
+                采用为 Artwork Source
+              </Button>
+            ) : null}
+            {selectedCandidate.status === 'failed' || selectedCandidate.status === 'cancelled' ? (
+              <Button variant="secondary" onClick={() => void actions.retryAiCandidate(selectedCandidate.id)}>
+                重试候选
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {projectJobs.length > 0 ? (
+        <section className="studio-inspector-section">
+          <h4>AI 任务</h4>
+          {projectJobs.slice(-6).map((job) => (
+            <div key={job.id} className="studio-kv">
+              <span>{job.status === 'running' ? '运行中' : job.status === 'queued' ? '排队' : job.status === 'completed' ? '完成' : job.status === 'cancelled' ? '已取消' : '失败'}</span>
+              <strong>{job.candidateId.slice(-6)} · {job.providerId}{job.progress !== undefined ? ` · ${Math.round(job.progress * 100)}%` : ''}</strong>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {activeSource?.kind === 'ai' && activeSource.image && !activeSource.candidate ? (
+        <div className="studio-note-card">
+          <Icon name="info" size={15} />
+          <div>
+            <p>该 AI 位图已作为 Artwork Source 保存，原始图片保留。继续栅格描摹后才会生成可编辑路径。</p>
+            <div className="button-row">
+              <Button size="sm" variant="secondary" onClick={() => void actions.retraceArtworkSource(activeSource.id, activeSource.traceOptions ?? DEFAULT_TRACE_OPTIONS)}>
+                描摹为可编辑路径
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="studio-ai-composer">
-        <label className="field">
-          <span className="field-label">描述 / 修改要求</span>
+        <label className="studio-field">
+          <span>描述 / 修改要求</span>
           <textarea
-            className="input textarea"
-            rows={3}
             value={aiDraft.prompt}
-            placeholder="描述图案、风格或要修改的方向；同一会话会生成新的候选分支。"
-            onChange={(event) => actions.updateAiDraft({ prompt: event.target.value })}
+            placeholder="例如：一朵玫瑰与心形徽章，扁平矢量刺绣风格，最多 4 色"
+            onChange={(event) => actions.setAiPrompt(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                 event.preventDefault();
                 submit();
               }
             }}
           />
         </label>
-        <div className="studio-ai-options">
-          <label className="field">
-            <span className="field-label">风格</span>
-            <input
-              className="input"
-              value={aiDraft.style}
-              placeholder="flat vector"
-              onChange={(event) => actions.updateAiDraft({ style: event.target.value })}
-            />
+        <div className="studio-form-grid">
+          <label className="studio-field">
+            <span>负向提示词（Provider 支持时）</span>
+            <input value={aiDraft.negativePrompt} placeholder="例如：渐变、照片、文字" onChange={(event) => actions.updateAiDraft({ negativePrompt: event.target.value })} />
           </label>
-          <SelectField
-            label="候选数"
-            value={String(aiDraft.count)}
-            options={['1', '2', '3', '4'].map((value) => ({ value, label: `${value} 个` }))}
-            onChange={(value) => actions.updateAiDraft({ count: Number(value) })}
-          />
-          <SelectField
-            label="最多颜色"
-            value={String(aiDraft.maxColors)}
-            options={['3', '4', '5', '6', '7', '8'].map((value) => ({ value, label: `${value} 色` }))}
-            onChange={(value) => actions.updateAiDraft({ maxColors: Number(value) })}
-          />
+          <label className="studio-field">
+            <span>风格</span>
+            <input value={aiDraft.style} placeholder="例如：minimal / vintage / childlike" onChange={(event) => actions.updateAiDraft({ style: event.target.value })} />
+          </label>
+          <NumberField label="候选数量" value={aiDraft.count} min={1} max={4} step={1} onChange={(value) => actions.updateAiDraft({ count: Math.round(value) })} />
+          <NumberField label="最多颜色数" value={aiDraft.maxColors} min={3} max={8} step={1} onChange={(value) => actions.updateAiDraft({ maxColors: Math.round(value) })} />
         </div>
         <div className="studio-ai-actions">
           <Button variant="gold" onClick={submit} disabled={aiBusy || !aiDraft.prompt.trim()}>
-            <Icon name="sparkles" size={15} /> {aiBusy ? '生成中…' : aiMessages.length > 0 ? '继续生成候选' : '生成候选'}
+            <Icon name="sparkles" size={15} /> {aiBusy ? '生成中…' : candidates.length > 0 ? '继续生成候选' : '生成候选'}
           </Button>
           {aiBusy ? (
             <Button variant="ghost" onClick={() => void actions.cancelAi()}>
               取消生成
             </Button>
           ) : null}
-          <span className="muted small">Ctrl/⌘ + Enter 生成；候选不会自动替换当前图案</span>
+          <span className="muted small">Ctrl/⌘ + Enter 生成；当前选中的候选会作为下一轮父候选（形成分支）</span>
         </div>
       </div>
     </div>

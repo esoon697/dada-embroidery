@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
-  AiDesignResult,
+  AiGenerationMode,
   ArtworkCommitMode,
   BooleanOperation,
   DesignObject,
@@ -31,6 +31,8 @@ import type {
 } from '@aemb/core';
 import { computeStatistics } from '@aemb/core';
 import type {
+  AiConfigurePayload,
+  AiProviderConfigStatus,
   AppInfo,
   ExportResultDto,
   ImageSourcePayload,
@@ -42,11 +44,12 @@ import type {
   SimplifyPreviewPayload,
   SimplifyPreviewResult,
 } from '../shared/contracts';
-import type { AiMessage, ArtworkSource } from './artworkTypes';
+import type { ArtworkSource } from './artworkTypes';
 import {
   DigitizeJobCoordinator,
   ProjectLifecycleService,
   cloneProjectLight,
+  type AiJobSnapshot,
 } from '../application/index';
 import {
   shellReducer,
@@ -59,7 +62,7 @@ import {
 } from './shellSlice';
 import { checkEditable } from './invariants';
 import { createBlankProject } from './projectSlice';
-import { createInitialAiDraft } from './aiDraftSlice';
+import { createInitialAiDraft, type AiDraftState } from './aiDraftSlice';
 import { createInitialJobsState } from './jobsSlice';
 import { selectWorkspaceDerived } from './selectors';
 import { workspaceHostPortsFromWindow, type WorkspaceHostPorts } from './workspacePorts';
@@ -78,22 +81,6 @@ import type { WorkspaceControllerContext } from './workspaceControllerContext';
 export type NoticeKind = 'info' | 'success' | 'warn' | 'error';
 
 export type Notice = { id: number; kind: NoticeKind; text: string };
-
-export type AiCandidate = {
-  id: string;
-  prompt: string;
-  style: string;
-  variation: number;
-  result: AiDesignResult;
-  objects: PathObject[];
-};
-
-export type AiDraftState = {
-  prompt: string;
-  style: string;
-  count: number;
-  maxColors: number;
-};
 
 type RunMeta = NonNullable<ProjectSnapshot['runtime']>['run'];
 
@@ -134,8 +121,11 @@ export type WorkspaceInternalState = {
   busy: 'save' | 'open' | 'import' | null;
   jobs: JobsState;
   notice: Notice | null;
-  aiCandidates: AiCandidate[];
-  aiSelected: number;
+  aiProviderStatus: AiProviderConfigStatus | null;
+  aiSelectedProviderId: string | null;
+  aiJobs: AiJobSnapshot[];
+  aiActiveCandidateId: string | null;
+  aiReferenceAssetIds: string[];
   aiBusy: boolean;
   aiDraft: AiDraftState;
   recent: RecentEntry[];
@@ -152,8 +142,6 @@ export type WorkspaceInternalState = {
   activeSourceId: string | null;
   /** Image preprocessing modal payload (bitmap imports only). */
   pendingImageImport: PendingImageImport | null;
-  /** AI conversation history; assistant entries point at generated source candidates. */
-  aiMessages: AiMessage[];
   /** One-shot handoff summary shown in the artwork workspace after an adoption. */
   lastAdoption: {
     sourceId: string;
@@ -240,8 +228,27 @@ export type WorkspaceActions = {
   finishSimplifySession(apply: boolean): void;
   setAiPrompt(prompt: string): void;
   updateAiDraft(patch: Partial<AiDraftState>): void;
-  generateAi(prompt: string, options?: { style?: string; count?: number; maxColors?: number }): Promise<void>;
+  setAiProvider(providerId: string): void;
+  saveAiProviderConfig(payload: AiConfigurePayload): Promise<void>;
+  toggleAiReferenceAsset(assetId: string): void;
+  addAiReferenceImage(): Promise<void>;
+  selectAiCandidate(candidateId: string | null): void;
+  generateAi(
+    prompt: string,
+    options?: {
+      style?: string;
+      count?: number;
+      maxColors?: number;
+      negativePrompt?: string;
+      mode?: AiGenerationMode;
+      referenceAssetIds?: string[];
+      providerId?: string;
+    },
+  ): Promise<void>;
   cancelAi(): Promise<void>;
+  retryAiCandidate(candidateId: string): Promise<void>;
+  adoptAiCandidate(candidateId: string): void;
+  deleteAiCandidate(candidateId: string): void;
   updateEmbroidery(
     id: string,
     patch: Partial<EmbroideryParameters> & { stitchType?: StitchType; threadColorId?: string },
@@ -354,8 +361,11 @@ export function WorkspaceProvider({
     busy: null,
     jobs: createInitialJobsState(),
     notice: null,
-    aiCandidates: [],
-    aiSelected: 0,
+    aiProviderStatus: null,
+    aiSelectedProviderId: null,
+    aiJobs: [],
+    aiActiveCandidateId: null,
+    aiReferenceAssetIds: [],
     aiBusy: false,
     aiDraft: createInitialAiDraft(),
     recent: [],
@@ -369,7 +379,6 @@ export function WorkspaceProvider({
     artworkSources: [],
     activeSourceId: null,
     pendingImageImport: null,
-    aiMessages: [],
     lastAdoption: null,
   }));
 
@@ -585,7 +594,20 @@ export function WorkspaceProvider({
     commitArtworkSource,
     addReferenceSource,
   } = artwork;
-  const { setAiPrompt, updateAiDraft, generateAi, cancelAi } = ai;
+  const {
+    setAiPrompt,
+    updateAiDraft,
+    setAiProvider,
+    saveAiProviderConfig,
+    toggleAiReferenceAsset,
+    addAiReferenceImage,
+    selectAiCandidate,
+    generateAi,
+    cancelAi,
+    retryAiCandidate,
+    adoptAiCandidate,
+    deleteAiCandidate,
+  } = ai;
   const {
     selectStitches,
     clearStitchSelection,
@@ -707,8 +729,16 @@ export function WorkspaceProvider({
       finishSimplifySession,
       setAiPrompt,
       updateAiDraft,
+      setAiProvider,
+      saveAiProviderConfig,
+      toggleAiReferenceAsset,
+      addAiReferenceImage,
+      selectAiCandidate,
       generateAi,
       cancelAi,
+      retryAiCandidate,
+      adoptAiCandidate,
+      deleteAiCandidate,
       updateEmbroidery,
       applySuggestedTypes,
       setFillColor,
@@ -821,8 +851,16 @@ export function WorkspaceProvider({
       finishSimplifySession,
       setAiPrompt,
       updateAiDraft,
+      setAiProvider,
+      saveAiProviderConfig,
+      toggleAiReferenceAsset,
+      addAiReferenceImage,
+      selectAiCandidate,
       generateAi,
       cancelAi,
+      retryAiCandidate,
+      adoptAiCandidate,
+      deleteAiCandidate,
       updateEmbroidery,
       applySuggestedTypes,
       setFillColor,

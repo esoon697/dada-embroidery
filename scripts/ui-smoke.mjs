@@ -251,18 +251,59 @@ async function main() {
       );
       throw new Error(`${error.message} :: ${JSON.stringify(diagnostic)}`);
     }
+    await waitFor(sessionId, `[...document.querySelectorAll('.studio-candidate-card img')].some(img => img.src.startsWith('data:image/svg+xml'))`, 30000, 'AI candidate thumbnails');
     const cards = await evalInPage(
       sessionId,
       `(() => ({
         cards: document.querySelectorAll('.studio-candidate-card').length,
         thumbs: [...document.querySelectorAll('.studio-candidate-card img')].filter(img => img.src.startsWith('data:image/svg+xml')).length,
+      }))()`,
+    );
+    if (cards.cards < 1 || cards.thumbs < 1) throw new Error('AI candidates missing visual thumbnails');
+    await waitFor(sessionId, `!!document.querySelector('[data-testid="ai-candidate-adopt"]')`, 10000, 'AI candidate adopt button');
+    await evalInPage(sessionId, `document.querySelector('[data-testid="ai-candidate-adopt"]')?.click()`);
+    await waitFor(sessionId, `!!document.querySelector('[data-testid="artwork-adopt-button"]')`, 5000, 'artwork adopt button after AI candidate adoption');
+    const cta = await evalInPage(
+      sessionId,
+      `(() => ({
         cta: document.querySelector('[data-testid="artwork-adopt-button"]')?.innerText ?? '',
         ctaEnabled: !!document.querySelector('[data-testid="artwork-adopt-button"]') && !document.querySelector('[data-testid="artwork-adopt-button"]').disabled,
       }))()`,
     );
-    if (cards.cards < 1 || cards.thumbs < 1) throw new Error('AI candidates missing visual thumbnails');
-    if (!cards.ctaEnabled || !cards.cta.includes('使用此方案')) throw new Error('direct-use CTA missing: ' + JSON.stringify(cards));
+    if (!cta.ctaEnabled || !cta.cta.includes('使用此方案')) throw new Error('direct-use CTA missing: ' + JSON.stringify(cta));
     await shot(sessionId, '02b-ai-candidates');
+
+    // Phase 4: branch from the selected candidate and verify the persisted parent/child tree.
+    const branchBase = await evalInPage(sessionId, `document.querySelectorAll('.studio-candidate-card').length`);
+    await evalInPage(
+      sessionId,
+      `(() => {
+        const ta = document.querySelector('.studio-ai-composer textarea');
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        setter.call(ta, '在现有设计上增加一圈简洁边框，保持扁平刺绣风格');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`,
+    );
+    await sleep(300);
+    await evalInPage(sessionId, `(() => { const b = [...document.querySelectorAll('.studio-ai-actions button')].find(el => el.innerText.includes('继续生成候选')); if (b) b.click(); })()`);
+    await waitFor(sessionId, `document.querySelectorAll('.studio-candidate-card').length > ${branchBase}`, 30000, 'branched AI candidates');
+    await waitFor(sessionId, `[...document.querySelectorAll('.studio-candidate-card img')].filter(img => img.src.startsWith('data:image/svg+xml')).length > ${branchBase}`, 30000, 'branched AI thumbnails');
+    const branch = await evalInPage(
+      sessionId,
+      `(() => ({
+        cards: document.querySelectorAll('.studio-candidate-card').length,
+        treeRows: document.querySelectorAll('.studio-ai-tree-row').length,
+        parentShown: document.body.innerText.includes('父候选'),
+        snapshotShown: !!document.querySelector('.studio-ai-snapshot'),
+      }))()`,
+    );
+    if (branch.cards <= branchBase || branch.treeRows <= branchBase || !branch.parentShown) {
+      throw new Error('AI branch tree missing: ' + JSON.stringify(branch));
+    }
+    await shot(sessionId, '02d-ai-branch');
+    await waitFor(sessionId, `!!document.querySelector('[data-testid="ai-candidate-adopt"]')`, 10000, 'branched candidate adopt button');
+    await evalInPage(sessionId, `(() => { const buttons = [...document.querySelectorAll('[data-testid="ai-candidate-adopt"]')]; buttons[buttons.length - 1]?.click(); })()`);
+    await sleep(400);
 
     await evalInPage(sessionId, `document.querySelector('[data-testid="artwork-adopt-button"]')?.click()`);
     await waitFor(

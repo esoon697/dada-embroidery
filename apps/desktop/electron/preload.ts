@@ -23,7 +23,10 @@ const api: AembApi = {
   },
   ai: {
     generateCandidates: (payload) => ipcRenderer.invoke('ai:generateCandidates', payload),
-    cancel: () => ipcRenderer.invoke('ai:cancel'),
+    config: () => ipcRenderer.invoke('ai:config'),
+    configure: (payload) => ipcRenderer.invoke('ai:configure', payload),
+    generate: (payload) => ipcRenderer.invoke('ai:generate', payload),
+    cancel: (requestId) => ipcRenderer.invoke('ai:cancel', requestId),
   },
   engine: {
     capabilities: () => ipcRenderer.invoke('engine:capabilities'),

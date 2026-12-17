@@ -1,6 +1,9 @@
 import type {
   AiDesignRequest,
   AiDesignResult,
+  AiGenerationRequest,
+  AiGenerationResult,
+  AiProviderCapabilities,
   ColorBlock,
   DesignDocument,
   EmbroideryDocument,
@@ -139,6 +142,41 @@ export type AiCandidatesPayload = {
   count: number;
 };
 
+export type AiProviderStatus = {
+  id: string;
+  name: string;
+  synthetic: boolean;
+  configured: boolean;
+  modelId?: string;
+  endpoint?: string;
+  capabilities: AiProviderCapabilities;
+};
+
+export type AiProviderConfigStatus = {
+  providers: AiProviderStatus[];
+  defaultProviderId: string;
+  defaultModelId: string;
+  secureStorageAvailable: boolean;
+};
+
+export type AiConfigurePayload = {
+  providerId: string;
+  endpoint: string;
+  model: string;
+  /** Write-only: never returned to the renderer or persisted in project files. */
+  apiKey?: string;
+};
+
+export type AiGeneratePayload = {
+  requestId: string;
+  request: AiGenerationRequest;
+};
+
+export type AiCancelResult = {
+  cancelled: boolean;
+  reason?: string;
+};
+
 export type DigitizePayload = {
   design: DesignDocument;
   embroidery: EmbroideryDocument;
@@ -253,8 +291,12 @@ export type AembApi = {
     traceImage(payload: TraceImagePayload): Promise<ImportImageResult>;
   };
   ai: {
+    /** Legacy SVG candidate API kept for compatibility; new UI uses generate/configure/config. */
     generateCandidates(payload: AiCandidatesPayload): Promise<AiGenerateResult[]>;
-    cancel(): Promise<void>;
+    config(): Promise<AiProviderConfigStatus>;
+    configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
+    generate(payload: AiGeneratePayload): Promise<AiGenerationResult>;
+    cancel(requestId?: string): Promise<AiCancelResult>;
   };
   engine: {
     capabilities(): Promise<EngineCapabilities>;

@@ -40,6 +40,7 @@ export function cloneProjectLight(project: ProjectSnapshot): ProjectSnapshot {
     // Machine documents are immutable; share the document objects and only copy the id map.
     ...(project.machineDocuments ? { machineDocuments: { ...project.machineDocuments } } : {}),
     ...(project.stitchEditing ? { stitchEditing: structuredClone(project.stitchEditing) } : {}),
+    ...(project.aiWorkspace ? { aiWorkspace: structuredClone(project.aiWorkspace) } : {}),
     ...(project.runtime
       ? {
           runtime: {
@@ -70,6 +71,7 @@ export function createLightweightSnapshot(project: ProjectSnapshot): ProjectSnap
     reports: project.reports.map((entry) => ({ ...entry })),
     ...(project.machineDocuments ? { machineDocuments: { ...project.machineDocuments } } : {}),
     ...(project.stitchEditing ? { stitchEditing: structuredClone(project.stitchEditing) } : {}),
+    ...(project.aiWorkspace ? { aiWorkspace: structuredClone(project.aiWorkspace) } : {}),
     ...(project.runtime
       ? {
           runtime: {
