@@ -400,7 +400,7 @@ describe('T11 storage v2 and lightweight assets', () => {
     expect(stripDesignAssetPayloads(design).assets[first.id]?.dataBase64).toBeUndefined();
   });
 
-  it('loads v1 projects as legacy plans and re-saves them as v2', () => {
+  it('loads v1 projects as legacy plans and re-saves them as v3 without fabricating machine data', () => {
     const legacy = projectWithAsset();
     const files = buildProjectFiles(legacy);
     // Rebuild a schema-v1 package: inline asset payload + legacy runtime + legacy manifest.
@@ -463,8 +463,9 @@ describe('T11 storage v2 and lightweight assets', () => {
     // Legacy inline asset payload is still readable.
     expect(Object.values(loaded.project.design.assets)[0]!.dataBase64).toBeTruthy();
     const resaved = decodeProject(encodeProject(loaded.project));
-    expect(resaved.sourceSchemaVersion).toBe(2);
+    expect(resaved.sourceSchemaVersion).toBe(3);
     expect(resaved.warnings.some((warning) => warning.code === 'legacy-schema-v1')).toBe(false);
-    expect(resaved.project.manifest.schemaVersion).toBe(2);
+    expect(resaved.project.manifest.schemaVersion).toBe(3);
+    expect(resaved.project.machineDocuments).toEqual({});
   });
 });

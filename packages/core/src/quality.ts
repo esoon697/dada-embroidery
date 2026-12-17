@@ -620,7 +620,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
         label: 'DST 回读校验',
         status: verification.ok ? 'pass' : 'fail',
         detail: verification.ok
-          ? `导出 ${bytes.length} 字节；回读 ${verification.decoded.normal} 针、${verification.decoded.trim} 次剪线、${verification.decoded.colorChanges} 个换色/停止事件，与源一致`
+          ? `导出 ${bytes.length} 字节；回读 ${verification.decoded.normal} 针、${verification.decoded.trim} 次剪线、${verification.decoded.colorChanges} 次换色、${verification.decoded.stops} 次停机，与源一致`
           : `DST 回读存在 ${verification.problems.length} 项差异：${verification.problems[0] ?? '未知差异'}`,
         metrics: {
           bytes: bytes.length,
@@ -628,6 +628,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
           sourceTrims: verification.source.trim,
           decodedTrims: verification.decoded.trim,
           decodedColorChanges: verification.decoded.colorChanges,
+          decodedStops: verification.decoded.stops,
         },
         ...(verification.ok
           ? {}

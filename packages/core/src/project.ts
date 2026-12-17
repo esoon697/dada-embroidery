@@ -15,10 +15,16 @@ import type { EngineRunMeta, ValidationIssue } from './engine.js';
 import type { QualityReport } from './quality.js';
 import type { ExportRecord, PlanStatus, StitchPlanMeta } from './plan.js';
 import { CURRENT_HASH_VERSION, evaluatePlanStatus } from './plan.js';
+import type { ImportedMachineDocument } from './machineTypes.js';
+import { MACHINE_DOCUMENT_SCHEMA_VERSION, isEmbroideryFileFormat } from './machineTypes.js';
 
 export const PROJECT_FORMAT = 'aemb-project';
-export const PROJECT_SCHEMA_VERSION = 2;
+/** Current package schema: v3 adds machines.json + raw machine asset links. */
+export const PROJECT_SCHEMA_VERSION = 3;
 export const PROJECT_LEGACY_SCHEMA_VERSION = 1;
+/** Older schemas with a registered automatic migration path (1, 2 -> 3). */
+export const PROJECT_MIGRATABLE_SCHEMA_VERSIONS = [1, 2] as const;
+export const PROJECT_MACHINE_FILE_SCHEMA_VERSION = 1;
 export const PROJECT_RUNTIME_SCHEMA_VERSION = 2;
 export const PROJECT_VERSION_SCHEMA_VERSION = 1;
 export const STITCH_FILE_SCHEMA_VERSION = 1;
@@ -29,6 +35,7 @@ export const PROJECT_ENTRY = {
   embroidery: 'embroidery.json',
   stitches: 'stitches.json',
   plan: 'plan.json',
+  machines: 'machines.json',
   runtime: 'runtime.json',
   versions: 'history/versions.json',
   checksums: 'checksums.json',
@@ -50,6 +57,15 @@ export type ProjectManifest = {
   stitchCount: number;
   colorBlocks?: number;
   colorChanges?: number;
+  /** v3: number of ImportedMachineDocument records stored in machines.json. */
+  machineDocumentCount?: number;
+  /** v3: number of untouched raw machine-file assets stored under assets/. */
+  machineAssetCount?: number;
+};
+
+export type ProjectMachineFile = {
+  schemaVersion: number;
+  documents: ImportedMachineDocument[];
 };
 
 export type StitchFile = {
@@ -100,6 +116,8 @@ export type ProjectVersion = {
   design: DesignDocument;
   embroidery: EmbroideryDocument;
   assetRefs?: string[];
+  /** v3: raw machine documents that existed when this version was recorded. */
+  machineDocumentIds?: string[];
 };
 
 export type ProjectSnapshot = {
@@ -111,6 +129,8 @@ export type ProjectSnapshot = {
   reports: QualityReportFile[];
   runtime?: ProjectRuntimeState;
   versions?: ProjectVersion[];
+  /** v3: raw machine imports keyed by ImportedMachineDocument.id (never fabricated for v1/v2). */
+  machineDocuments?: Record<string, ImportedMachineDocument>;
 };
 
 export type ProjectWarning = { code: string; message: string };
@@ -132,6 +152,7 @@ export type ProjectPlanFile = {
 
 const STITCH_KINDS: StitchKind[] = ['normal', 'jump', 'trim', 'color-change', 'stop', 'end'];
 const LEGACY_STITCH_KINDS: StitchKind[] = STITCH_KINDS;
+const MACHINE_STITCH_KINDS = new Set(['stitch', 'jump', 'trim', 'color-change', 'stop', 'end']);
 
 function base64ToBytes(base64: string): Uint8Array {
   if (typeof atob === 'function') {
@@ -161,6 +182,18 @@ function extensionForMime(mime: string): string {
   if (mime.includes('svg')) return 'svg';
   if (mime.includes('webp')) return 'webp';
   return 'bin';
+}
+
+const MACHINE_EXTENSIONS = new Set(['dst', 'pes', 'pec', 'exp', 'jef']);
+
+function extensionForAsset(asset: { kind: string; mime: string; fileName?: string }): string {
+  if (asset.kind === 'import-embroidery') {
+    const ext = (asset.fileName ?? '').split('.').pop()?.toLowerCase();
+    if (ext && MACHINE_EXTENSIONS.has(ext)) return ext;
+    const mimeExt = asset.mime.split('.').pop()?.toLowerCase();
+    if (mimeExt && MACHINE_EXTENSIONS.has(mimeExt)) return mimeExt;
+  }
+  return extensionForMime(asset.mime);
 }
 
 export function encodeStitchFile(
@@ -221,6 +254,7 @@ function lightweightVersion(version: ProjectVersion): ProjectVersion {
     design,
     embroidery: structuredClone(version.embroidery),
     assetRefs: version.assetRefs ?? Object.keys(version.design.assets ?? {}).sort(),
+    ...(version.machineDocumentIds ? { machineDocumentIds: [...version.machineDocumentIds] } : {}),
   };
 }
 
@@ -232,9 +266,11 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
   for (const asset of Object.values(project.design.assets)) {
     if (asset.dataBase64 === undefined) continue;
     const bytes = base64ToBytes(asset.dataBase64);
-    files[`${PROJECT_ENTRY.assetsDir}${asset.id}.${extensionForMime(asset.mime)}`] = bytes;
+    files[`${PROJECT_ENTRY.assetsDir}${asset.id}.${extensionForAsset(asset)}`] = bytes;
   }
   const stats = computeStatistics(project.stitches, project.colorBlocks);
+  const machineDocuments = project.machineDocuments ?? {};
+  const machineDocumentList = Object.values(machineDocuments);
   const manifest: ProjectManifest = {
     ...project.manifest,
     schemaVersion: PROJECT_SCHEMA_VERSION,
@@ -243,11 +279,18 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
     stitchCount: stats.normal,
     colorBlocks: stats.colorBlocks,
     colorChanges: stats.colorChanges,
+    machineDocumentCount: machineDocumentList.length,
+    machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
   };
   files[PROJECT_ENTRY.manifest] = strToU8(JSON.stringify(manifest, null, 2));
   const designFile = { ...design, assetRefs: Object.keys(design.assets).sort() };
   files[PROJECT_ENTRY.design] = strToU8(JSON.stringify(designFile, null, 2));
   files[PROJECT_ENTRY.embroidery] = strToU8(JSON.stringify(project.embroidery, null, 2));
+  const machineFile: ProjectMachineFile = {
+    schemaVersion: PROJECT_MACHINE_FILE_SCHEMA_VERSION,
+    documents: machineDocumentList,
+  };
+  files[PROJECT_ENTRY.machines] = strToU8(JSON.stringify(machineFile, null, 2));
   files[PROJECT_ENTRY.stitches] = strToU8(
     JSON.stringify(
       encodeStitchFile(project.stitches, project.colorBlocks, {
@@ -286,8 +329,11 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       '',
       'This package stores editable design objects, embroidery parameters, the current stitch plan and generated stitches.',
       'Binary assets are stored once under assets/<id>.<ext>; design.json and history/versions.json only keep asset references.',
+      'Imported machine files keep their untouched original bytes under assets/ and their parsed raw stitch stream in machines.json (schema v3).',
+      'Raw machine stitches and converted editable objects are separate; conversion provenance and loss notes live on PathObject.machineConversion.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
       'Unknown future schema versions are refused instead of silently converted.',
+      'v1/v2 projects are migrated without fabricating raw machine documents that the old package did not contain.',
     ].join('\n'),
   );
   const checksums: Record<string, string> = {};
@@ -357,11 +403,19 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       `Project schemaVersion ${manifest.schemaVersion} is invalid or too old; no migration path is registered for it.`,
     );
   }
+  if (![1, 2, 3].includes(manifest.schemaVersion)) {
+    throw new Error(`Project schemaVersion ${manifest.schemaVersion} has no registered migration path.`);
+  }
   const sourceSchemaVersion = manifest.schemaVersion;
   if (sourceSchemaVersion === PROJECT_LEGACY_SCHEMA_VERSION) {
     warnings.push({
       code: 'legacy-schema-v1',
-      message: 'Project was saved with schema v1; it can be edited and will be saved as v2 (legacy stitch plan requires re-digitizing before export).',
+      message: 'Project was saved with schema v1; it can be edited and will be saved as v3 (legacy stitch plan requires re-digitizing before export). No raw machine data was fabricated.',
+    });
+  } else if (sourceSchemaVersion === 2) {
+    warnings.push({
+      code: 'legacy-schema-v2',
+      message: 'Project was saved with schema v2; it can be edited and will be saved as v3. Legacy projects contain no raw machine documents or raw machine assets, and none were fabricated.',
     });
   }
 
@@ -422,7 +476,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   }
   const { stitches, colorBlocks } = decodeStitchFile(stitchFile);
 
-  // Recover binary payloads from assets/<id>.* when design.json only has refs (v2).
+  // Recover binary payloads from assets/<id>.* when design.json only has refs (v2/v3).
   for (const asset of Object.values(design.assets)) {
     if (typeof asset.dataBase64 === 'string' && asset.dataBase64.length > 0) continue;
     const memberPrefix = `${PROJECT_ENTRY.assetsDir}${asset.id}.`;
@@ -431,7 +485,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     if (data) {
       asset.dataBase64 = bytesToBase64(data);
       if (sourceSchemaVersion === PROJECT_SCHEMA_VERSION) {
-        // Expected v2 path: payload lives solely in the binary member.
+        // Expected v3 path: payload lives solely in the binary member.
       } else {
         warnings.push({ code: 'asset-recovered', message: `Asset ${asset.id} recovered from package member ${member}.` });
       }
@@ -448,6 +502,131 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     if (!referencedAssetIds.has(id)) {
       warnings.push({ code: 'orphan-asset', message: `Package asset member ${path} is not referenced by design.json.` });
     }
+  }
+
+  // v3: parsed raw machine documents live in machines.json. They are kept
+  // separate from editable design objects and reference untouched assets.
+  let machineDocuments: Record<string, ImportedMachineDocument> | undefined;
+  const machineBytes = unzipped[PROJECT_ENTRY.machines];
+  if (machineBytes) {
+    let parsedMachines: Partial<ProjectMachineFile>;
+    try {
+      parsedMachines = JSON.parse(strFromU8(machineBytes)) as Partial<ProjectMachineFile>;
+    } catch {
+      throw new Error('Project machines.json is not valid JSON.');
+    }
+    if (!parsedMachines || typeof parsedMachines !== 'object' || !Array.isArray(parsedMachines.documents)) {
+      throw new Error('Project machines.json is malformed: documents[] is missing.');
+    }
+    if (parsedMachines.schemaVersion !== PROJECT_MACHINE_FILE_SCHEMA_VERSION) {
+      throw new Error(
+        `Project machines.json schemaVersion ${String(parsedMachines.schemaVersion)} is unsupported by this app (${PROJECT_MACHINE_FILE_SCHEMA_VERSION}).`,
+      );
+    }
+    machineDocuments = {};
+    for (const rawDocument of parsedMachines.documents) {
+      const document = rawDocument as ImportedMachineDocument;
+      if (!document || typeof document !== 'object' || typeof document.id !== 'string' || document.id.length === 0) {
+        throw new Error('Project machines.json contains a document without a valid id.');
+      }
+      if (document.schemaVersion !== MACHINE_DOCUMENT_SCHEMA_VERSION) {
+        throw new Error(
+          `Machine document ${document.id} schemaVersion ${String(document.schemaVersion)} is unsupported by this app (${MACHINE_DOCUMENT_SCHEMA_VERSION}).`,
+        );
+      }
+      if (!isEmbroideryFileFormat(document.format)) {
+        throw new Error(`Machine document ${document.id} has unsupported format: ${String(document.format)}.`);
+      }
+      if (!Array.isArray(document.stitches) || !Array.isArray(document.colorSegments) || !Array.isArray(document.palette)) {
+        throw new Error(`Machine document ${document.id} is malformed: stitches/colorSegments/palette are missing.`);
+      }
+      if (typeof document.sourceAssetId !== 'string' || typeof document.sourceContentHash !== 'string') {
+        throw new Error(`Machine document ${document.id} is malformed: source asset metadata is missing.`);
+      }
+      for (const stitch of document.stitches) {
+        if (
+          !stitch ||
+          typeof stitch !== 'object' ||
+          !Number.isFinite(stitch.x) ||
+          !Number.isFinite(stitch.y) ||
+          !MACHINE_STITCH_KINDS.has(stitch.kind)
+        ) {
+          throw new Error(`Machine document ${document.id} contains an invalid stitch record.`);
+        }
+      }
+      let recoveredAsset = design.assets[document.sourceAssetId];
+      if (!recoveredAsset) {
+        const memberPrefix = `${PROJECT_ENTRY.assetsDir}${document.sourceAssetId}.`;
+        const member = files.find((path) => path.startsWith(memberPrefix));
+        const data = member ? unzipped[member] : undefined;
+        if (data) {
+          const dataBase64 = bytesToBase64(data);
+          recoveredAsset = {
+            id: document.sourceAssetId,
+            kind: 'import-embroidery',
+            mime: `application/vnd.aemb.embroidery.${document.format}`,
+            dataBase64,
+            widthPx: 0,
+            heightPx: 0,
+            contentHash: fnv1a64(dataBase64),
+            fileName: document.sourceFileName,
+            createdAt: document.importedAt,
+            provenance: { format: document.format, machineDocumentId: document.id },
+          };
+          design.assets[document.sourceAssetId] = recoveredAsset;
+          warnings.push({
+            code: 'machine-asset-recovered',
+            message: `Machine asset ${document.sourceAssetId} was recovered from package member ${member}.`,
+          });
+        } else {
+          warnings.push({
+            code: 'machine-asset-missing',
+            message: `Machine document ${document.id} references missing raw asset ${document.sourceAssetId}.`,
+          });
+        }
+      }
+      if (recoveredAsset?.dataBase64 !== undefined) {
+        const rawBytes = base64ToBytes(recoveredAsset.dataBase64);
+        if (rawBytes.length !== document.sourceByteLength) {
+          warnings.push({
+            code: 'machine-asset-length-mismatch',
+            message: `Machine asset ${document.sourceAssetId} length ${rawBytes.length} differs from recorded ${document.sourceByteLength}.`,
+          });
+        }
+        if (fnv1a64(rawBytes) !== document.sourceContentHash) {
+          warnings.push({
+            code: 'machine-asset-hash-mismatch',
+            message: `Machine asset ${document.sourceAssetId} content hash does not match machine document ${document.id}.`,
+          });
+        }
+      }
+      const expectedTotal = document.statistics?.totalStitches;
+      if (typeof expectedTotal === 'number' && expectedTotal !== document.stitches.length) {
+        warnings.push({
+          code: 'machine-stitch-count-mismatch',
+          message: `Machine document ${document.id} statistics.totalStitches=${expectedTotal} differs from parsed records ${document.stitches.length}.`,
+        });
+      }
+      for (const segment of document.colorSegments) {
+        if (
+          !segment ||
+          typeof segment !== 'object' ||
+          !Number.isInteger(segment.startStitch) ||
+          !Number.isInteger(segment.endStitch) ||
+          segment.startStitch < 0 ||
+          segment.endStitch < segment.startStitch ||
+          segment.endStitch > document.stitches.length
+        ) {
+          throw new Error(`Machine document ${document.id} contains an invalid color segment range.`);
+        }
+      }
+      machineDocuments[document.id] = document;
+    }
+  } else if (sourceSchemaVersion >= PROJECT_SCHEMA_VERSION) {
+    warnings.push({
+      code: 'missing-machines',
+      message: 'Project has no machines.json; no imported machine documents were restored.',
+    });
   }
 
   let versions: ProjectVersion[] | undefined;
@@ -571,6 +750,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       reports,
       runtime,
       ...(versions && versions.length > 0 ? { versions } : {}),
+      ...(machineDocuments ? { machineDocuments } : {}),
     },
     warnings,
     files,
@@ -604,6 +784,8 @@ export function createEmptyProject(input: {
       stitchCount: 0,
       colorBlocks: 0,
       colorChanges: 0,
+      machineDocumentCount: 0,
+      machineAssetCount: 0,
     },
     design,
     embroidery: createEmbroideryDocument(),
@@ -620,6 +802,7 @@ export function createEmptyProject(input: {
       exports: [],
     },
     versions: [],
+    machineDocuments: {},
   };
 }
 
@@ -635,6 +818,8 @@ export function refreshManifest(project: ProjectSnapshot): ProjectSnapshot {
       stitchCount: stats.normal,
       colorBlocks: stats.colorBlocks,
       colorChanges: stats.colorChanges,
+      machineDocumentCount: Object.keys(project.machineDocuments ?? {}).length,
+      machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
     },
   };
 }

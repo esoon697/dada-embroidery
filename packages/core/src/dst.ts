@@ -55,7 +55,8 @@ class BitWriter {
   }
 
   bytes(): [number, number, number] {
-    if (this.flags === 'color-change' || this.flags === 'stop') return [0, 0, 0xc3];
+    if (this.flags === 'color-change') return [0, 0, 0xc3];
+    if (this.flags === 'stop') return [0, 0, 0];
     if (this.flags === 'end') return [0, 0, 0xf3];
     if (this.flags === 'sequin-mode') return [0, 0, 0x43];
     if (this.flags === 'jump') this.bit(2, 7);
@@ -443,7 +444,11 @@ export function decodeDst(bytes: Uint8Array): DstDecodeResult {
     }
     if (decoded.flags === 'color-change' || decoded.flags === 'stop') {
       flushJumps();
-      stitches.push({ x: x / DST_UNITS_PER_MM, y: -y / DST_UNITS_PER_MM, kind: 'color-change' });
+      stitches.push({
+        x: x / DST_UNITS_PER_MM,
+        y: -y / DST_UNITS_PER_MM,
+        kind: decoded.flags === 'stop' ? 'stop' : 'color-change',
+      });
       continue;
     }
     x += decoded.x;
@@ -469,8 +474,8 @@ export type DstRoundTripReport = {
   header: DstHeader | null;
   warnings: string[];
   problems: string[];
-  source: { normal: number; trim: number; colorChanges: number; markerEvents: number };
-  decoded: { normal: number; trim: number; colorChanges: number };
+  source: { normal: number; trim: number; colorChanges: number; stops: number; markerEvents: number };
+  decoded: { normal: number; trim: number; colorChanges: number; stops: number };
 };
 
 /**
@@ -492,15 +497,15 @@ export function verifyDstRoundTrip(
     decoded = decodeDst(bytes);
     header = decoded.header;
   } catch (error) {
-    return {
-      ok: false,
-      bytes: bytes.length,
-      header: null,
-      warnings: [],
-      problems: [`DST 解码失败：${(error as Error).message}`],
-      source: { normal: 0, trim: 0, colorChanges: 0, markerEvents: 0 },
-      decoded: { normal: 0, trim: 0, colorChanges: 0 },
-    };
+      return {
+        ok: false,
+        bytes: bytes.length,
+        header: null,
+        warnings: [],
+        problems: [`DST 解码失败：${(error as Error).message}`],
+        source: { normal: 0, trim: 0, colorChanges: 0, stops: 0, markerEvents: 0 },
+        decoded: { normal: 0, trim: 0, colorChanges: 0, stops: 0 },
+      };
   }
 
   // Stitches after an explicit END record are ignored by the encoder.
@@ -510,6 +515,7 @@ export function verifyDstRoundTrip(
     normal: effective.filter((stitch) => stitch.kind === 'normal').length,
     trim: effective.filter((stitch) => stitch.kind === 'trim').length,
     colorChanges: effective.filter((stitch) => stitch.kind === 'color-change').length,
+    stops: effective.filter((stitch) => stitch.kind === 'stop').length,
     markerEvents:
       effective.filter((stitch) => stitch.kind === 'color-change' || stitch.kind === 'stop').length,
   };
@@ -517,6 +523,7 @@ export function verifyDstRoundTrip(
     normal: decoded.stitches.filter((stitch) => stitch.kind === 'normal').length,
     trim: decoded.stitches.filter((stitch) => stitch.kind === 'trim').length,
     colorChanges: decoded.stitches.filter((stitch) => stitch.kind === 'color-change').length,
+    stops: decoded.stitches.filter((stitch) => stitch.kind === 'stop').length,
   };
 
   if (!header) problems.push('DST 文件缺少可解析的 512 字节文件头');
@@ -536,8 +543,11 @@ export function verifyDstRoundTrip(
   if (decodedCounts.trim !== source.trim) {
     problems.push(`回读剪线事件 ${decodedCounts.trim} 与源 ${source.trim} 不一致`);
   }
-  if (decodedCounts.colorChanges !== source.markerEvents) {
-    problems.push(`回读换色/停止事件 ${decodedCounts.colorChanges} 与源 ${source.markerEvents} 不一致`);
+  if (decodedCounts.colorChanges !== source.colorChanges) {
+    problems.push(`回读换色事件 ${decodedCounts.colorChanges} 与源 ${source.colorChanges} 不一致`);
+  }
+  if (decodedCounts.stops !== source.stops) {
+    problems.push(`回读停机事件 ${decodedCounts.stops} 与源 ${source.stops} 不一致`);
   }
 
   return {
@@ -555,7 +565,7 @@ export function formatDstVerificationLines(report: DstRoundTripReport): string[]
   const lines = [
     `文件头名称：${report.header?.name || '(empty)'}`,
     `文件头针数：${report.header?.stitchCount ?? 'n/a'}；回读普通针迹：${report.decoded.normal}（源 ${report.source.normal}）`,
-    `回读剪线：${report.decoded.trim}（源 ${report.source.trim}）；回读换色/停止：${report.decoded.colorChanges}（源 ${report.source.markerEvents}）`,
+    `回读剪线：${report.decoded.trim}（源 ${report.source.trim}）；回读换色：${report.decoded.colorChanges}（源 ${report.source.colorChanges}）；回读停机：${report.decoded.stops}（源 ${report.source.stops}）`,
     `文件头换色：${report.header?.colorChanges ?? 'n/a'}（源换色 ${report.source.colorChanges}）`,
     `文件字节：${report.bytes}`,
   ];

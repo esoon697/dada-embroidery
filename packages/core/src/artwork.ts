@@ -1,4 +1,5 @@
 import { newId } from './ids.js';
+import type { EmbroideryFileFormat, MachineConversionLoss } from './machineTypes.js';
 
 export const ARTWORK_CATALOG_SCHEMA_VERSION = 1;
 
@@ -31,6 +32,10 @@ export type ArtworkSourceRecord = {
   provider?: string;
   model?: string;
   fileName?: string;
+  /** ImportedMachineDocument.id for raw machine-file sources. */
+  machineDocumentId?: string;
+  /** design.assets id holding the untouched raw machine file. */
+  sourceAssetId?: string;
 };
 
 export type ConversionRecord = {
@@ -45,6 +50,12 @@ export type ConversionRecord = {
   removedObjectIds: string[];
   manualAffectedObjectIds: string[];
   toolVersion: string;
+  /** Machine-source provenance (optional; older conversion records omit it). */
+  machineDocumentId?: string;
+  sourceAssetId?: string;
+  sourceFormat?: EmbroideryFileFormat;
+  conversionMethod?: string;
+  lossInfo?: MachineConversionLoss[];
 };
 
 export type ArtworkCatalog = {

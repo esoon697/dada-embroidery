@@ -1,8 +1,21 @@
 import { createPathObject, type PathObject } from './design.js';
 import { decodeDst } from './dst.js';
 import type { Vec2 } from './units.js';
+import type {
+  EmbroideryFileFormat,
+  ImportedMachineDocument,
+  MachineColorSegment,
+  MachineConversionInfo,
+  MachineConversionLoss,
+  MachineStitch,
+  ParsedEmbroideryFile,
+} from './machineTypes.js';
+import {
+  buildMachineColorSegments,
+  machineBlockColor,
+  machineBounds,
+} from './machineDocument.js';
 
-export type EmbroideryFileFormat = 'dst' | 'pes' | 'pec' | 'exp' | 'jef';
 export type ImportedFileKind = 'image' | 'svg' | 'embroidery' | 'unknown';
 
 export type DesignImportDetection =
@@ -11,27 +24,8 @@ export type DesignImportDetection =
   | { kind: 'embroidery'; format: EmbroideryFileFormat }
   | { kind: 'unknown' };
 
-export type MachineStitchKind = 'stitch' | 'jump' | 'trim' | 'color-change' | 'stop' | 'end';
-
-export type MachineStitch = {
-  /** Absolute screen-space position in millimetres (Y down). */
-  x: number;
-  y: number;
-  kind: MachineStitchKind;
-};
-
-export type ParsedEmbroideryFile = {
-  format: EmbroideryFileFormat;
-  label: string;
-  stitches: MachineStitch[];
-  /** One intentional thread colour per colour block (may be empty for DST/EXP). */
-  palette: string[];
-  colorBlockCount: number;
-  stitchCount: number;
-  widthMm: number;
-  heightMm: number;
-  warnings: string[];
-};
+export const MACHINE_CONVERSION_METHOD = 'color-segments-to-open-running-paths' as const;
+export const MACHINE_CONVERSION_TOOL_VERSION = 'machine-converter@0.4.0';
 
 export type EmbroideryImportResult = {
   objects: PathObject[];
@@ -45,6 +39,12 @@ export type EmbroideryImportResult = {
   heightMm: number;
   palette: string[];
   previewSvg?: string;
+  /** Loss/provenance summary when converting an ImportedMachineDocument. */
+  conversion?: {
+    method: typeof MACHINE_CONVERSION_METHOD;
+    toolVersion: string;
+    lossInfo: MachineConversionLoss[];
+  };
 };
 
 /** Brother PEC palette (index 0 unused; 1..64 from public format references). */
@@ -74,16 +74,6 @@ export const JEF_PALETTE: readonly string[] = [
   '#984161', '#4c5612', '#4c881f', '#e4de79', '#cb8a1a', '#cba21c', '#ff9805', '#fcb257',
   '#ffe505', '#f0331f', '#1a842d', '#386cae', '#e3c4b4', '#e3ac81',
 ];
-
-const DEFAULT_BLOCK_PALETTE = [
-  '#111111', '#ed171f', '#0a55a3', '#feba35', '#00673e', '#6a1c8a', '#e8a900', '#008777',
-];
-
-function paletteColor(palette: readonly string[], index: number): string {
-  if (palette.length === 0) return DEFAULT_BLOCK_PALETTE[index % DEFAULT_BLOCK_PALETTE.length]!;
-  const picked = palette[Math.abs(index) % palette.length];
-  return picked ?? DEFAULT_BLOCK_PALETTE[index % DEFAULT_BLOCK_PALETTE.length]!;
-}
 
 /** Nearest Brother PEC palette colour, used by image tracing's Brother-thread option. */
 export function nearestPecThreadHex(hex: string): string {
@@ -205,9 +195,10 @@ export function parseEmbroideryFile(format: EmbroideryFileFormat, bytes: Uint8Ar
 
 function parseDstImport(bytes: Uint8Array): ParsedEmbroideryFile {
   const decoded = decodeDst(bytes);
+  const normalizeZero = (value: number): number => (Object.is(value, -0) ? 0 : value);
   const stitches: MachineStitch[] = decoded.stitches.map((stitch) => ({
-    x: stitch.x,
-    y: stitch.y,
+    x: normalizeZero(stitch.x),
+    y: normalizeZero(stitch.y),
     kind: stitch.kind === 'normal' ? 'stitch'
       : stitch.kind === 'jump' ? 'jump'
         : stitch.kind === 'trim' ? 'trim'
@@ -360,7 +351,7 @@ function pecToParsed(decoded: PecDecoded, format: 'pes' | 'pec', prefixWarnings:
         const index = raw === 0 ? 20 : ((raw - 1) % 64) + 1;
         return PEC_PALETTE[index] ?? '#000000';
       })
-    : [DEFAULT_BLOCK_PALETTE[0]!];
+    : [machineBlockColor([], 0)];
   const bounds = machineBounds(decoded.stitches);
   const warnings = [...prefixWarnings];
   if (decoded.colorChanges + 1 !== palette.length) {
@@ -457,11 +448,11 @@ function parseJefImport(bytes: Uint8Array): ParsedEmbroideryFile {
   }
   const palette = colorIndices.length > 0
     ? colorIndices.map((raw) => {
-        if (raw === 0) return DEFAULT_BLOCK_PALETTE[0]!;
+        if (raw === 0) return machineBlockColor([], 0);
         const index = ((raw - 1) % (JEF_PALETTE.length - 1)) + 1;
         return JEF_PALETTE[index] ?? '#000000';
       })
-    : [DEFAULT_BLOCK_PALETTE[0]!];
+    : [machineBlockColor([], 0)];
   const stitches: MachineStitch[] = [];
   let x = 0;
   let y = 0;
@@ -518,42 +509,69 @@ function parseJefImport(bytes: Uint8Array): ParsedEmbroideryFile {
 
 // ---------- conversion to editable run objects ----------
 
-function machineBounds(stitches: readonly MachineStitch[]): { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } {
-  const points = stitches.filter((stitch) => stitch.kind === 'stitch');
-  const source = points.length > 0 ? points : stitches;
-  if (source.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const stitch of source) {
-    minX = Math.min(minX, stitch.x);
-    maxX = Math.max(maxX, stitch.x);
-    minY = Math.min(minY, stitch.y);
-    maxY = Math.max(maxY, stitch.y);
-  }
-  return { minX, minY, maxX, maxY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) };
+export type MachineObjectConversionOptions = {
+  canvasWidthMm: number;
+  canvasHeightMm: number;
+  marginMm?: number;
+  sourceName?: string;
+  startZOrder?: number;
+};
+
+type MachineStreamConversionInput = {
+  format: EmbroideryFileFormat;
+  label: string;
+  stitches: readonly MachineStitch[];
+  palette: readonly string[];
+  warnings: readonly string[];
+  colorBlockCount: number;
+  widthMm: number;
+  heightMm: number;
+  documentId?: string;
+  sourceAssetId?: string;
+  sourceFileName?: string;
+};
+
+function buildConversionLossInfo(counts: {
+  normalStitches: number;
+  jumpCount: number;
+  trimCount: number;
+  colorChangeCount: number;
+  stopCount: number;
+}): MachineConversionLoss[] {
+  const eventCount = counts.jumpCount + counts.trimCount + counts.colorChangeCount + counts.stopCount;
+  return [
+    {
+      code: 'original-stitch-type-not-preserved',
+      message: '原始机器针法类型（填充/缎面/平针等）统一转换为可编辑的开放平针路径。',
+    },
+    {
+      code: 'machine-events-not-editable',
+      message: `原始跳针 ${counts.jumpCount}、剪线 ${counts.trimCount}、换色 ${counts.colorChangeCount}、停机 ${counts.stopCount} 仅作为路径分段边界，不保留为可编辑机器事件。`,
+      count: eventCount,
+    },
+    {
+      code: 'coordinates-fit-and-rounded',
+      message: '原始坐标被等比缩放并居中到画布，输出节点坐标四舍五入到 0.001 mm。',
+      count: counts.normalStitches,
+    },
+    {
+      code: 'stitch-density-resampled',
+      message: '重新制版时按当前平针针长重新采样；精确针长与逐针坐标仅保存在原始机器文档中。',
+      count: counts.normalStitches,
+    },
+  ];
 }
 
-/**
- * Convert a machine stitch stream into editable vector paths. Each colour block
- * becomes one path object whose rings are open stitch runs (running stitch).
- */
-export function convertEmbroideryToObjects(
-  parsed: ParsedEmbroideryFile,
-  options: {
-    canvasWidthMm: number;
-    canvasHeightMm: number;
-    marginMm?: number;
-    sourceName?: string;
-    startZOrder?: number;
-  },
+function convertMachineStream(
+  input: MachineStreamConversionInput,
+  options: MachineObjectConversionOptions,
 ): EmbroideryImportResult {
   const canvasWidth = Math.max(20, options.canvasWidthMm);
   const canvasHeight = Math.max(20, options.canvasHeightMm);
   const margin = Math.max(0, options.marginMm ?? 4);
-  const warnings = [...parsed.warnings];
-  type Block = { colorIndex: number; runs: Vec2[][] };
+  const warnings = [...input.warnings];
+  const segments: MachineColorSegment[] = buildMachineColorSegments(input.stitches, input.palette);
+  type Block = { colorIndex: number; segmentIndex: number; runs: Vec2[][] };
   const blocks: Block[] = [];
   let currentRuns: Vec2[][] = [];
   let currentRun: Vec2[] = [];
@@ -563,6 +581,8 @@ export function convertEmbroideryToObjects(
   let jumpCount = 0;
   let trimCount = 0;
   let colorChanges = 0;
+  let colorChangeCount = 0;
+  let stopCount = 0;
 
   const flushRun = (): void => {
     if (currentRun.length >= 2) {
@@ -579,10 +599,10 @@ export function convertEmbroideryToObjects(
   };
   const flushBlock = (): void => {
     flushRun();
-    if (currentRuns.length > 0) blocks.push({ colorIndex: blockIndex, runs: currentRuns });
+    if (currentRuns.length > 0) blocks.push({ colorIndex: blockIndex, segmentIndex: blockIndex, runs: currentRuns });
     currentRuns = [];
   };
-  for (const stitch of parsed.stitches) {
+  for (const stitch of input.stitches) {
     if (stitch.kind === 'stitch') {
       normalStitches += 1;
       if (currentRun.length === 0) currentRun.push({ x: last.x, y: last.y });
@@ -598,6 +618,8 @@ export function convertEmbroideryToObjects(
       flushRun();
     } else if (stitch.kind === 'color-change' || stitch.kind === 'stop') {
       colorChanges += 1;
+      if (stitch.kind === 'color-change') colorChangeCount += 1;
+      else stopCount += 1;
       flushBlock();
       blockIndex += 1;
     } else if (stitch.kind === 'end') {
@@ -606,7 +628,18 @@ export function convertEmbroideryToObjects(
   }
   flushBlock();
   if (blocks.length === 0) {
-    return { objects: [], warnings: [...warnings, '文件中没有可转换的针迹运行。'], colorBlocks: 0, colorChanges, normalStitches, jumpCount, trimCount, widthMm: parsed.widthMm, heightMm: parsed.heightMm, palette: parsed.palette };
+    return {
+      objects: [],
+      warnings: [...warnings, '文件中没有可转换的针迹运行。'],
+      colorBlocks: 0,
+      colorChanges,
+      normalStitches,
+      jumpCount,
+      trimCount,
+      widthMm: input.widthMm,
+      heightMm: input.heightMm,
+      palette: [...input.palette],
+    };
   }
   const bounds = machineBounds(blocks.flatMap((block) => block.runs.flatMap((run) => run.map((point) => ({ x: point.x, y: point.y, kind: 'stitch' as const })))));
   const scale = Math.min(
@@ -615,10 +648,21 @@ export function convertEmbroideryToObjects(
   );
   const offsetX = (canvasWidth - bounds.width * scale) / 2 - bounds.minX * scale;
   const offsetY = (canvasHeight - bounds.height * scale) / 2 - bounds.minY * scale;
+  const lossInfo = buildConversionLossInfo({ normalStitches, jumpCount, trimCount, colorChangeCount, stopCount });
+  const convertedAt = new Date().toISOString();
+  const machineProvenance =
+    input.documentId && input.sourceAssetId && input.sourceFileName
+      ? {
+          documentId: input.documentId,
+          sourceAssetId: input.sourceAssetId,
+          sourceFileName: input.sourceFileName,
+          sourceFormat: input.format,
+        }
+      : null;
   const objects: PathObject[] = [];
-  const baseName = (options.sourceName ?? parsed.label ?? parsed.format.toUpperCase()).trim() || parsed.format.toUpperCase();
+  const baseName = (options.sourceName ?? input.label ?? input.format.toUpperCase()).trim() || input.format.toUpperCase();
   blocks.forEach((block, index) => {
-    const color = paletteColor(parsed.palette, block.colorIndex);
+    const color = machineBlockColor(input.palette, block.colorIndex);
     const rings = block.runs.map((run) => run.map((point) => ({
       x: Math.round((point.x * scale + offsetX) * 1000) / 1000,
       y: Math.round((point.y * scale + offsetY) * 1000) / 1000,
@@ -627,26 +671,116 @@ export function convertEmbroideryToObjects(
       name: `${baseName} · 色 ${index + 1}`,
       rings,
       fillColor: color,
-      sourceRef: { kind: 'manual', tool: `import-${parsed.format}` },
+      sourceRef: machineProvenance
+        ? {
+            kind: 'machine-embroidery',
+            assetId: machineProvenance.sourceAssetId,
+            machineDocumentId: machineProvenance.documentId,
+            format: machineProvenance.sourceFormat,
+            fileName: machineProvenance.sourceFileName,
+            colorSegmentIndex: block.segmentIndex,
+          }
+        : { kind: 'manual', tool: `import-${input.format}` },
       zOrder: (options.startZOrder ?? 0) + index,
     });
     object.openContours = true;
+    if (machineProvenance) {
+      const segment = segments[block.segmentIndex];
+      const conversion: MachineConversionInfo = {
+        documentId: machineProvenance.documentId,
+        sourceAssetId: machineProvenance.sourceAssetId,
+        sourceFileName: machineProvenance.sourceFileName,
+        sourceFormat: machineProvenance.sourceFormat,
+        method: MACHINE_CONVERSION_METHOD,
+        toolVersion: MACHINE_CONVERSION_TOOL_VERSION,
+        convertedAt,
+        colorSegmentIndex: block.segmentIndex,
+        sourceStitchRange: segment
+          ? { startStitch: segment.startStitch, endStitch: segment.endStitch }
+          : { startStitch: 0, endStitch: input.stitches.length },
+        sourceNormalStitches: segment?.normalStitches ?? normalStitches,
+        outputPointCount: rings.reduce((sum, ring) => sum + ring.length, 0),
+        lossInfo: lossInfo.map((item) => ({ ...item })),
+      };
+      object.machineConversion = conversion;
+    }
     objects.push(object);
   });
   if (objects.length === 0) warnings.push('转换后没有得到可编辑的连续针迹对象。');
   return {
     objects,
     warnings,
-    colorBlocks: parsed.colorBlockCount,
+    colorBlocks: input.colorBlockCount,
     colorChanges,
     normalStitches,
     jumpCount,
     trimCount,
     widthMm: bounds.width * scale,
     heightMm: bounds.height * scale,
-    palette: parsed.palette.length > 0 ? parsed.palette : objects.map((object) => object.fillColor),
+    palette: input.palette.length > 0 ? [...input.palette] : objects.map((object) => object.fillColor),
     previewSvg: embroideryPreviewSvg(objects, canvasWidth, canvasHeight),
+    ...(machineProvenance
+      ? {
+          conversion: {
+            method: MACHINE_CONVERSION_METHOD,
+            toolVersion: MACHINE_CONVERSION_TOOL_VERSION,
+            lossInfo,
+          },
+        }
+      : {}),
   };
+}
+
+/**
+ * Convert a parsed machine stitch stream into editable vector paths. Each
+ * colour block becomes one path object whose rings are open stitch runs.
+ * This legacy entry point keeps its original sourceRef shape; use
+ * convertMachineDocumentToObjects for full raw-file provenance.
+ */
+export function convertEmbroideryToObjects(
+  parsed: ParsedEmbroideryFile,
+  options: MachineObjectConversionOptions,
+): EmbroideryImportResult {
+  return convertMachineStream(
+    {
+      format: parsed.format,
+      label: parsed.label,
+      stitches: parsed.stitches,
+      palette: parsed.palette,
+      warnings: parsed.warnings,
+      colorBlockCount: parsed.colorBlockCount,
+      widthMm: parsed.widthMm,
+      heightMm: parsed.heightMm,
+    },
+    options,
+  );
+}
+
+/**
+ * Explicit conversion step: turns a stored ImportedMachineDocument into
+ * editable open-running PathObjects. The raw document is never mutated and
+ * the preview of raw stitches is a separate operation.
+ */
+export function convertMachineDocumentToObjects(
+  document: ImportedMachineDocument,
+  options: MachineObjectConversionOptions,
+): EmbroideryImportResult {
+  return convertMachineStream(
+    {
+      format: document.format,
+      label: document.label,
+      stitches: document.stitches,
+      palette: document.palette,
+      warnings: document.warnings,
+      colorBlockCount: document.statistics.colorBlockCount,
+      widthMm: document.statistics.widthMm,
+      heightMm: document.statistics.heightMm,
+      documentId: document.id,
+      sourceAssetId: document.sourceAssetId,
+      sourceFileName: document.sourceFileName,
+    },
+    options,
+  );
 }
 
 /** Small self-contained preview for the source thumb/list (stroke-only runs). */

@@ -2,10 +2,11 @@ import { newId, fnv1a64 } from './ids.js';
 import type { Vec2 } from './units.js';
 import { boundsOfRings, pointInRings, ringsArea, ringsCentroid, translateRings } from './geometry.js';
 import type { ArtworkCatalog } from './artwork.js';
+import type { EmbroideryFileFormat, MachineConversionInfo } from './machineTypes.js';
 
 export const DESIGN_SCHEMA_VERSION = 1;
 
-export type AssetKind = 'import-image' | 'import-svg' | 'ai-image' | 'render-preview';
+export type AssetKind = 'import-image' | 'import-svg' | 'import-embroidery' | 'ai-image' | 'render-preview';
 
 export type Asset = {
   id: string;
@@ -37,6 +38,14 @@ export type SourceRef = {
   | { kind: 'svg'; assetId?: string; fileName?: string; element?: string }
   | { kind: 'raster-trace'; assetId: string; paletteIndex: number; clusterColor: string }
   | { kind: 'ai'; assetId: string; versionId: string; promptHash: string; variation?: number }
+  | {
+      kind: 'machine-embroidery';
+      assetId: string;
+      machineDocumentId: string;
+      format: EmbroideryFileFormat;
+      fileName?: string;
+      colorSegmentIndex?: number;
+    }
   | { kind: 'manual'; tool: string }
 );
 
@@ -51,6 +60,8 @@ export type PathObject = {
    * closed fill outline. The running stitch engine follows it without closing.
    */
   openContours?: boolean;
+  /** Provenance for objects converted from an imported machine stitch document. */
+  machineConversion?: MachineConversionInfo;
   fillColor: string;
   visible: boolean;
   locked: boolean;

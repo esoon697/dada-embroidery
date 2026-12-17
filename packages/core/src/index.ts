@@ -20,6 +20,8 @@ export * from './hoop.js';
 export * from './playback.js';
 export * from './digitize.js';
 export * from './dst.js';
+export * from './machineTypes.js';
+export * from './machineDocument.js';
 export * from './embroideryImport.js';
 export * from './project.js';
 export * from './quality.js';
