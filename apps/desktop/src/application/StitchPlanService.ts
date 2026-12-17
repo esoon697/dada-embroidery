@@ -7,6 +7,7 @@ import {
   type ColorBlock,
   type EngineRunMeta,
   type ExportRecord,
+  type FinalStitchDocument,
   type PlanStatus,
   type ProjectSnapshot,
   type QualityReport,
@@ -57,6 +58,27 @@ export class StitchPlanService {
 
   static isFresh(project: ProjectSnapshot, plan?: StitchPlanMeta | null): boolean {
     return fresh(plan === undefined ? project.runtime?.plan ?? null : plan, project);
+  }
+
+  /** FinalStitchDocument is authoritative for playback, quality and export. */
+  static finalDocument(project: ProjectSnapshot): FinalStitchDocument | null {
+    return project.stitchEditing?.finalDocument ?? null;
+  }
+
+  static effectiveStitches(project: ProjectSnapshot): Stitch[] {
+    return project.stitchEditing?.finalDocument.stitches ?? project.stitches;
+  }
+
+  static effectiveColorBlocks(project: ProjectSnapshot): ProjectSnapshot['colorBlocks'] {
+    return project.stitchEditing?.finalDocument.colorBlocks ?? project.colorBlocks;
+  }
+
+  static hasManualStitchEdits(project: ProjectSnapshot): boolean {
+    return (project.stitchEditing?.editLayer.operations.length ?? 0) > 0;
+  }
+
+  static stitchEditCount(project: ProjectSnapshot): number {
+    return project.stitchEditing?.editLayer.operations.length ?? 0;
   }
 
   static bindQualityReport<T extends QualityReport>(report: T, plan: StitchPlanMeta): T {

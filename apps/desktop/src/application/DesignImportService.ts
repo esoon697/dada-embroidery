@@ -215,6 +215,10 @@ export function applyDesignObjects(
         ? { ...project.runtime }
         : undefined,
   };
+  if (strategy === 'replace') {
+    // Replacing the design invalidates both the base plan and any manual stitch layer.
+    delete draft.stitchEditing;
+  }
   if (options.asset) {
     const existing = draft.design.assets[options.asset.id];
     draft.design.assets[options.asset.id] = existing ?? options.asset;

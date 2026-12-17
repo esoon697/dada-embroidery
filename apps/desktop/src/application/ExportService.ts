@@ -134,7 +134,7 @@ export class ExportService {
     const readiness = evaluateExportReadiness(request);
     assertExportReady(readiness);
     const plan = readiness.currentPlan!;
-    const stitches = request.project.stitches;
+    const stitches = StitchPlanService.effectiveStitches(request.project);
     const prepared = this.prepareDst(stitches, request.project.manifest.name || 'embroidery');
     if (!prepared.verified) {
       const error = new Error(`DST 回读校验失败：${prepared.problems.join('；') || '未知差异'}`);
@@ -178,7 +178,7 @@ export class ExportService {
     const files = this.options.files;
     if (!files) throw new Error('未提供文件端口，无法写入 DST 文件。');
     const plan = readiness.currentPlan!;
-    const stitches = request.project.stitches;
+    const stitches = StitchPlanService.effectiveStitches(request.project);
     // 1) encode before touching the target directory
     const encoded = this.encodeDstBytes(stitches, request.project.manifest.name || 'embroidery');
     let target = request.savePath ?? null;

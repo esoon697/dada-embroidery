@@ -108,7 +108,10 @@ export function buildExportReport(input: ReportBuilderInput): AuditReport {
     quality: boundQuality,
     export: currentExport,
     exportHistory: history,
-    statistics: computeStitchMetrics(project.stitches, project.colorBlocks),
+    statistics: computeStitchMetrics(
+      StitchPlanService.effectiveStitches(project),
+      StitchPlanService.effectiveColorBlocks(project),
+    ),
     validation: project.runtime?.validation ?? [],
     warnings: project.runtime?.warnings ?? [],
   };

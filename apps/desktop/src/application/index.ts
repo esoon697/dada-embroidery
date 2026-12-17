@@ -1,5 +1,6 @@
 export * from './ports';
 export * from './StitchPlanService';
+export * from './StitchEditingService';
 export * from './ExportPolicy';
 export * from './ExportService';
 export * from './ReportBuilder';

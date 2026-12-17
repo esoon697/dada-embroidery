@@ -60,8 +60,8 @@ export class VerificationService {
     const report = runQualityChecks({
       design: project.design,
       embroidery: project.embroidery,
-      stitches: input.stitches ?? project.stitches,
-      colorBlocks: input.colorBlocks ?? project.colorBlocks,
+      stitches: input.stitches ?? StitchPlanService.effectiveStitches(project),
+      colorBlocks: input.colorBlocks ?? StitchPlanService.effectiveColorBlocks(project),
       checkDeterminism: input.checkDeterminism ?? false,
       expectedFingerprint: input.expectedFingerprint ?? plan?.fingerprint ?? project.runtime?.run?.fingerprint,
       ...(selectedHoop
