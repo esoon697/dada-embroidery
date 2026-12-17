@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { assetDataUrl, objectBounds, sortedObjects, type DesignObject, type PathObject, type ProjectSnapshot, type Vec2 } from '@aemb/core';
-import { ringsToPathD, cn } from '../lib/format';
+import { openRingsToPathD, ringsToPathD, cn } from '../lib/format';
+import { buildStitchOverlay, type StitchVisualStyle } from '../lib/stitchOverlay';
 import { useWorkspace } from '../state/workspace';
 
 export type CanvasTool = 'select' | 'node' | 'rectangle' | 'ellipse' | 'pen' | 'curve' | 'direction';
@@ -99,8 +100,14 @@ export function DesignCanvas({
   direction = null,
   onDirectionChange,
   readOnly = false,
+  selectOnly = false,
   showGrid = true,
   colorMode = 'fill',
+  renderStyle = 'shape',
+  stitchLimit,
+  showStitchNeedle = false,
+  stitchMarkers = [],
+  highlightStitchIndex = null,
   className,
 }: {
   project: ProjectSnapshot;
@@ -120,9 +127,23 @@ export function DesignCanvas({
   onDirectionChange?: (objectId: string, angleDeg: number, center: Vec2) => void;
   /** Playback mode: clicking selects only, geometry cannot be dragged or edited. */
   readOnly?: boolean;
+  /** Embroidery object view: selection plus stitch-parameter overlays (e.g. direction line) stay active; geometry drag stays off. */
+  selectOnly?: boolean;
   showGrid?: boolean;
   /** shape mode uses each path's display fill; thread mode previews the mapped thread colour. */
   colorMode?: 'fill' | 'thread';
+  /**
+   * ZigZag-style one-canvas views: shape (flat geometry, editing), thread
+   * (actual plan rendered as shaded thread) and lines (thin stitch structure
+   * with needle points). The last two still use transparent shape hit-targets
+   * so selection works on the very same canvas.
+   */
+  renderStyle?: 'shape' | StitchVisualStyle;
+  /** Stitches executed so far (player cursor). Undefined or total = full plan. */
+  stitchLimit?: number;
+  showStitchNeedle?: boolean;
+  stitchMarkers?: Array<{ stitchIndex: number; label: string; severity?: 'fail' | 'warn' }>;
+  highlightStitchIndex?: number | null;
   className?: string;
 }): JSX.Element {
   const { actions } = useWorkspace();
@@ -203,6 +224,24 @@ export function DesignCanvas({
     [selectedId, selectedIds],
   );
   const selectedBounds = selected ? objectBounds(selected) : null;
+  const stitchTypeByObject = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of project.embroidery.objects) map.set(item.designObjectId, item.stitchType);
+    return map;
+  }, [project.embroidery.objects]);
+  const overlayStyle: StitchVisualStyle | null = renderStyle === 'shape' ? null : renderStyle;
+  const stitchOverlayActive = overlayStyle !== null && project.stitches.length > 0;
+  const stitchOverlay = useMemo(
+    () =>
+      stitchOverlayActive && overlayStyle
+        ? buildStitchOverlay(project, overlayStyle, {
+            ...(stitchLimit !== undefined ? { limit: stitchLimit } : {}),
+            zoom,
+            showNeedle: showStitchNeedle,
+          })
+        : null,
+    [project, project.colorBlocks, project.embroidery.threadPalette, project.stitches, overlayStyle, showStitchNeedle, stitchLimit, stitchOverlayActive, zoom],
+  );
 
   const toSvgPoint = (event: { clientX: number; clientY: number }): Vec2 | null => {
     const svg = svgRef.current;
@@ -272,7 +311,7 @@ export function DesignCanvas({
     if (isDrawingTool) return;
     event.stopPropagation();
     onSelect(object.id);
-    if (readOnly || object.locked) return;
+    if (readOnly || selectOnly || object.locked) return;
     const point = toSvgPoint(event);
     if (!point) return;
     dragRef.current = { mode: 'object', id: object.id, last: point, moved: false };
@@ -558,20 +597,35 @@ export function DesignCanvas({
             if (object.type === 'path') {
               const path = object as PathObject;
               const isSelected = selectedSet.has(path.id);
+              const runningLook = path.openContours || stitchTypeByObject.get(path.id) === 'running';
+              const baseColor = threadFillByObject.get(path.id) ?? path.fillColor;
+              const invisibleHitTarget = stitchOverlayActive;
               return (
                 <path
                   key={path.id}
-                  d={ringsToPathD(path.rings)}
-                  fill={threadFillByObject.get(path.id) ?? path.fillColor}
+                  d={path.openContours ? openRingsToPathD(path.rings) : ringsToPathD(path.rings)}
+                  fill={invisibleHitTarget ? 'transparent' : runningLook ? 'none' : baseColor}
                   fillRule="evenodd"
                   className={cn(
                     'design-object',
+                    path.openContours && 'is-open-contour',
+                    runningLook && 'is-running-look',
+                    invisibleHitTarget && 'is-hit-target',
                     isSelected && 'is-selected',
                     hoverId === path.id && !isSelected && 'is-hover',
                     path.locked && 'is-locked',
                   )}
-                  stroke={isSelected ? 'rgba(255,255,255,0.85)' : hoverId === path.id ? 'rgba(255,255,255,0.35)' : 'none'}
-                  strokeWidth={isSelected ? 0.35 : 0.25}
+                  stroke={
+                    invisibleHitTarget
+                      ? 'transparent'
+                      : runningLook
+                        ? baseColor
+                        : isSelected ? 'rgba(255,255,255,0.85)' : hoverId === path.id ? 'rgba(255,255,255,0.35)' : 'none'
+                  }
+                  strokeWidth={invisibleHitTarget ? 0 : runningLook ? (isSelected ? 0.65 : 0.42) : isSelected ? 0.35 : 0.25}
+                  strokeLinecap={runningLook || path.openContours ? 'round' : undefined}
+                  strokeLinejoin={runningLook || path.openContours ? 'round' : undefined}
+                  pointerEvents={invisibleHitTarget ? 'all' : path.openContours ? 'visibleStroke' : undefined}
                   onPointerDown={(event) => startObjectDrag(event, path)}
                   onPointerEnter={() => setHoverId(path.id)}
                   onPointerLeave={() => setHoverId((current) => (current === path.id ? null : current))}
@@ -604,6 +658,134 @@ export function DesignCanvas({
               />
             );
           })}
+
+          {stitchOverlay ? (
+            <g
+              className={`stitch-overlay stitch-overlay--${stitchOverlay.style}`}
+              data-testid="stitch-overlay"
+              data-render-style={stitchOverlay.style}
+              pointerEvents="none"
+            >
+              {stitchOverlay.style === 'thread'
+                ? stitchOverlay.blocks.map((block) => (
+                    <g key={block.key}>
+                      <path
+                        d={block.threadPath}
+                        fill="none"
+                        stroke={block.shadow}
+                        strokeWidth={0.64}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d={block.threadPath}
+                        fill="none"
+                        stroke={block.color}
+                        strokeWidth={0.43}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d={block.threadPath}
+                        fill="none"
+                        stroke={block.highlight}
+                        strokeWidth={0.13}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))
+                : stitchOverlay.blocks.map((block) => (
+                    <path
+                      key={block.key}
+                      d={block.linePath}
+                      fill="none"
+                      stroke={block.contrast}
+                      strokeWidth={1.1}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ))}
+              {stitchOverlay.jumpsPath ? (
+                <path
+                  className="stitch-overlay-jumps"
+                  d={stitchOverlay.jumpsPath}
+                  fill="none"
+                  stroke={stitchOverlay.style === 'lines' ? '#4e4135' : '#f7efe2'}
+                  strokeWidth={stitchOverlay.style === 'lines' ? 0.9 : 0.14}
+                  strokeDasharray={stitchOverlay.style === 'lines' ? '2 2' : '0.75 0.7'}
+                  opacity={stitchOverlay.style === 'lines' ? 0.38 : 0.25}
+                  vectorEffect={stitchOverlay.style === 'lines' ? 'non-scaling-stroke' : undefined}
+                />
+              ) : null}
+              {stitchOverlay.style === 'lines'
+                ? stitchOverlay.needlePoints.map((point, index) => (
+                    <circle
+                      key={`needle-point-${index}`}
+                      cx={point.x}
+                      cy={point.y}
+                      r={stitchOverlay.needleRadiusMm}
+                      fill="#2a2118"
+                      opacity={0.78}
+                    />
+                  ))
+                : null}
+              {stitchOverlay.needleIndex !== null && project.stitches[stitchOverlay.needleIndex] ? (
+                <g className="stitch-overlay-needle">
+                  {(() => {
+                    const point = project.stitches[stitchOverlay.needleIndex]!;
+                    return (
+                      <>
+                        <circle cx={point.x} cy={point.y} r={1.15} fill="rgba(255,255,255,0.35)" stroke="#c2410c" strokeWidth={0.26} />
+                        <line x1={point.x - 1.8} y1={point.y} x2={point.x + 1.8} y2={point.y} stroke="#c2410c" strokeWidth={0.22} />
+                        <line x1={point.x} y1={point.y - 1.8} x2={point.x} y2={point.y + 1.8} stroke="#c2410c" strokeWidth={0.22} />
+                        <circle cx={point.x} cy={point.y} r={0.28} fill="#c2410c" />
+                      </>
+                    );
+                  })()}
+                </g>
+              ) : null}
+              {highlightStitchIndex !== null && Number.isInteger(highlightStitchIndex) && highlightStitchIndex >= 0 && highlightStitchIndex < project.stitches.length ? (() => {
+                const point = project.stitches[highlightStitchIndex]!;
+                return (
+                  <g className="stitch-overlay-highlight">
+                    <circle cx={point.x} cy={point.y} r={1.65} fill="rgba(180, 45, 45, 0.18)" stroke="#b42318" strokeWidth={0.3} />
+                    <line x1={point.x - 2.4} y1={point.y} x2={point.x + 2.4} y2={point.y} stroke="#b42318" strokeWidth={0.24} />
+                    <line x1={point.x} y1={point.y - 2.4} x2={point.x} y2={point.y + 2.4} stroke="#b42318" strokeWidth={0.24} />
+                  </g>
+                );
+              })() : null}
+              {stitchMarkers
+                .slice(0, 16)
+                .filter((marker) => {
+                  if (!Number.isInteger(marker.stitchIndex) || marker.stitchIndex < 0 || marker.stitchIndex >= project.stitches.length) return false;
+                  if (stitchLimit !== undefined && marker.stitchIndex >= stitchLimit) return false;
+                  return true;
+                })
+                .map((marker) => {
+                  const point = project.stitches[marker.stitchIndex]!;
+                  const color = marker.severity === 'warn' ? '#c27a12' : '#d64545';
+                  return (
+                    <g key={`marker-${marker.stitchIndex}-${marker.label}`}>
+                      <circle cx={point.x} cy={point.y} r={1.7} fill="rgba(15,19,25,0.92)" stroke={color} strokeWidth={0.28} />
+                      <text
+                        x={point.x}
+                        y={point.y + 0.52}
+                        textAnchor="middle"
+                        fontSize={1.55}
+                        fontWeight={700}
+                        fill={color}
+                        fontFamily="Segoe UI, system-ui, sans-serif"
+                      >
+                        {marker.label.slice(0, 2)}
+                      </text>
+                    </g>
+                  );
+                })}
+            </g>
+          ) : null}
+
           {selectedBounds ? (
             <g className="selection-overlay" pointerEvents="none">
               <rect

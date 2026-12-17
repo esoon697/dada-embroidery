@@ -4,25 +4,16 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
   BuiltinDigitizerAdapter,
-  applySimplify,
-  createAsset,
   createEmptyProject,
   createHttpDesignProvider,
   createSyntheticDesignProvider,
   decodeProject,
-  digitize,
+  detectDesignFile,
   encodeProject,
-  formatDstVerificationLines,
-  importSvg,
   newId,
   PROJECT_SCHEMA_VERSION,
-  rasterToObjects,
   refreshManifest,
-  rgbToHex,
-  runQualityChecks,
-  verifyDstRoundTrip,
   type AiDesignRequest,
-  type AiDesignResult,
   type ColorBlock,
   type DigitizeRequest,
   type EngineRunResult,
@@ -31,6 +22,16 @@ import {
   type RgbaImage,
   type Stitch,
 } from '@aemb/core';
+import {
+  ExportService,
+  VerificationService,
+  generateAiCandidates,
+  importSvgDesign,
+  traceRasterImage,
+  validateImageSource as validateDesignImageSource,
+  type ExportFilePort,
+} from '../src/application/index';
+import { buildSimplifyPreview } from '../src/application/SimplifyService';
 import type {
   AiCandidatesPayload,
   AiGenerateResult,
@@ -46,11 +47,11 @@ import type {
   ImportSvgResult,
   NewProjectOptions,
   OpenProjectResult,
+  PickedDesignFile,
   RecentEntry,
   RecoveryEntry,
   SaveProjectResult,
   SaveReportResult,
-  SimplifyMetrics,
   SimplifyPreviewPayload,
   SimplifyPreviewResult,
   TraceImagePayload,
@@ -192,22 +193,48 @@ function clampedNumber(value: unknown, fallback: number, min: number, max: numbe
 }
 
 function validateImageSource(source: ImageSourcePayload): Buffer {
-  if (!source || typeof source !== 'object') throw new Error('图片来源缺失，请重新选择图片。');
-  if (typeof source.dataBase64 !== 'string' || source.dataBase64.length === 0) {
-    throw new Error('图片数据为空，请重新选择图片。');
-  }
-  if (source.dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
-  if (!/^image\/(png|jpe?g|webp)$/i.test(source.mime ?? '')) {
-    throw new Error(`不支持的图片类型：${source.mime || 'unknown'}（支持 PNG/JPEG/WebP）。`);
-  }
+  validateDesignImageSource(source);
   const bytes = Buffer.from(source.dataBase64, 'base64');
   if (bytes.length === 0) throw new Error('图片解码数据为空。');
   return bytes;
 }
 
+const nodeExportFiles: ExportFilePort = {
+  chooseSavePath: async (suggestedName: string): Promise<string | null> => {
+    const result = await dialog.showSaveDialog({
+      title: '导出 Tajima DST',
+      defaultPath: suggestedName,
+      filters: [{ name: 'Tajima DST', extensions: ['dst'] }],
+    });
+    return result.canceled || !result.filePath ? null : result.filePath;
+  },
+  readBytes: async (target: string) => new Uint8Array(await fsp.readFile(target)),
+  writeFile: async (target: string, data: Uint8Array | string) => {
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.writeFile(target, data);
+  },
+  exists: async (target: string) => {
+    try {
+      await fsp.access(target);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  copyFile: async (source: string, target: string) => {
+    await fsp.copyFile(source, target);
+  },
+  rename: async (from: string, to: string) => {
+    await fsp.rename(from, to);
+  },
+  remove: async (target: string) => {
+    await fsp.rm(target, { force: true });
+  },
+};
+
 function decodeRaster(bytes: Buffer): { raster: RgbaImage; widthPx: number; heightPx: number } {
   const image = nativeImage.createFromBuffer(bytes);
-  if (image.isEmpty()) throw new Error('图片解码失败，请选择有效的 PNG/JPEG/WebP 图片。');
+  if (image.isEmpty()) throw new Error('图片解码失败，请选择有效的 PNG/JPEG/WebP/BMP 图片。');
   const size = image.getSize();
   if (size.width <= 0 || size.height <= 0) throw new Error('图片尺寸无效。');
   if (size.width > 10_000 || size.height > 10_000) {
@@ -482,6 +509,40 @@ function registerIpc(): void {
     return next;
   });
 
+  ipcMain.handle('design:pickDesignFile', async (): Promise<PickedDesignFile | null> => {
+    const result = await dialog.showOpenDialog({
+      title: '导入文件',
+      filters: [
+        { name: '设计文件（图片 / SVG / 刺绣文件）', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'svg', 'dst', 'pes', 'pec', 'exp', 'jef'] },
+      ],
+      properties: ['openFile'],
+    });
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) return null;
+    const bytes = await fsp.readFile(filePath);
+    if (bytes.length > 90_000_000) throw new Error('文件过大（上限约 90 MB），请先缩小文件。');
+    const fileName = path.basename(filePath);
+    const detection = detectDesignFile(fileName, new Uint8Array(bytes));
+    if (detection.kind === 'image') {
+      const decoded = decodeRaster(bytes);
+      return {
+        kind: 'image',
+        fileName,
+        mime: detection.mime,
+        dataBase64: bytes.toString('base64'),
+        widthPx: decoded.widthPx,
+        heightPx: decoded.heightPx,
+      };
+    }
+    if (detection.kind === 'svg') {
+      return { kind: 'svg', fileName, text: bytes.toString('utf8') };
+    }
+    if (detection.kind === 'embroidery') {
+      return { kind: 'embroidery', fileName, format: detection.format, dataBase64: bytes.toString('base64') };
+    }
+    throw new Error('未识别的文件格式。支持 PNG/JPEG/WebP/BMP、SVG、DST、PES、PEC、EXP、JEF。');
+  });
+
   ipcMain.handle('design:pickSvg', async (): Promise<ImportSvgPayload | null> => {
     const result = await dialog.showOpenDialog({
       title: '导入 SVG 设计',
@@ -495,13 +556,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('design:importSvg', async (_event, payload: ImportSvgPayload): Promise<ImportSvgResult> => {
-    if (typeof payload?.text !== 'string') throw new Error('SVG payload is missing.');
-    const imported = importSvg(payload.text, {
-      canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
-      canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
-      fileName: payload.fileName,
-    });
-    return { objects: imported.objects, warnings: imported.warnings };
+    return importSvgDesign(payload);
   });
 
   ipcMain.handle('design:pickImageSource', async (): Promise<ImageSourcePayload | null> => {
@@ -530,60 +585,12 @@ function registerIpc(): void {
     const source = payload?.source;
     const bytes = validateImageSource(source);
     const decoded = decodeRaster(bytes);
-    if (
-      (source.widthPx && source.widthPx !== decoded.widthPx) ||
-      (source.heightPx && source.heightPx !== decoded.heightPx)
-    ) {
-      throw new Error('图片源尺寸与解码结果不一致，请重新选择图片。');
-    }
-    const rawOptions = payload.options ?? ({} as TraceImagePayload['options']);
-    const crop = rawOptions.crop ?? { x: 0, y: 0, width: 1, height: 1 };
-    const options = {
-      maxColors: Math.round(clampedNumber(rawOptions.maxColors, 8, 2, 16)),
-      removeBackground: rawOptions.removeBackground !== false,
-      backgroundTolerance: clampedNumber(rawOptions.backgroundTolerance, 18, 0, 120),
-      marginMm: clampedNumber(rawOptions.marginMm, 5, 0, 30),
-      scalePercent: clampedNumber(rawOptions.scalePercent, 100, 10, 100),
-      crop: {
-        x: clampedNumber(crop.x, 0, 0, 1),
-        y: clampedNumber(crop.y, 0, 0, 1),
-        width: clampedNumber(crop.width, 1, 0.02, 1),
-        height: clampedNumber(crop.height, 1, 0.02, 1),
-      },
-    };
-    const asset = createAsset({
-      kind: 'import-image',
-      mime: source.mime,
-      dataBase64: source.dataBase64,
+    return traceRasterImage({
+      payload,
+      raster: decoded.raster,
       widthPx: decoded.widthPx,
       heightPx: decoded.heightPx,
-      fileName: source.fileName,
     });
-    const traced = rasterToObjects(decoded.raster, {
-      assetId: asset.id,
-      canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
-      canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
-      maxColors: options.maxColors,
-      marginMm: options.marginMm,
-      scalePercent: options.scalePercent,
-      crop: options.crop,
-      quantize: {
-        removeBackground: options.removeBackground,
-        backgroundTolerance: options.backgroundTolerance,
-      },
-    });
-    return {
-      objects: traced.objects,
-      warnings: traced.warnings,
-      assetId: asset.id,
-      widthPx: decoded.widthPx,
-      heightPx: decoded.heightPx,
-      asset,
-      palette: traced.quantized.palette.map((color) => rgbToHex(color)),
-      croppedWidthPx: traced.quantized.width,
-      croppedHeightPx: traced.quantized.height,
-      options,
-    };
   });
 
   ipcMain.handle('ai:generateCandidates', async (_event, payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
@@ -591,25 +598,16 @@ function registerIpc(): void {
     if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
       throw new Error('请先描述想要的设计。');
     }
-    const count = Math.round(clampedNumber(payload?.count, 3, 1, 4));
     activeAiController?.abort(new Error('AI generation superseded'));
     const controller = new AbortController();
     activeAiController = controller;
-    const provider = createAiProvider();
     try {
-      const candidates: AiGenerateResult[] = [];
-      for (let variation = 0; variation < count; variation += 1) {
-        if (controller.signal.aborted) throw abortError('AI generation cancelled');
-        const result: AiDesignResult = await provider.generate({ ...request, variation }, controller.signal);
-        if (controller.signal.aborted) throw abortError('AI generation cancelled');
-        const imported = importSvg(result.svg, {
-          canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
-          canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
-          fallbackColors: result.palette.length > 0 ? result.palette : undefined,
-        });
-        candidates.push({ result, objects: imported.objects, warnings: imported.warnings, variation });
-      }
-      return candidates;
+      return await generateAiCandidates({
+        provider: createAiProvider(),
+        request,
+        count: Number(payload?.count) || 3,
+        signal: controller.signal,
+      });
     } catch (error) {
       if (controller.signal.aborted) throw abortError('AI generation cancelled');
       throw error;
@@ -652,33 +650,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('engine:simplifyPreview', async (_event, payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
-    if (!payload?.design || !payload?.embroidery) throw new Error('简化预览缺少设计或刺绣数据。');
-    const simplified = applySimplify(payload.design, payload.embroidery, payload.options);
-    const beforeRun = digitize({ design: payload.design, embroidery: payload.embroidery });
-    const afterRun = digitize({ design: simplified.design, embroidery: simplified.embroidery });
-    const toMetrics = (
-      stats: typeof beforeRun.stats,
-      warnings: string[],
-      objectCount: number,
-      threadCount: number,
-    ): SimplifyMetrics => ({
-      stitchCount: stats.total,
-      normalStitches: stats.normal,
-      trimCount: stats.trim,
-      colorChanges: stats.colorChanges,
-      colorBlocks: stats.colorBlocks,
-      estimatedSeconds: Math.round((stats.total / 14 + stats.stops * 2 + stats.travelMm / 40) * 10) / 10,
-      objectCount,
-      threadCount,
-      warnings,
-    });
-    return {
-      design: simplified.design,
-      embroidery: simplified.embroidery,
-      summary: simplified.summary,
-      before: toMetrics(beforeRun.stats, beforeRun.warnings, payload.design.objects.length, payload.embroidery.threadPalette.length),
-      after: toMetrics(afterRun.stats, afterRun.warnings, simplified.design.objects.length, simplified.embroidery.threadPalette.length),
-    };
+    return buildSimplifyPreview(payload);
   });
 
   ipcMain.handle('engine:cancel', async (): Promise<void> => {
@@ -697,52 +669,32 @@ function registerIpc(): void {
         checkDeterminism: boolean;
         expectedFingerprint?: string;
         machineAreaMm?: { width: number; height: number };
+        hoop?: { id: string; name: string; widthMm: number; heightMm: number };
+        planId?: string;
+        inputDigest?: string;
       },
-    ) =>
-      runQualityChecks({
-        design: input.design,
-        embroidery: input.embroidery,
-        stitches: input.stitches,
-        colorBlocks: input.colorBlocks,
-        checkDeterminism: input.checkDeterminism,
-        expectedFingerprint: input.expectedFingerprint,
-        machineAreaMm: input.machineAreaMm,
-      }),
+    ) => VerificationService.check(input),
   );
 
   ipcMain.handle('export:dst', async (_event, payload: ExportDstPayload): Promise<ExportResultDto> => {
-    const stitches = payload.stitches ?? [];
-    if (stitches.length === 0) throw new Error('没有针迹可导出，请先生成针迹。');
-    const exported = engine.export(stitches, 'dst');
-    const suggested = `${assertName(payload.name, 'embroidery').replace(/[\\/:*?"<>|]/g, '_')}.dst`;
-    const result = await dialog.showSaveDialog({
-      title: '导出 Tajima DST',
-      defaultPath: suggested,
-      filters: [{ name: 'Tajima DST', extensions: ['dst'] }],
+    const service = new ExportService({ files: nodeExportFiles });
+    const outcome = await service.exportDstFile({
+      project: payload.project,
+      plan: payload.plan,
+      quality: payload.quality,
+      suggestedName: assertName(payload.name, 'embroidery'),
+      savePath: payload.savePath,
     });
-    if (result.canceled || !result.filePath) {
-      return {
-        saved: false,
-        filePath: null,
-        bytes: exported.bytes.length,
-        stitchCount: exported.stitchCount,
-        verified: false,
-        verification: [],
-        warnings: exported.warnings,
-      };
-    }
-    const target = result.filePath.toLowerCase().endsWith('.dst') ? result.filePath : `${result.filePath}.dst`;
-    await atomicWrite(target, exported.bytes);
-    const readBack = new Uint8Array(await fsp.readFile(target));
-    const report = verifyDstRoundTrip(readBack, stitches);
     return {
-      saved: true,
-      filePath: target,
-      bytes: readBack.length,
-      stitchCount: exported.stitchCount,
-      verified: report.ok,
-      verification: formatDstVerificationLines(report),
-      warnings: [...exported.warnings, ...report.problems],
+      saved: outcome.saved,
+      filePath: outcome.filePath,
+      bytes: outcome.bytes,
+      stitchCount: outcome.stitchCount,
+      verified: outcome.verified,
+      verification: outcome.verification,
+      warnings: outcome.warnings,
+      record: outcome.record,
+      readiness: outcome.readiness,
     };
   });
 
@@ -852,7 +804,7 @@ async function createWindow(): Promise<void> {
     return { action: 'deny' };
   });
 
-  const query = process.env.AEMB_VIEW ? `?view=${encodeURIComponent(process.env.AEMB_VIEW)}` : '';
+  const query = process.env.AEMB_MODE ? `?mode=${encodeURIComponent(process.env.AEMB_MODE)}` : '';
   if (isDev) {
     await win.loadURL(`${process.env.AEMB_DEV_URL}${query}`);
   } else {
@@ -884,7 +836,7 @@ async function createWindow(): Promise<void> {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     await wait(1800);
-    await shoot(process.env.AEMB_VIEW ?? 'home');
+    await shoot(process.env.AEMB_MODE ?? 'home');
     if (process.env.AEMB_SMOKE_FLOW === 'full') {
       await clickByText('一键制版');
       await wait(2600);

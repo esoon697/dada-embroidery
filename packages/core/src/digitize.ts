@@ -11,13 +11,44 @@ import {
   spansAt,
 } from './geometry.js';
 import type { EmbroideryDocument, EmbroideryObject, EmbroideryParameters, StitchType } from './embroidery.js';
-import { getThread } from './embroidery.js';
+import { getThread, validateParameterSupport } from './embroidery.js';
 import type { ColorBlock, Stitch, StitchDocument, StitchStatistics } from './stitch.js';
 import { StitchBuilder } from './stitch.js';
 import { fnv1a64 } from './ids.js';
+import {
+  CURRENT_HASH_VERSION,
+  canonicalJson,
+  computeStitchInputDigest,
+  normalizeStitchInput,
+  type StitchInputSnapshot,
+} from './plan.js';
 
 export const BUILTIN_ENGINE_ID = 'builtin-digitizer';
-export const BUILTIN_ENGINE_VERSION = '0.1.0';
+export const BUILTIN_ENGINE_VERSION = '0.2.0';
+
+function effectiveMaxStitch(parameters: EmbroideryParameters): number {
+  const value = Number.isFinite(parameters.maxStitchLengthMm) ? parameters.maxStitchLengthMm : 7;
+  return Math.min(12.7, Math.max(0.5, value));
+}
+
+function effectiveMinStitch(parameters: EmbroideryParameters): number {
+  const max = effectiveMaxStitch(parameters);
+  const value = Number.isFinite(parameters.minStitchLengthMm) ? parameters.minStitchLengthMm : 0.6;
+  return Math.min(max, Math.max(0, value));
+}
+
+/** Stitch to a target point in segments no longer than maxStitchMm. */
+function stitchLimited(builder: StitchBuilder, target: Vec2, maxStitchMm: number): void {
+  const maxLen = Math.max(0.2, maxStitchMm);
+  const from = builder.currentPoint;
+  const dist = Math.hypot(target.x - from.x, target.y - from.y);
+  if (dist < 0.01) return;
+  const steps = Math.max(1, Math.ceil(dist / maxLen));
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    builder.stitchTo(from.x + (target.x - from.x) * t, from.y + (target.y - from.y) * t);
+  }
+}
 
 export type DigitizeRequest = {
   design: DesignDocument;
@@ -51,24 +82,31 @@ function compensationRings(rings: readonly (readonly Vec2[])[], pullCompensation
 
 type RingSet = Vec2[][];
 
-function runningPass(builder: StitchBuilder, rings: RingSet, stitchLengthMm: number, close: boolean): void {
+function runningPass(
+  builder: StitchBuilder,
+  rings: RingSet,
+  stitchLengthMm: number,
+  close: boolean,
+  maxStitchLengthMm = stitchLengthMm,
+): void {
+  const step = Math.max(0.2, Math.min(stitchLengthMm, maxStitchLengthMm));
   for (const ring of rings) {
     if (ring.length < 2) continue;
-    const points = resamplePolyline(close ? [...ring, ring[0]!] : ring, stitchLengthMm);
+    const points = resamplePolyline(close ? [...ring, ring[0]!] : ring, step);
     if (points.length === 0) continue;
     const first = points[0]!;
     builder.jumpTo(first.x, first.y);
     for (let i = 1; i < points.length; i += 1) {
       const point = points[i]!;
-      builder.stitchTo(point.x, point.y);
+      stitchLimited(builder, point, maxStitchLengthMm);
     }
   }
 }
 
-function edgeUnderlay(builder: StitchBuilder, outerRing: ReadonlyArray<Vec2>, insetMm = 0.8): void {
+function edgeUnderlay(builder: StitchBuilder, outerRing: ReadonlyArray<Vec2>, insetMm = 0.8, maxStitchLengthMm = 7): void {
   if (outerRing.length < 3) return;
   const ring = insetRing(outerRing, insetMm);
-  runningPass(builder, [ring], 2.2, true);
+  runningPass(builder, [ring], Math.min(2.2, maxStitchLengthMm), true, maxStitchLengthMm);
 }
 
 function centerUnderlay(
@@ -76,6 +114,7 @@ function centerUnderlay(
   rings: RingSet,
   angleDeg: number,
   stitchLengthMm: number,
+  maxStitchLengthMm = stitchLengthMm,
 ): void {
   const bounds = boundsOfRings(rings);
   const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
@@ -87,10 +126,10 @@ function centerUnderlay(
   const endLocal = { x: middle[1], y: 0 };
   const start = unrotate(startLocal, angleDeg, center);
   const end = unrotate(endLocal, angleDeg, center);
-  const points = resamplePolyline([start, end], stitchLengthMm);
+  const points = resamplePolyline([start, end], Math.min(stitchLengthMm, maxStitchLengthMm));
   if (points.length < 2) return;
   builder.jumpTo(points[0]!.x, points[0]!.y);
-  for (let i = 1; i < points.length; i += 1) builder.stitchTo(points[i]!.x, points[i]!.y);
+  for (let i = 1; i < points.length; i += 1) stitchLimited(builder, points[i]!, maxStitchLengthMm);
 }
 
 /**
@@ -105,7 +144,9 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
   const rotated = rotateRings(rings, angle, center);
   const rotatedBounds = boundsOfRings(rotated);
   const density = clamp(parameters.densityMm, 0.2, 2);
-  const stitchLength = clamp(density * 8, 2, 4);
+  const maxStitch = effectiveMaxStitch(parameters);
+  const minStitch = effectiveMinStitch(parameters);
+  const stitchLength = Math.max(Math.min(maxStitch, Math.max(0.5, minStitch)), Math.min(clamp(density * 8, 2, 4), maxStitch));
   const height = rotatedBounds.maxY - rotatedBounds.minY;
   if (height <= 0) return;
   let phaseShift = 0;
@@ -150,10 +191,8 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
       } else if (previousEnd) {
         const gap = distance(previousEnd, first);
         if (gap <= Math.max(1.5, density * 3)) {
-          builder.stitchTo(first.x, first.y);
-        } else if (gap <= 6) {
-          builder.trim();
-          builder.jumpTo(first.x, first.y);
+          // Long row-to-row turns honour maxStitchLengthMm like any normal stitch.
+          stitchLimited(builder, first, maxStitch);
         } else {
           builder.trim();
           builder.jumpTo(first.x, first.y);
@@ -161,7 +200,7 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
       }
       for (let i = 1; i < points.length; i += 1) {
         const point = points[i]!;
-        builder.stitchTo(point.x, point.y);
+        stitchLimited(builder, point, maxStitch);
       }
       previousEnd = points[points.length - 1]!;
     }
@@ -172,6 +211,59 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
  * Satin: stations across the principal axis, zig-zagging between the two
  * boundary crossings of each cross-section. Designed for columns and tapered
  * shapes; very wide shapes produce a warning upstream.
+ */
+type SatinSpan = { x: number; y0: number; y1: number };
+type SatinBand = { spans: SatinSpan[] };
+
+function spanOverlap(a0: number, a1: number, b0: number, b1: number): number {
+  return Math.min(a1, b1) - Math.max(a0, b0);
+}
+
+function orientedSatinSpan(
+  rotated: RingSet,
+  x: number,
+  raw: [number, number],
+  tanLean: number,
+): SatinSpan {
+  let y0 = raw[0];
+  let y1 = raw[1];
+  if (Math.abs(tanLean) > 1e-6) {
+    const width = raw[1] - raw[0];
+    const shift = (width / 2) * tanLean;
+    const topCandidates = verticalSpans(rotated, x - shift);
+    const bottomCandidates = verticalSpans(rotated, x + shift);
+    const mid = (raw[0] + raw[1]) / 2;
+    let top = topCandidates[0];
+    let bestTop = Number.POSITIVE_INFINITY;
+    for (const candidate of topCandidates) {
+      const distanceToRaw = Math.abs((candidate[0] + candidate[1]) / 2 - mid);
+      if (distanceToRaw < bestTop) {
+        bestTop = distanceToRaw;
+        top = candidate;
+      }
+    }
+    let bottom = bottomCandidates[bottomCandidates.length - 1];
+    let bestBottom = Number.POSITIVE_INFINITY;
+    for (const candidate of bottomCandidates) {
+      const distanceToRaw = Math.abs((candidate[0] + candidate[1]) / 2 - mid);
+      if (distanceToRaw < bestBottom) {
+        bestBottom = distanceToRaw;
+        bottom = candidate;
+      }
+    }
+    if (top && bottom) {
+      y0 = top[0];
+      y1 = bottom[1];
+    }
+  }
+  return { x, y0, y1 };
+}
+
+/**
+ * Satin: stations across the shape, every cross-section span is paired into a
+ * distinct band (even-odd rule). Each band is zig-zagged independently, so
+ * holes, U-shapes and concave outlines are fully covered and no stitch ever
+ * crosses a hole. Bands are separated by a trim + jump.
  */
 export function satinRings(
   builder: StitchBuilder,
@@ -187,54 +279,82 @@ export function satinRings(
   const rotated = rotateRings(rings, angle, center);
   const bounds = boundsOfRings(rotated);
   const spacing = clamp(parameters.satinSpacingMm, 0.25, 1.2);
+  const maxStitch = effectiveMaxStitch(parameters);
   const length = bounds.maxX - bounds.minX;
   if (length <= 0) return;
   const leanRad = ((parameters.satinLeanDeg ?? 0) * Math.PI) / 180;
   const tanLean = Math.tan(leanRad);
   const stationCount = Math.max(2, Math.ceil(length / spacing));
-  const stations: Array<{ x: number; y0: number; y1: number }> = [];
+  const stations: Array<{ x: number; spans: Array<[number, number]> }> = [];
   for (let i = 0; i <= stationCount; i += 1) {
     const x = bounds.minX + (length * i) / stationCount;
     const spans = verticalSpans(rotated, x);
-    if (spans.length === 0) continue;
-    let widest = spans[0]!;
-    for (const span of spans) {
-      if (span[1] - span[0] > widest[1] - widest[0]) widest = span;
-    }
-    let y0 = widest[0];
-    let y1 = widest[1];
-    if (Math.abs(tanLean) > 1e-6) {
-      const width = widest[1] - widest[0];
-      const shift = (width / 2) * tanLean;
-      const topSpans = verticalSpans(rotated, x - shift);
-      const bottomSpans = verticalSpans(rotated, x + shift);
-      const top = topSpans[0];
-      const bottom = bottomSpans[bottomSpans.length - 1];
-      if (top && bottom) {
-        y0 = top[0];
-        y1 = bottom[1];
-      }
-    }
-    stations.push({ x, y0, y1 });
+    if (spans.length > 0) stations.push({ x, spans });
   }
   if (stations.length < 2) return;
+
+  const bands: SatinBand[] = [];
+  let active: SatinBand[] = [];
+  for (const station of stations) {
+    const used = new Set<number>();
+    const nextActive: SatinBand[] = [];
+    // Match every previously-active band to the span with the greatest overlap.
+    // Unmatched spans start new bands (hole opening / split), and a band with no
+    // match ends here. This keeps every band topologically continuous.
+    for (const band of active) {
+      const previous = band.spans[band.spans.length - 1]!;
+      let bestIndex = -1;
+      let bestOverlap = 0;
+      for (let index = 0; index < station.spans.length; index += 1) {
+        if (used.has(index)) continue;
+        const span = station.spans[index]!;
+        const overlap = spanOverlap(previous.y0, previous.y1, span[0], span[1]);
+        if (overlap > bestOverlap + 1e-9) {
+          bestOverlap = overlap;
+          bestIndex = index;
+        }
+      }
+      if (bestIndex >= 0) {
+        used.add(bestIndex);
+        band.spans.push(orientedSatinSpan(rotated, station.x, station.spans[bestIndex]!, tanLean));
+        nextActive.push(band);
+      }
+    }
+    for (let index = 0; index < station.spans.length; index += 1) {
+      if (used.has(index)) continue;
+      const band: SatinBand = {
+        spans: [orientedSatinSpan(rotated, station.x, station.spans[index]!, tanLean)],
+      };
+      bands.push(band);
+      nextActive.push(band);
+    }
+    active = nextActive;
+  }
+
+  const finishedBands = bands.filter((band) => band.spans.length >= 2);
+  if (finishedBands.length === 0) return;
   let maxWidth = 0;
-  for (const station of stations) maxWidth = Math.max(maxWidth, station.y1 - station.y0);
+  for (const band of finishedBands) {
+    for (const span of band.spans) maxWidth = Math.max(maxWidth, span.y1 - span.y0);
+  }
   if (maxWidth > 12) {
     addWarnings(
       `Satin column width ${maxWidth.toFixed(1)} mm exceeds 12 mm; consider tatami fill for a more stable result.`,
     );
   }
-  const first = stations[0]!;
-  const firstPoint = unrotate({ x: first.x, y: first.y0 }, angle, center);
-  builder.jumpTo(firstPoint.x, firstPoint.y);
-  let top = true;
-  for (const station of stations) {
-    const local = { x: station.x, y: top ? station.y0 : station.y1 };
-    const point = unrotate(local, angle, center);
-    builder.stitchTo(point.x, point.y);
-    top = !top;
-  }
+  finishedBands.forEach((band, bandIndex) => {
+    const first = band.spans[0]!;
+    const firstPoint = unrotate({ x: first.x, y: first.y0 }, angle, center);
+    if (bandIndex > 0) builder.trim();
+    builder.jumpTo(firstPoint.x, firstPoint.y);
+    let top = true;
+    for (const span of band.spans) {
+      const local = { x: span.x, y: top ? span.y0 : span.y1 };
+      const point = unrotate(local, angle, center);
+      stitchLimited(builder, point, maxStitch);
+      top = !top;
+    }
+  });
 }
 
 /** Cross-section spans along a vertical line x = constant, even-odd. */
@@ -263,6 +383,7 @@ function zigzagUnderlay(
   rings: RingSet,
   angleDeg: number,
   spacingMm = 0.8,
+  maxStitchLengthMm = 7,
 ): void {
   if (rings.length === 0) return;
   const bounds = boundsOfRings(rings);
@@ -288,7 +409,7 @@ function zigzagUnderlay(
       builder.jumpTo(point.x, point.y);
       started = true;
     } else {
-      builder.stitchTo(point.x, point.y);
+      stitchLimited(builder, point, maxStitchLengthMm);
     }
   }
 }
@@ -300,20 +421,21 @@ function withUnderlay(
   stitchType: StitchType,
   addWarning: (message: string) => void,
 ): void {
+  const maxStitch = effectiveMaxStitch(parameters);
   if (stitchType !== 'running' && parameters.underlay !== 'none') {
     builder.setRole('underlay');
     if (parameters.underlay === 'edge') {
-      edgeUnderlay(builder, rings[0]!, Math.min(0.8, parameters.densityMm * 2));
+      edgeUnderlay(builder, rings[0]!, Math.min(0.8, parameters.densityMm * 2), maxStitch);
     }
     if (parameters.underlay === 'center') {
-      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm);
+      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm, maxStitch);
     }
     if (parameters.underlay === 'zigzag') {
-      zigzagUnderlay(builder, rings, parameters.angleDeg, Math.min(1, parameters.densityMm * 2));
+      zigzagUnderlay(builder, rings, parameters.angleDeg, Math.min(1, parameters.densityMm * 2), maxStitch);
     }
     if (stitchType === 'satin' && parameters.underlay === 'edge') {
       // Satin columns typically need a center underlay; add one in addition to the edge run.
-      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm);
+      centerUnderlay(builder, rings, parameters.angleDeg, parameters.runningStitchLengthMm, maxStitch);
     }
   }
   builder.setRole('top');
@@ -326,7 +448,8 @@ function generateObject(
   embroidery: EmbroideryObject,
   addWarning: (message: string) => void,
 ): void {
-  if (object.rings.length === 0 || object.rings[0]!.length < 3) {
+  const minimumRingPoints = object.openContours ? 2 : 3;
+  if (object.rings.length === 0 || object.rings[0]!.length < minimumRingPoints) {
     addWarning(`Object "${object.name}" has no usable outline and was skipped.`);
     return;
   }
@@ -338,7 +461,13 @@ function generateObject(
       satinRings(builder, rings, embroidery.parameters, addWarning);
       break;
     case 'running':
-      runningPass(builder, rings, embroidery.parameters.runningStitchLengthMm, true);
+      runningPass(
+        builder,
+        rings,
+        embroidery.parameters.runningStitchLengthMm,
+        !object.openContours,
+        effectiveMaxStitch(embroidery.parameters),
+      );
       break;
     case 'fill':
     case 'tatami':
@@ -385,45 +514,32 @@ export function digitize(
     .filter((object) => !selected || selected.has(object.id))
     .sort((a, b) => a.sequence - b.sequence);
 
-  const fingerprintSource = {
-    objects: embroideryObjects.map((object) => ({
-      designObjectId: object.designObjectId,
-      stitchType: object.stitchType,
-      threadColorId: object.threadColorId,
-      parameters: object.parameters,
-      rings: designById.get(object.designObjectId)?.rings ?? [],
-    })),
-    fabric: request.embroidery.fabric.id,
+  const engine = {
+    id: options.engineId ?? BUILTIN_ENGINE_ID,
+    version: options.engineVersion ?? BUILTIN_ENGINE_VERSION,
   };
-  const inputDigest = fnv1a64(
-    JSON.stringify({
-      canvas: request.design.canvas,
-      objects: request.design.objects.map((object) =>
-        object.type === 'path' ? { id: object.id, rings: object.rings } : { id: object.id, assetId: object.assetId },
-      ),
-    }),
+  const parameterSnapshot: StitchInputSnapshot = normalizeStitchInput(
+    { design: request.design, embroidery: request.embroidery, engine },
+    CURRENT_HASH_VERSION,
   );
-  const fingerprint = request.options?.sourceFingerprint ?? fnv1a64(JSON.stringify(fingerprintSource));
+  const inputDigest = computeStitchInputDigest({ design: request.design, embroidery: request.embroidery, engine });
+  const fingerprint = inputDigest;
   const paramsHash = fnv1a64(
-    JSON.stringify(
+    canonicalJson(
       embroideryObjects.map((object) => ({ id: object.id, stitchType: object.stitchType, parameters: object.parameters })),
     ),
   );
+  for (const object of embroideryObjects) {
+    for (const issue of validateParameterSupport(object.parameters)) {
+      addWarning(`Object "${object.designObjectId}" · ${issue.field}: ${issue.message}`);
+    }
+  }
 
   const builder = new StitchBuilder({
-    engineId: options.engineId ?? BUILTIN_ENGINE_ID,
-    engineVersion: options.engineVersion ?? BUILTIN_ENGINE_VERSION,
+    engineId: engine.id,
+    engineVersion: engine.version,
     inputFingerprint: fingerprint,
-    parameterSnapshot: {
-      fabric: request.embroidery.fabric.id,
-      objects: embroideryObjects.map((object) => ({
-        embroideryObjectId: object.id,
-        designObjectId: object.designObjectId,
-        stitchType: object.stitchType,
-        threadColorId: object.threadColorId,
-        parameters: { ...object.parameters },
-      })),
-    },
+    parameterSnapshot: parameterSnapshot as unknown as Record<string, unknown>,
   });
 
   let previousThread: string | null = null;
@@ -463,15 +579,16 @@ export function digitize(
     options.onProgress?.(0.1 + 0.8 * (processed / Math.max(1, embroideryObjects.length)));
     if (!embroideryObject.provenance) {
       embroideryObject.provenance = {
-        engineId: options.engineId ?? BUILTIN_ENGINE_ID,
-        engineVersion: options.engineVersion ?? BUILTIN_ENGINE_VERSION,
+        engineId: engine.id,
+        engineVersion: engine.version,
         generatedAt: new Date().toISOString(),
         parameterSnapshot: { ...embroideryObject.parameters },
-        warnings: [],
+        warnings: validateParameterSupport(embroideryObject.parameters).map((issue) => issue.message),
       };
     } else {
       embroideryObject.provenance.generatedAt = new Date().toISOString();
       embroideryObject.provenance.parameterSnapshot = { ...embroideryObject.parameters };
+      embroideryObject.provenance.warnings = validateParameterSupport(embroideryObject.parameters).map((issue) => issue.message);
     }
   }
 

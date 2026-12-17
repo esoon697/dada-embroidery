@@ -1,6 +1,7 @@
 import { newId, fnv1a64 } from './ids.js';
 import type { Vec2 } from './units.js';
 import { boundsOfRings, pointInRings, ringsArea, ringsCentroid, translateRings } from './geometry.js';
+import type { ArtworkCatalog } from './artwork.js';
 
 export const DESIGN_SCHEMA_VERSION = 1;
 
@@ -10,8 +11,12 @@ export type Asset = {
   id: string;
   kind: AssetKind;
   mime: string;
-  /** base64 payload without the data URL prefix. */
-  dataBase64: string;
+  /**
+   * Base64 payload without the data URL prefix. The live AssetStore holds the
+   * payload; lightweight snapshots, versions and project v2 design.json only
+   * keep the metadata and omit this field.
+   */
+  dataBase64?: string;
   widthPx: number;
   heightPx: number;
   /** FNV-1a 64-bit content hash for integrity checks and deduplication. */
@@ -21,11 +26,19 @@ export type Asset = {
   provenance?: Record<string, string>;
 };
 
-export type SourceRef =
+export type AssetMetadata = Omit<Asset, 'dataBase64'>;
+
+export type SourceRef = {
+  /** Artwork source that produced this object (stable across re-adoption). */
+  artworkSourceId?: string;
+  /** Stable region key inside that source, used for re-conversion diffs. */
+  regionKey?: string;
+} & (
   | { kind: 'svg'; assetId?: string; fileName?: string; element?: string }
   | { kind: 'raster-trace'; assetId: string; paletteIndex: number; clusterColor: string }
   | { kind: 'ai'; assetId: string; versionId: string; promptHash: string; variation?: number }
-  | { kind: 'manual'; tool: string };
+  | { kind: 'manual'; tool: string }
+);
 
 export type PathObject = {
   id: string;
@@ -33,6 +46,11 @@ export type PathObject = {
   name: string;
   /** Outer ring first, holes after. Millimetres. */
   rings: Vec2[][];
+  /**
+   * Imported machine stitch runs: each ring is an open polyline rather than a
+   * closed fill outline. The running stitch engine follows it without closing.
+   */
+  openContours?: boolean;
   fillColor: string;
   visible: boolean;
   locked: boolean;
@@ -65,10 +83,14 @@ export type DesignObject = PathObject | ImageObject;
 
 export type DesignDocument = {
   schemaVersion: typeof DESIGN_SCHEMA_VERSION;
+  /** Monotonic design revision used for display/audit (freshness is digest based). */
+  revision: number;
   canvas: { widthMm: number; heightMm: number };
   objects: DesignObject[];
   assets: Record<string, Asset>;
   metadata: { name: string; createdAt: string; modifiedAt: string };
+  /** Optional design-layer provenance catalog (sources, adoptions, conversions). */
+  artworkCatalog?: ArtworkCatalog;
 };
 
 export type CanvasSettings = { widthMm: number; heightMm: number };
@@ -77,6 +99,7 @@ export function createDesignDocument(canvas: CanvasSettings, name: string): Desi
   const now = new Date().toISOString();
   return {
     schemaVersion: DESIGN_SCHEMA_VERSION,
+    revision: 0,
     canvas,
     objects: [],
     assets: {},
@@ -163,7 +186,135 @@ export function createAsset(input: {
 }
 
 export function assetDataUrl(asset: Asset): string {
-  return `data:${asset.mime};base64,${asset.dataBase64}`;
+  return `data:${asset.mime};base64,${asset.dataBase64 ?? ''}`;
+}
+
+export function assetMetadataOf(asset: Asset): AssetMetadata {
+  const { dataBase64: _payload, ...metadata } = asset;
+  return { ...metadata, provenance: asset.provenance ? { ...asset.provenance } : undefined };
+}
+
+/** Lightweight design snapshot: structure + asset references, never payload bytes. */
+export function stripDesignAssetPayloads(design: DesignDocument): DesignDocument {
+  const assets: Record<string, Asset> = {};
+  for (const [id, asset] of Object.entries(design.assets)) {
+    const copy = assetMetadataOf(asset);
+    assets[id] = copy as Asset;
+  }
+  const clone = structuredClone({
+    ...design,
+    revision: design.revision ?? 0,
+    assets: {},
+  });
+  clone.assets = assets;
+  return clone;
+}
+
+export function mergeDesignAssetPayloads(
+  design: DesignDocument,
+  source: AssetStore | Record<string, Asset>,
+): DesignDocument {
+  const get = source instanceof AssetStore ? (id: string) => source.get(id) : (id: string) => source[id];
+  const assets: Record<string, Asset> = {};
+  for (const [id, asset] of Object.entries(design.assets)) {
+    const live = get(id);
+    const payload = live?.dataBase64 ?? asset.dataBase64;
+    assets[id] = {
+      ...assetMetadataOf(live ?? asset),
+      ...(payload !== undefined ? { dataBase64: payload } : {}),
+    } as Asset;
+  }
+  return { ...design, revision: design.revision ?? 0, assets };
+}
+
+export function designAssetRefs(design: DesignDocument): string[] {
+  return Object.keys(design.assets).sort();
+}
+
+/**
+ * Content-deduplicating immutable asset store. Payloads are written once and
+ * shared by ID/content hash across project state, undo snapshots and versions.
+ */
+export class AssetStore {
+  private readonly assets = new Map<string, Asset>();
+  private readonly hashToId = new Map<string, string>();
+
+  constructor(initial: Iterable<Asset> | AssetStore = []) {
+    const entries = initial instanceof AssetStore ? initial.list() : initial;
+    for (const asset of entries) this.put(asset);
+  }
+
+  put(asset: Asset, options: { dedupe?: boolean } = {}): Asset {
+    const existing = this.assets.get(asset.id);
+    if (existing) {
+      if (existing.contentHash !== asset.contentHash) {
+        throw new Error(`Asset ${asset.id} is immutable; refusing to replace content ${existing.contentHash} with ${asset.contentHash}.`);
+      }
+      return existing;
+    }
+    if (options.dedupe !== false && asset.contentHash) {
+      const sameContent = this.hashToId.get(asset.contentHash);
+      if (sameContent) return this.assets.get(sameContent)!;
+    }
+    const frozen = Object.freeze({
+      ...asset,
+      provenance: asset.provenance ? Object.freeze({ ...asset.provenance }) : undefined,
+    }) as Asset;
+    this.assets.set(frozen.id, frozen);
+    if (frozen.contentHash) this.hashToId.set(frozen.contentHash, frozen.id);
+    return frozen;
+  }
+
+  loadFromDesign(design: DesignDocument): void {
+    for (const asset of Object.values(design.assets)) {
+      if (asset.dataBase64 !== undefined) this.put(asset);
+    }
+  }
+
+  get(id: string): Asset | undefined {
+    return this.assets.get(id);
+  }
+
+  getByHash(contentHash: string): Asset | undefined {
+    const id = this.hashToId.get(contentHash);
+    return id ? this.assets.get(id) : undefined;
+  }
+
+  has(id: string): boolean {
+    return this.assets.has(id);
+  }
+
+  list(): Asset[] {
+    return [...this.assets.values()];
+  }
+
+  ids(): string[] {
+    return [...this.assets.keys()].sort();
+  }
+
+  remove(id: string): boolean {
+    const asset = this.assets.get(id);
+    if (!asset) return false;
+    this.assets.delete(id);
+    if (asset.contentHash && this.hashToId.get(asset.contentHash) === id) {
+      this.hashToId.delete(asset.contentHash);
+    }
+    return true;
+  }
+
+  get size(): number {
+    return this.assets.size;
+  }
+
+  payloadBytes(): number {
+    let total = 0;
+    for (const asset of this.assets.values()) total += asset.dataBase64?.length ?? 0;
+    return total;
+  }
+
+  toDesignAssets(): Record<string, Asset> {
+    return Object.fromEntries(this.list().map((asset) => [asset.id, asset]));
+  }
 }
 
 export function sortedObjects(design: DesignDocument): DesignObject[] {

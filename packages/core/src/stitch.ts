@@ -1,6 +1,7 @@
 import type { Rect } from './units.js';
 import { roundMm } from './units.js';
 import type { Vec2 } from './units.js';
+import { computeStitchMetrics } from './metrics.js';
 
 export const STITCH_SCHEMA_VERSION = 1;
 
@@ -81,55 +82,16 @@ export function emptyBounds(): Rect {
 }
 
 export function computeStatistics(stitches: readonly Stitch[], colorBlocks: readonly ColorBlock[]): StitchStatistics {
-  let normal = 0;
-  let jump = 0;
-  let trim = 0;
-  let colorChanges = 0;
-  let stops = 0;
-  let minLength = Infinity;
-  let maxLength = 0;
-  let lengthSum = 0;
-  let travel = 0;
+  const metrics = computeStitchMetrics(stitches, colorBlocks);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  let previous: Vec2 | null = null;
   for (const stitch of stitches) {
     if (stitch.x < minX) minX = stitch.x;
     if (stitch.y < minY) minY = stitch.y;
     if (stitch.x > maxX) maxX = stitch.x;
     if (stitch.y > maxY) maxY = stitch.y;
-    switch (stitch.kind) {
-      case 'normal': {
-        normal += 1;
-        if (previous) {
-          const length = Math.hypot(stitch.x - previous.x, stitch.y - previous.y);
-          if (length > 0) {
-            minLength = Math.min(minLength, length);
-            maxLength = Math.max(maxLength, length);
-            lengthSum += length;
-            travel += length;
-          }
-        }
-        break;
-      }
-      case 'jump':
-        jump += 1;
-        break;
-      case 'trim':
-        trim += 1;
-        break;
-      case 'color-change':
-        colorChanges += 1;
-        break;
-      case 'stop':
-        stops += 1;
-        break;
-      case 'end':
-        break;
-    }
-    previous = { x: stitch.x, y: stitch.y };
   }
   if (!Number.isFinite(minX)) {
     minX = 0;
@@ -138,19 +100,19 @@ export function computeStatistics(stitches: readonly Stitch[], colorBlocks: read
     maxY = 0;
   }
   return {
-    total: stitches.length,
-    normal,
-    jump,
-    trim,
-    colorChanges,
-    stops,
+    total: metrics.total,
+    normal: metrics.normal,
+    jump: metrics.jump,
+    trim: metrics.trim,
+    colorChanges: metrics.colorChanges,
+    stops: metrics.stopCount,
     colorBlocks: colorBlocks.length,
     normalLength: {
-      min: normal > 0 && Number.isFinite(minLength) ? roundMm(minLength) : 0,
-      max: roundMm(maxLength),
-      average: normal > 0 ? roundMm(lengthSum / normal) : 0,
+      min: roundMm(metrics.normalLength.min),
+      max: roundMm(metrics.normalLength.max),
+      average: roundMm(metrics.normalLength.average),
     },
-    travelMm: roundMm(travel),
+    travelMm: roundMm(metrics.normalPathMm),
     bounds: { minX: roundMm(minX), minY: roundMm(minY), maxX: roundMm(maxX), maxY: roundMm(maxY) },
   };
 }

@@ -181,6 +181,9 @@ export function applySimplify(
     const groups = new Map<string, PathObject[]>();
     for (const object of design.objects) {
       if (object.type !== 'path') continue;
+      // Open machine-stitch runs are polylines, not fill outlines: boolean union
+      // would turn them into polygons, so never group them as merge-compatible fills.
+      if (object.openContours) continue;
       const objectEmbroidery = embroidery.objects.find((item) => item.designObjectId === object.id);
       if (!objectEmbroidery) continue;
       const key = [

@@ -1,0 +1,136 @@
+import type {
+  ExportBlocker,
+  ExportReadiness,
+  ExportRecord,
+  ExportWarning,
+  ProjectSnapshot,
+  QualityReport,
+  StitchPlanMeta,
+} from '@aemb/core';
+import { StitchPlanService } from './StitchPlanService';
+
+export type ExportPolicyInput = {
+  project: ProjectSnapshot;
+  plan?: StitchPlanMeta | null;
+  quality?: QualityReport | null;
+  exports?: ExportRecord[] | null;
+};
+
+function resolveCurrentExport(
+  exports: readonly ExportRecord[],
+  plan: StitchPlanMeta,
+): ExportRecord | null {
+  const matching = exports.filter(
+    (record) => record.planId === plan.id && record.inputDigest === plan.inputDigest,
+  );
+  if (matching.length === 0) return null;
+  return matching[matching.length - 1] ?? null;
+}
+
+/**
+ * Single export gate shared by the UI button, export service and reports.
+ * Hard-blocks every failed quality check; warnings/info are non-blocking.
+ */
+export function evaluateExportReadiness(input: ExportPolicyInput | ProjectSnapshot): ExportReadiness {
+  const project = 'project' in input ? input.project : input;
+  const plan =
+    'project' in input
+      ? input.plan !== undefined
+        ? input.plan
+        : project.runtime?.plan ?? null
+      : project.runtime?.plan ?? null;
+  const quality =
+    'project' in input
+      ? input.quality !== undefined
+        ? input.quality
+        : project.runtime?.quality ?? null
+      : project.runtime?.quality ?? null;
+  const exports =
+    'project' in input
+      ? input.exports !== undefined
+        ? input.exports ?? []
+        : project.runtime?.exports ?? []
+      : project.runtime?.exports ?? [];
+
+  if (!plan) {
+    return {
+      ready: false,
+      reason: 'no-plan',
+      blockers: [{ checkId: 'no-plan', detail: '尚未制版；请先生成针迹计划。' }],
+      warnings: [],
+      currentPlan: null,
+      currentExport: null,
+    };
+  }
+
+  const status = StitchPlanService.status(project, plan);
+  if (!status.fresh) {
+    const detail = status.legacy
+      ? '旧版计划，需重新制版后导出。'
+      : '设计或参数已修改，针迹计划已过期，请重新制版。';
+    return {
+      ready: false,
+      reason: 'stale-plan',
+      blockers: [{ checkId: status.legacy ? 'legacy-plan' : 'stale-plan', detail }],
+      warnings: [],
+      currentPlan: plan,
+      currentExport: null,
+    };
+  }
+
+  const warnings: ExportWarning[] = [];
+  let boundQuality: QualityReport | null = null;
+  if (!quality || !StitchPlanService.qualityBelongsToPlan(quality, plan)) {
+    return {
+      ready: false,
+      reason: 'not-verified',
+      blockers: [{ checkId: 'not-verified', detail: '当前计划还没有匹配的质量报告，请先运行验证。' }],
+      warnings,
+      currentPlan: plan,
+      currentExport: null,
+    };
+  }
+  boundQuality = quality;
+
+  const blockers: ExportBlocker[] = [];
+  for (const check of boundQuality.checks) {
+    if (check.status === 'fail') {
+      const location = check.locations?.[0];
+      blockers.push({
+        checkId: check.id,
+        detail: check.detail,
+        ...(location?.objectId ? { objectId: location.objectId } : {}),
+        ...(location?.stitchIndex !== undefined ? { stitchIndex: location.stitchIndex } : {}),
+      });
+    } else if (check.status === 'warn') {
+      warnings.push({ checkId: check.id, detail: check.detail });
+    }
+  }
+  const currentExport = resolveCurrentExport(exports, plan);
+  if (blockers.length > 0) {
+    return {
+      ready: false,
+      reason: 'blocking-checks',
+      blockers,
+      warnings,
+      currentPlan: plan,
+      currentExport,
+    };
+  }
+  return {
+    ready: true,
+    reason: 'ready',
+    blockers: [],
+    warnings,
+    currentPlan: plan,
+    currentExport,
+  };
+}
+
+export function assertExportReady(readiness: ExportReadiness): void {
+  if (readiness.ready) return;
+  const detail = readiness.blockers.map((blocker) => blocker.detail).join('；');
+  const error = new Error(`导出被阻断（${readiness.reason}）：${detail}`);
+  error.name = 'ExportBlockedError';
+  throw error;
+}

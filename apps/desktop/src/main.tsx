@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
+import './workbench.css';
+import './studio.css';
 
 async function bootstrap(): Promise<void> {
   if (!window.aemb) {

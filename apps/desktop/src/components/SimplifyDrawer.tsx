@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColorBlock, DesignDocument, EmbroideryDocument, SimplifyOptions } from '@aemb/core';
 import type { SimplifyPreviewResult } from '../shared/contracts';
+import { useWorkspace } from '../state/workspace';
 import { Button, NumberField, Toggle } from './Controls';
 import { Icon } from './Icons';
 
@@ -23,90 +24,148 @@ function formatSeconds(seconds: number): string {
   return `${minutes} 分 ${rest} 秒`;
 }
 
-export function SimplifyDialog({
+/**
+ * Right-side simplify drawer. Every option change recomputes a draft and paints
+ * it onto the canvas immediately (no "generate preview" button). The controller
+ * keeps the original project until "应用简化并关闭" commits one version; cancel
+ * restores the original design atomically.
+ */
+export function SimplifyDrawer({
   design,
   embroidery,
   colorBlocks,
-  onApply,
-  onClose,
-  notify,
 }: {
   design: DesignDocument;
   embroidery: EmbroideryDocument;
   colorBlocks: ColorBlock[];
-  onApply: (result: SimplifyPreviewResult) => void;
-  onClose: () => void;
-  notify: (kind: 'info' | 'success' | 'warn' | 'error', text: string) => void;
 }): JSX.Element {
+  const workspace = useWorkspace();
+  const actions = workspace.actions;
+  // Freeze the starting design for the whole drawer session: live previews update
+  // the project prop, but every option set is always evaluated against this base.
+  const baselineRef = useRef({ design, embroidery, colorBlocks });
   const [options, setOptions] = useState<SimplifyOptions>(DEFAULT_OPTIONS);
   const [preview, setPreview] = useState<SimplifyPreviewResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  // Begin one preview session (controller guards against StrictMode double-invoke).
+  useEffect(() => {
+    actions.beginSimplifySession();
+  }, [actions]);
 
   const update = useCallback((patch: Partial<SimplifyOptions>) => {
     setOptions((prev) => ({ ...prev, ...patch }));
-    setPreview(null);
   }, []);
 
-  const buildPreview = useCallback(async () => {
+  // Live preview: debounce rapid edits, ignore stale async results, update the
+  // actual canvas draft via the controller, no manual preview step.
+  useEffect(() => {
+    const request = ++requestRef.current;
     setBusy(true);
     setError(null);
-    try {
-      const result = await window.aemb.engine.simplifyPreview({
-        design,
-        embroidery,
-        colorBlocks,
-        options,
-      });
-      setPreview(result);
-    } catch (err) {
-      setPreview(null);
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }, [colorBlocks, design, embroidery, options]);
+    const timer = window.setTimeout(() => {
+      const base = baselineRef.current;
+      void actions
+        .previewSimplify({
+          design: base.design,
+          embroidery: base.embroidery,
+          colorBlocks: base.colorBlocks,
+          options,
+        })
+        .then((result) => {
+          if (request !== requestRef.current) return;
+          actions.updateSimplifyPreview(result);
+          setPreview(result);
+          setBusy(false);
+        })
+        .catch((err) => {
+          if (request !== requestRef.current) return;
+          setError((err as Error).message);
+          setBusy(false);
+        });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [actions, options]);
 
-  const apply = (): void => {
-    if (!preview) {
-      notify('warn', '请先生成简化预览。');
-      return;
-    }
-    onApply(preview);
-    onClose();
-  };
+  const cancel = useCallback(() => {
+    requestRef.current += 1;
+    actions.finishSimplifySession(false);
+    actions.closeOverlay();
+  }, [actions]);
 
-  const rows: Array<{ label: string; before: string; after: string }> = preview
-    ? [
-        { label: '对象数', before: String(preview.before.objectCount), after: String(preview.after.objectCount) },
-        { label: '线程数', before: String(preview.before.threadCount), after: String(preview.after.threadCount) },
-        { label: '总针数', before: String(preview.before.stitchCount), after: String(preview.after.stitchCount) },
-        { label: '普通针', before: String(preview.before.normalStitches), after: String(preview.after.normalStitches) },
-        { label: '剪线', before: String(preview.before.trimCount), after: String(preview.after.trimCount) },
-        { label: '换色', before: String(preview.before.colorChanges), after: String(preview.after.colorChanges) },
-        { label: '颜色块', before: String(preview.before.colorBlocks), after: String(preview.after.colorBlocks) },
-        {
-          label: '估算耗时',
-          before: formatSeconds(preview.before.estimatedSeconds),
-          after: formatSeconds(preview.after.estimatedSeconds),
-        },
-      ]
-    : [];
+  const apply = useCallback(() => {
+    if (busy || !preview) return;
+    requestRef.current += 1;
+    actions.finishSimplifySession(true);
+    actions.closeOverlay();
+  }, [actions, busy, preview]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [cancel]);
+
+  const rows = useMemo(
+    () =>
+      preview
+        ? [
+            { label: '对象数', before: String(preview.before.objectCount), after: String(preview.after.objectCount) },
+            { label: '线程数', before: String(preview.before.threadCount), after: String(preview.after.threadCount) },
+            { label: '总针数', before: String(preview.before.stitchCount), after: String(preview.after.stitchCount) },
+            { label: '普通针', before: String(preview.before.normalStitches), after: String(preview.after.normalStitches) },
+            { label: '剪线', before: String(preview.before.trimCount), after: String(preview.after.trimCount) },
+            { label: '换色', before: String(preview.before.colorChanges), after: String(preview.after.colorChanges) },
+            { label: '同色连续段', before: String(preview.before.colorBlocks), after: String(preview.after.colorBlocks) },
+            {
+              label: '估算耗时',
+              before: formatSeconds(preview.before.estimatedSeconds),
+              after: formatSeconds(preview.after.estimatedSeconds),
+            },
+          ]
+        : [],
+    [preview],
+  );
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="简化设计">
-      <div className="modal modal--wide">
-        <header className="modal-head">
+    <div className="modal-backdrop simplify-drawer-backdrop">
+      <section
+        className="modal simplify-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="简化设计"
+        data-testid="simplify-drawer"
+      >
+        <header className="modal-head simplify-drawer-head">
           <div>
-            <h3>Simplify Design — 设计简化预览</h3>
-            <p>预览会基于真实制版器计算简化前后的针数、剪线、换色与估算耗时；应用后生成版本并需重新制版。</p>
+            <span className="studio-kicker">实时简化 · 画布草稿</span>
+            <h3>简化设计</h3>
+            <p>调整配置会立即重绘画布，无需手动生成预览；取消后恢复原设计，应用后写入一条版本，之后点击“生成针迹”。</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
+          <button type="button" className="icon-btn" onClick={cancel} aria-label="关闭简化设计抽屉">
             <Icon name="cross" />
           </button>
         </header>
 
-        <div className="modal-body simplify-layout">
+        <div className="modal-body simplify-drawer-body">
+          <div className={busy ? 'simplify-live-bar is-busy' : error ? 'simplify-live-bar is-error' : 'simplify-live-bar'}>
+            {busy ? (
+              <><span className="studio-spinner" /> 正在实时更新画布…</>
+            ) : error ? (
+              <><Icon name="alert" size={14} /> 实时更新失败，画布保留上一次有效结果</>
+            ) : (
+              <><Icon name="check" size={14} /> 已实时更新到画布（草稿，尚未写入版本）</>
+            )}
+          </div>
+          {error ? <p className="inline-error">{error}</p> : null}
+
           <div className="simplify-options">
             <div className="simplify-option-card">
               <Toggle
@@ -158,7 +217,7 @@ export function SimplifyDialog({
                 onChange={(value) => update({ maxConnectDistanceMm: value })}
                 disabled={!options.connectShortJumps}
               />
-              <p className="muted small">取消同色近距离对象之间的剪线（不会跨越停机或换色）；是连接顺序优化，不是几何布尔合并。</p>
+              <p className="muted small">取消同色近距离对象之间的剪线（不跨越停机或换色）；是连接顺序优化，不是几何布尔合并。</p>
             </div>
             <div className="simplify-option-card">
               <Toggle
@@ -176,21 +235,20 @@ export function SimplifyDialog({
               />
               <p className="muted small">重叠对象保持下层先绣的先后约束；其余对象优先同色连续，减少换色。</p>
             </div>
-            <div className="button-row">
-              <Button variant="gold" onClick={() => void buildPreview()} disabled={busy}>
-                <Icon name="refresh" /> {busy ? '计算中…' : preview ? '重新生成预览' : '生成预览'}
-              </Button>
-              <Button variant="ghost" onClick={onClose} disabled={busy}>取消</Button>
-            </div>
-            {error ? <p className="inline-error">{error}</p> : null}
           </div>
 
-          <div className="simplify-preview">
+          <section className="simplify-preview simplify-preview--drawer" aria-label="实时简化结果">
+            <div className="simplify-preview-head">
+              <strong>实时结果</strong>
+              <Button size="sm" variant="ghost" onClick={() => update(DEFAULT_OPTIONS)} disabled={busy}>
+                <Icon name="refresh" size={13} /> 恢复默认参数
+              </Button>
+            </div>
             {preview ? (
               <>
-                <div className="simplify-stats-table">
+                <div className="simplify-stats-table" aria-busy={busy}>
                   <div className="simplify-row simplify-row--head">
-                    <span>指标</span><span>简化前</span><span>简化后</span>
+                    <span>指标</span><span>原始</span><span>简化</span>
                   </div>
                   {rows.map((row) => (
                     <div key={row.label} className="simplify-row">
@@ -229,22 +287,21 @@ export function SimplifyDialog({
               </>
             ) : (
               <div className="simplify-empty">
-                <Icon name="refresh" size={28} />
-                <p>设置简化选项后点击“生成预览”。</p>
-                <p className="muted small">预览不修改当前项目；确认应用后才会写入版本并标记针迹过期。</p>
+                <span className="studio-spinner" />
+                <p>正在根据当前参数计算并更新画布…</p>
               </div>
             )}
-          </div>
+          </section>
         </div>
 
-        <footer className="modal-foot">
-          <span className="muted small">支持预览、取消、确认应用；应用后可撤销并从版本面板回退。</span>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>关闭</Button>
+        <footer className="modal-foot simplify-drawer-foot">
+          <span className="muted small">取消会完整还原进入抽屉前的设计；应用后可通过撤销或版本历史回退。</span>
+          <Button variant="ghost" onClick={cancel}>取消</Button>
           <Button variant="gold" onClick={apply} disabled={busy || !preview}>
-            <Icon name="check" /> 应用简化
+            <Icon name="check" /> {busy ? '正在更新画布…' : '应用简化并关闭'}
           </Button>
         </footer>
-      </div>
+      </section>
     </div>
   );
 }

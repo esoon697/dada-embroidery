@@ -7,6 +7,8 @@ import { digitize } from './digitize.js';
 import { fnv1a64, newId } from './ids.js';
 import { pointInRings, ringsArea, ringsPerimeter } from './geometry.js';
 import type { Vec2 } from './units.js';
+import { computeStitchMetrics } from './metrics.js';
+import type { HoopProfile } from './hoop.js';
 
 export type QualityStatus = 'pass' | 'warn' | 'fail' | 'info';
 
@@ -30,6 +32,9 @@ export type QualityReport = {
   id: string;
   createdAt: string;
   name: string;
+  /** Plan identity this report was produced for (absent only in legacy reports). */
+  planId?: string;
+  inputDigest?: string;
   engine: { id: string; version: string };
   checks: QualityCheck[];
   metrics: {
@@ -45,6 +50,18 @@ export type QualityReport = {
     durationS: number;
     widthMm: number;
     heightMm: number;
+    /** Unified StitchMetrics values (same source as export/simplify/simulator). */
+    normalPathMm?: number;
+    jumpTravelMm?: number;
+    estimatedThreadMm?: number;
+    estimatedSeconds?: number;
+  };
+  /** Area used by fit-area and whether it came from a hoop, explicit area or the canvas. */
+  fitArea?: {
+    source: 'hoop' | 'canvas' | 'machine';
+    widthMm: number;
+    heightMm: number;
+    hoopId?: string;
   };
   score: number;
   passed: boolean;
@@ -63,6 +80,11 @@ export type QualityInput = {
   expectedFingerprint?: string;
   /** Optional hoop/machine area override in millimetres. */
   machineAreaMm?: { width: number; height: number };
+  /** Selected hoop/machine frame for fit-area; absent means canvas fallback (areaSource='canvas'). */
+  hoop?: HoopProfile;
+  /** When bound to a StitchPlanMeta, the report is written against that identity. */
+  planId?: string;
+  inputDigest?: string;
 };
 
 function stitchSequenceDigest(stitches: readonly Stitch[]): string {
@@ -119,46 +141,55 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   const { design, embroidery, stitches } = input;
   const colorBlocks = input.colorBlocks ?? [];
   const stats = computeStatistics(stitches, colorBlocks);
+  const unified = computeStitchMetrics(stitches, colorBlocks);
   const checks: QualityCheck[] = [];
   const bounds = sewingBounds(stitches);
+  const embroideryByDesignId = new Map(embroidery.objects.map((object) => [object.designObjectId, object]));
   const maxStitchLength = embroidery.objects.reduce(
     (max, object) => Math.max(max, object.parameters.maxStitchLengthMm),
     7,
   );
   const longStitchLocations: QualityLocation[] = [];
   const tinyStitchLocations: QualityLocation[] = [];
+  let longStitches = 0;
+  let tinyStitches = 0;
+  const perObjectThresholds: Array<{ objectId: string; maxStitchLengthMm: number; minStitchLengthMm: number }> = [];
+  for (const object of embroidery.objects) {
+    perObjectThresholds.push({
+      objectId: object.designObjectId,
+      maxStitchLengthMm: object.parameters.maxStitchLengthMm,
+      minStitchLengthMm: object.parameters.minStitchLengthMm,
+    });
+  }
   stitches.forEach((stitch, index) => {
     if (stitch.kind !== 'normal') return;
     const previous = findPreviousSewing(stitches, index);
     if (!previous) return;
+    const object = stitch.sourceObjectId ? embroideryByDesignId.get(stitch.sourceObjectId) : undefined;
+    const maxThreshold = object?.parameters.maxStitchLengthMm ?? maxStitchLength;
+    const minThreshold = object?.parameters.minStitchLengthMm ?? 0.4;
     const length = Math.hypot(stitch.x - previous.x, stitch.y - previous.y);
-    if (length > maxStitchLength + 0.5 && longStitchLocations.length < 8) {
-      longStitchLocations.push({
-        stitchIndex: index,
-        objectId: stitch.sourceObjectId,
-        note: `stitch ${index} · ${length.toFixed(2)} mm`,
-      });
+    if (length > maxThreshold + 0.05) {
+      longStitches += 1;
+      if (longStitchLocations.length < 8) {
+        longStitchLocations.push({
+          stitchIndex: index,
+          objectId: stitch.sourceObjectId,
+          note: `stitch ${index} · ${length.toFixed(2)} mm > ${maxThreshold.toFixed(2)} mm`,
+        });
+      }
     }
-    if (length < 0.4 && tinyStitchLocations.length < 8) {
-      tinyStitchLocations.push({
-        stitchIndex: index,
-        objectId: stitch.sourceObjectId,
-        note: `stitch ${index} · ${length.toFixed(2)} mm`,
-      });
+    if (length < minThreshold - 1e-6) {
+      tinyStitches += 1;
+      if (tinyStitchLocations.length < 8) {
+        tinyStitchLocations.push({
+          stitchIndex: index,
+          objectId: stitch.sourceObjectId,
+          note: `stitch ${index} · ${length.toFixed(2)} mm < ${minThreshold.toFixed(2)} mm`,
+        });
+      }
     }
   });
-  const longStitches = stitches.filter((stitch, index) => {
-    if (stitch.kind !== 'normal') return false;
-    const previous = findPreviousSewing(stitches, index);
-    if (!previous) return false;
-    return Math.hypot(stitch.x - previous.x, stitch.y - previous.y) > maxStitchLength + 0.5;
-  }).length;
-  const tinyStitches = stitches.filter((stitch, index) => {
-    if (stitch.kind !== 'normal') return false;
-    const previous = findPreviousSewing(stitches, index);
-    if (!previous) return false;
-    return Math.hypot(stitch.x - previous.x, stitch.y - previous.y) < 0.4;
-  }).length;
 
   checks.push({
     id: 'stitches-present',
@@ -203,12 +234,22 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     ...(longStitchLocations.length > 0 ? { locations: longStitchLocations } : {}),
   });
 
+  const minThresholdSummary = perObjectThresholds.length > 0
+    ? Math.min(...perObjectThresholds.map((row) => row.minStitchLengthMm))
+    : 0.4;
   checks.push({
     id: 'tiny-stitches',
     label: '过短针迹检查',
     status: tinyStitches === 0 ? 'pass' : tinyStitches > stats.normal * 0.05 ? 'warn' : 'pass',
-    detail: tinyStitches === 0 ? '没有 0.4 mm 以下的碎针' : `存在 ${tinyStitches} 个过短针迹（可能造成针孔密集）`,
-    metrics: { tinyStitches },
+    detail:
+      tinyStitches === 0
+        ? `没有低于对象最小针长阈值（最小 ${minThresholdSummary.toFixed(2)} mm）的碎针`
+        : `存在 ${tinyStitches} 个低于对象最小针长阈值的过短针迹（可能造成针孔密集）`,
+    metrics: {
+      tinyStitches,
+      minStitchLengthMm: minThresholdSummary,
+      perObjectThresholds: JSON.stringify(perObjectThresholds),
+    },
     ...(tinyStitchLocations.length > 0 ? { locations: tinyStitchLocations } : {}),
   });
 
@@ -238,7 +279,6 @@ export function runQualityChecks(input: QualityInput): QualityReport {
 
   // ---- Phase 5 professional Issue checks (all derived from geometry/parameters/stitches) ----
   const designById = new Map(design.objects.map((object) => [object.id, object]));
-  const embroideryByDesignId = new Map(embroidery.objects.map((object) => [object.designObjectId, object]));
   const SUPPORTED_STITCH_TYPES = new Set(['fill', 'tatami', 'satin', 'running']);
 
   const unsupportedTypes = embroidery.objects.filter((object) => !SUPPORTED_STITCH_TYPES.has(object.stitchType));
@@ -498,10 +538,20 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     ...(redundantTrimLocations.length > 0 ? { locations: redundantTrimLocations } : {}),
   });
 
-  const area = input.machineAreaMm ?? {
-    width: Math.min(design.canvas.widthMm, 400),
-    height: Math.min(design.canvas.heightMm, 400),
-  };
+  const areaSource: 'hoop' | 'machine' | 'canvas' = input.hoop ? 'hoop' : input.machineAreaMm ? 'machine' : 'canvas';
+  const area =
+    input.hoop
+      ? { width: input.hoop.widthMm, height: input.hoop.heightMm }
+      : input.machineAreaMm ?? {
+          width: design.canvas.widthMm,
+          height: design.canvas.heightMm,
+        };
+  const areaLabel =
+    areaSource === 'hoop'
+      ? `绣框「${input.hoop!.name}」`
+      : areaSource === 'machine'
+        ? '指定机器区域'
+        : '画布（未绑定机型）';
   const inside =
     bounds.count === 0 ||
     (bounds.minX >= -0.01 &&
@@ -513,11 +563,14 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     label: '绣框范围检查',
     status: inside ? 'pass' : 'fail',
     detail: inside
-      ? `图案 ${round(bounds.maxX - bounds.minX, 1)}×${round(bounds.maxY - bounds.minY, 1)} mm 在 ${area.width}×${area.height} mm 范围内`
-      : `图案超出 ${area.width}×${area.height} mm 绣框范围`,
+      ? `图案 ${round(bounds.maxX - bounds.minX, 1)}×${round(bounds.maxY - bounds.minY, 1)} mm 在 ${areaLabel} ${area.width}×${area.height} mm 范围内`
+      : `图案 ${round(bounds.maxX - bounds.minX, 1)}×${round(bounds.maxY - bounds.minY, 1)} mm 超出 ${areaLabel} ${area.width}×${area.height} mm 范围`,
     metrics: {
       widthMm: round(bounds.maxX - bounds.minX, 1),
       heightMm: round(bounds.maxY - bounds.minY, 1),
+      areaWidthMm: area.width,
+      areaHeightMm: area.height,
+      areaSource,
     },
   });
 
@@ -598,7 +651,9 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     id: newId('rep'),
     createdAt: new Date().toISOString(),
     name: input.name ?? design.metadata.name ?? 'Untitled',
-    engine: { id: 'builtin-digitizer', version: '0.1.0' },
+    ...(input.planId ? { planId: input.planId } : {}),
+    ...(input.inputDigest ? { inputDigest: input.inputDigest } : {}),
+    engine: { id: 'builtin-digitizer', version: '0.2.0' },
     checks,
     metrics: {
       stitchCount: stats.normal,
@@ -609,10 +664,20 @@ export function runQualityChecks(input: QualityInput): QualityReport {
       maxStitchMm: round(stats.normalLength.max, 2),
       tinyStitches,
       longStitches,
-      estimatedThreadM: estimateThreadMetres(stitches),
-      durationS: round((stats.normal / 850) * 60, 1),
+      estimatedThreadM: round(unified.estimatedThreadMm / 1000, 2),
+      durationS: round(unified.estimatedSeconds, 1),
       widthMm: round(bounds.maxX - bounds.minX, 1),
       heightMm: round(bounds.maxY - bounds.minY, 1),
+      normalPathMm: unified.normalPathMm,
+      jumpTravelMm: unified.jumpTravelMm,
+      estimatedThreadMm: unified.estimatedThreadMm,
+      estimatedSeconds: unified.estimatedSeconds,
+    },
+    fitArea: {
+      source: areaSource,
+      widthMm: area.width,
+      heightMm: area.height,
+      ...(input.hoop ? { hoopId: input.hoop.id } : {}),
     },
     score,
     passed: errors === 0,

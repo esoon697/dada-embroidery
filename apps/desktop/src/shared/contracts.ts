@@ -4,8 +4,12 @@ import type {
   ColorBlock,
   DesignDocument,
   EmbroideryDocument,
+  EmbroideryFileFormat,
   EngineCapabilities,
   EngineRunMeta,
+  ExportReadiness,
+  ExportRecord,
+  HoopProfile,
   PathObject,
   ProjectSnapshot,
   ProjectWarning,
@@ -13,11 +17,10 @@ import type {
   SimplifyOptions,
   SimplifySummary,
   Stitch,
+  StitchPlanMeta,
   StitchStatistics,
   ValidationIssue,
 } from '@aemb/core';
-
-export type ViewId = 'home' | 'design' | 'digitize' | 'editor' | 'simulate' | 'machine' | 'export';
 
 export type NewProjectOptions = {
   name: string;
@@ -89,7 +92,20 @@ export type ImageTraceOptions = {
   crop: ImageCrop;
   marginMm: number;
   scalePercent: number;
+  /** 0 = coarsest, 100 = keeps the most outline points. */
+  detail?: number;
+  /** Drop traced regions whose longest side is below this many millimetres. */
+  ignoreSpecksMm?: number;
+  /** Snap traced fills to the Brother PEC palette. */
+  useBrotherColors?: boolean;
+  /** Keep thin low-area regions (with a low tracing threshold and running stitch suggestion). */
+  thinLinesToStitches?: boolean;
 };
+
+export type PickedDesignFile =
+  | ({ kind: 'image' } & ImageSourcePayload)
+  | { kind: 'svg'; fileName: string; text: string }
+  | { kind: 'embroidery'; fileName: string; format: EmbroideryFileFormat; dataBase64: string };
 
 export type TraceImagePayload = {
   source: ImageSourcePayload;
@@ -168,8 +184,13 @@ export type SimplifyPreviewResult = {
 };
 
 export type ExportDstPayload = {
-  stitches: Stitch[];
+  /** Full project snapshot; host re-evaluates export readiness through ExportService. */
+  project: ProjectSnapshot;
+  plan?: StitchPlanMeta | null;
+  quality?: QualityReport | null;
   name: string;
+  /** Optional pre-selected target path (mostly for tests/host adapters). */
+  savePath?: string | null;
 };
 
 export type ExportResultDto = {
@@ -180,6 +201,8 @@ export type ExportResultDto = {
   verified: boolean;
   verification: string[];
   warnings: string[];
+  record?: ExportRecord | null;
+  readiness?: ExportReadiness;
 };
 
 export type ExportReportPayload = {
@@ -193,6 +216,7 @@ export type RecoveryEntry = {
   savedAt: string;
   name: string;
   filePath: string | null;
+  /** Draft metadata/project structure; versions and undo stacks are never included. */
   project: ProjectSnapshot;
 };
 
@@ -221,6 +245,8 @@ export type AembApi = {
     removeRecent(filePath: string): Promise<RecentEntry[]>;
   };
   design: {
+    /** Unified picker: detects image / SVG / embroidery files by signature then extension. */
+    pickDesignFile(): Promise<PickedDesignFile | null>;
     pickSvg(): Promise<ImportSvgPayload | null>;
     importSvg(payload: ImportSvgPayload): Promise<ImportSvgResult>;
     pickImageSource(): Promise<ImageSourcePayload | null>;
@@ -243,6 +269,9 @@ export type AembApi = {
       checkDeterminism: boolean;
       expectedFingerprint?: string;
       machineAreaMm?: { width: number; height: number };
+      hoop?: HoopProfile;
+      planId?: string;
+      inputDigest?: string;
     }): Promise<QualityReport>;
   };
   exporter: {

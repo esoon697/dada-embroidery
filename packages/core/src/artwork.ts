@@ -1,0 +1,102 @@
+import { newId } from './ids.js';
+
+export const ARTWORK_CATALOG_SCHEMA_VERSION = 1;
+
+export type ArtworkSourceKind = 'ai' | 'image' | 'svg' | 'reference' | 'sample' | 'embroidery';
+export type ArtworkSourceRole = 'production' | 'reference';
+export type ArtworkSourceStatus = 'processing' | 'ready' | 'error';
+export type ArtworkCommitMode = 'create' | 'append' | 'replace' | 'update';
+
+export type ArtworkAdoptionRecord = {
+  revisionId: string;
+  /** Design revision stamped when this source was adopted. */
+  revision: number;
+  objectIds: string[];
+  candidateDigest: string;
+  adoptedAt: string;
+};
+
+export type ArtworkSourceRecord = {
+  id: string;
+  name: string;
+  kind: ArtworkSourceKind;
+  role: ArtworkSourceRole;
+  status: ArtworkSourceStatus;
+  createdAt: string;
+  updatedAt: string;
+  error?: string;
+  candidateDigest?: string | null;
+  adopted?: ArtworkAdoptionRecord | null;
+  promptHash?: string;
+  provider?: string;
+  model?: string;
+  fileName?: string;
+};
+
+export type ConversionRecord = {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  sourceRevisionId: string;
+  createdAt: string;
+  mode: ArtworkCommitMode;
+  createdObjectIds: string[];
+  updatedObjectIds: string[];
+  removedObjectIds: string[];
+  manualAffectedObjectIds: string[];
+  toolVersion: string;
+};
+
+export type ArtworkCatalog = {
+  schemaVersion: typeof ARTWORK_CATALOG_SCHEMA_VERSION;
+  sources: ArtworkSourceRecord[];
+  conversions: ConversionRecord[];
+  revision: number;
+  updatedAt?: string;
+};
+
+export function createEmptyArtworkCatalog(): ArtworkCatalog {
+  return {
+    schemaVersion: ARTWORK_CATALOG_SCHEMA_VERSION,
+    sources: [],
+    conversions: [],
+    revision: 0,
+  };
+}
+
+/** Insert or replace a source metadata record (payload and candidate stay in the live workspace). */
+export function upsertArtworkSourceRecord(
+  catalog: ArtworkCatalog,
+  record: ArtworkSourceRecord,
+): ArtworkCatalog {
+  const sources = catalog.sources.some((item) => item.id === record.id)
+    ? catalog.sources.map((item) => (item.id === record.id ? { ...record } : item))
+    : [...catalog.sources, { ...record }];
+  return { ...catalog, sources, revision: catalog.revision + 1, updatedAt: new Date().toISOString() };
+}
+
+/** Append a conversion record without mutating the input catalog. */
+export function appendConversionRecord(
+  catalog: ArtworkCatalog,
+  input: Omit<ConversionRecord, 'id' | 'createdAt'>,
+): { catalog: ArtworkCatalog; record: ConversionRecord } {
+  const record: ConversionRecord = {
+    ...input,
+    id: newId('conv'),
+    createdAt: new Date().toISOString(),
+  };
+  return {
+    record,
+    catalog: {
+      ...catalog,
+      conversions: [...catalog.conversions, record].slice(-200),
+      revision: catalog.revision + 1,
+      updatedAt: record.createdAt,
+    },
+  };
+}
+
+/** Union of several source adoption records, used when a commit preview spans multiple sources. */
+export function adoptedObjectIds(record: ArtworkSourceRecord | null | undefined): string[] {
+  return record?.adopted?.objectIds ? [...record.adopted.objectIds] : [];
+}

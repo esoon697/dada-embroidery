@@ -114,8 +114,13 @@ export function ringAreaAbs(ring: readonly Vec2[]): number {
 
 export function ringsArea(rings: readonly (readonly Vec2[])[]): number {
   if (rings.length === 0) return 0;
-  const outer = rings[0] as readonly Vec2[];
-  let area = ringAreaAbs(outer);
+  // Outer rings are normally positive and holes negative. If every ring has the
+  // same winding (e.g. flattenRingSets of disjoint regions), treat them all as
+  // outer rings and sum their absolute areas instead of subtracting "holes".
+  const signed = rings.map((ring) => ringSignedArea(ring));
+  const allSameWinding = signed.every((area) => area >= 0) || signed.every((area) => area <= 0);
+  if (allSameWinding) return signed.reduce((sum, area) => sum + Math.abs(area), 0);
+  let area = ringAreaAbs(rings[0] as readonly Vec2[]);
   for (let i = 1; i < rings.length; i += 1) {
     area -= ringAreaAbs(rings[i] as readonly Vec2[]);
   }

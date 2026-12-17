@@ -15,6 +15,7 @@ const api: AembApi = {
     removeRecent: (filePath) => ipcRenderer.invoke('project:removeRecent', filePath),
   },
   design: {
+    pickDesignFile: () => ipcRenderer.invoke('design:pickDesignFile'),
     pickSvg: () => ipcRenderer.invoke('design:pickSvg'),
     importSvg: (payload) => ipcRenderer.invoke('design:importSvg', payload),
     pickImageSource: () => ipcRenderer.invoke('design:pickImageSource'),

@@ -23,31 +23,23 @@ import type {
   ImportSvgResult,
   MenuAction,
   OpenProjectResult,
+  PickedDesignFile,
   RecentEntry,
   RecoveryEntry,
   SaveProjectResult,
   SaveReportResult,
-  SimplifyMetrics,
   SimplifyPreviewPayload,
   SimplifyPreviewResult,
   TraceImagePayload,
 } from '../shared/contracts';
 import {
   BuiltinDigitizerAdapter,
-  applySimplify,
-  createAsset,
   createEmptyProject,
   createSyntheticDesignProvider,
-  digitize,
-  formatDstVerificationLines,
-  importSvg,
+  detectDesignFile,
   newId,
   PROJECT_SCHEMA_VERSION,
-  rasterToObjects,
   refreshManifest,
-  rgbToHex,
-  runQualityChecks,
-  verifyDstRoundTrip,
   type AiDesignRequest,
   type ColorBlock,
   type DesignDocument,
@@ -57,6 +49,15 @@ import {
   type RgbaImage,
   type Stitch,
 } from '@aemb/core';
+import {
+  ExportService,
+  VerificationService,
+  generateAiCandidates,
+  importSvgDesign,
+  traceRasterImage,
+  validateImageSource as validateDesignImageSource,
+} from '../application/index';
+import { buildSimplifyPreview } from '../application/SimplifyService';
 
 const STORAGE_KEY = 'aemb.preview.projects.v1';
 const RECOVERY_KEY = 'aemb.preview.recovery.v1';
@@ -154,14 +155,7 @@ async function dataUrlToRgba(dataUrl: string): Promise<{ raster: RgbaImage; widt
 }
 
 function validateSource(source: ImageSourcePayload): void {
-  if (!source || typeof source !== 'object') throw new Error('图片来源缺失，请重新选择图片。');
-  if (typeof source.dataBase64 !== 'string' || source.dataBase64.length === 0) {
-    throw new Error('图片数据为空，请重新选择图片。');
-  }
-  if (source.dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
-  if (!/^image\/(png|jpe?g|webp)$/i.test(source.mime ?? '')) {
-    throw new Error(`不支持的图片类型：${source.mime || 'unknown'}（支持 PNG/JPEG/WebP）。`);
-  }
+  validateDesignImageSource(source);
 }
 
 function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -196,7 +190,7 @@ const provider = createSyntheticDesignProvider();
 const api: AembApi = {
   app: {
     info: async (): Promise<AppInfo> => ({
-      version: '0.1.0 · 浏览器预览',
+      version: '0.2.0 · 浏览器预览',
       electron: 'n/a',
       chrome: navigator.userAgent,
       node: 'n/a',
@@ -242,7 +236,7 @@ const api: AembApi = {
       createEmptyProject({
         id: newId('prj'),
         name: assertName(options?.name, '未命名设计'),
-        appVersion: '0.1.0',
+        appVersion: '0.2.0',
         widthMm: Math.max(20, Math.min(600, Number(options?.widthMm) || 120)),
         heightMm: Math.max(20, Math.min(600, Number(options?.heightMm) || 120)),
       }),
@@ -277,6 +271,27 @@ const api: AembApi = {
     },
   },
   design: {
+    pickDesignFile: async (): Promise<PickedDesignFile | null> => {
+      const file = await fileFromPicker('image/png,image/jpeg,image/webp,image/bmp,image/svg+xml,.png,.jpg,.jpeg,.webp,.bmp,.svg,.dst,.pes,.pec,.exp,.jef');
+      if (!file) return null;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (bytes.length > 90_000_000) throw new Error('文件过大（上限约 90 MB），请先缩小文件。');
+      const detection = detectDesignFile(file.name, bytes);
+      const dataUrl = await readFileAsDataUrl(file);
+      const dataBase64 = dataUrl.split(',')[1] ?? '';
+      if (detection.kind === 'image') {
+        if (dataBase64.length > 60_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
+        const { widthPx, heightPx } = await dataUrlToRgba(`data:${detection.mime};base64,${dataBase64}`);
+        return { kind: 'image', fileName: file.name, mime: detection.mime, dataBase64, widthPx, heightPx };
+      }
+      if (detection.kind === 'svg') {
+        return { kind: 'svg', fileName: file.name, text: await file.text() };
+      }
+      if (detection.kind === 'embroidery') {
+        return { kind: 'embroidery', fileName: file.name, format: detection.format, dataBase64 };
+      }
+      throw new Error('未识别的文件格式。支持 PNG/JPEG/WebP/BMP、SVG、DST、PES、PEC、EXP、JEF。');
+    },
     pickSvg: async (): Promise<ImportSvgPayload | null> => {
       const file = await fileFromPicker('.svg,image/svg+xml');
       if (!file) return null;
@@ -287,13 +302,7 @@ const api: AembApi = {
         text: await file.text(),
       };
     },
-    importSvg: async (payload): Promise<ImportSvgResult> => {
-      const result = importSvg(payload.text, {
-        canvasWidthMm: payload.canvasWidthMm,
-        canvasHeightMm: payload.canvasHeightMm,
-      });
-      return { objects: result.objects, warnings: result.warnings };
-    },
+    importSvg: async (payload): Promise<ImportSvgResult> => importSvgDesign(payload),
     pickImageSource: async (): Promise<ImageSourcePayload | null> => {
       const file = await fileFromPicker('image/png,image/jpeg,image/webp');
       if (!file) return null;
@@ -308,57 +317,12 @@ const api: AembApi = {
       const source = payload?.source;
       validateSource(source);
       const decoded = await dataUrlToRgba(`data:${source.mime};base64,${source.dataBase64}`);
-      if (decoded.widthPx !== source.widthPx || decoded.heightPx !== source.heightPx) {
-        throw new Error('图片源尺寸与解码结果不一致，请重新选择图片。');
-      }
-      const rawOptions = payload.options ?? ({} as TraceImagePayload['options']);
-      const crop = rawOptions.crop ?? { x: 0, y: 0, width: 1, height: 1 };
-      const options = {
-        maxColors: Math.round(clampNumber(rawOptions.maxColors, 8, 2, 16)),
-        removeBackground: rawOptions.removeBackground !== false,
-        backgroundTolerance: clampNumber(rawOptions.backgroundTolerance, 18, 0, 120),
-        marginMm: clampNumber(rawOptions.marginMm, 5, 0, 30),
-        scalePercent: clampNumber(rawOptions.scalePercent, 100, 10, 100),
-        crop: {
-          x: clampNumber(crop.x, 0, 0, 1),
-          y: clampNumber(crop.y, 0, 0, 1),
-          width: clampNumber(crop.width, 1, 0.02, 1),
-          height: clampNumber(crop.height, 1, 0.02, 1),
-        },
-      };
-      const asset = createAsset({
-        kind: 'import-image',
-        mime: source.mime,
-        dataBase64: source.dataBase64,
+      return traceRasterImage({
+        payload,
+        raster: decoded.raster,
         widthPx: decoded.widthPx,
         heightPx: decoded.heightPx,
-        fileName: source.fileName,
       });
-      const traced = rasterToObjects(decoded.raster, {
-        assetId: asset.id,
-        canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
-        canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
-        maxColors: options.maxColors,
-        marginMm: options.marginMm,
-        scalePercent: options.scalePercent,
-        crop: options.crop,
-        quantize: {
-          removeBackground: options.removeBackground,
-          backgroundTolerance: options.backgroundTolerance,
-        },
-      });
-      return {
-        objects: traced.objects,
-        warnings: traced.warnings,
-        assetId: asset.id,
-        widthPx: decoded.widthPx,
-        heightPx: decoded.heightPx,
-        asset,
-        palette: traced.quantized.palette.map((color) => rgbToHex(color)),
-        croppedWidthPx: traced.quantized.width,
-        croppedHeightPx: traced.quantized.height,
-        options,
-      };
     },
   },
   ai: {
@@ -367,26 +331,17 @@ const api: AembApi = {
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
         throw new Error('请先描述想要的设计。');
       }
-      const count = Math.round(clampNumber(payload?.count, 3, 1, 4));
       activeAiController?.abort(new Error('AI generation superseded'));
       const controller = new AbortController();
       activeAiController = controller;
       try {
-        const candidates: AiGenerateResult[] = [];
-        for (let variation = 0; variation < count; variation += 1) {
-          if (controller.signal.aborted) throw abortError('AI generation cancelled');
-          // Yield so a cancel click can be processed between candidates.
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          if (controller.signal.aborted) throw abortError('AI generation cancelled');
-          const result = await provider.generate({ ...request, variation }, controller.signal);
-          const imported = importSvg(result.svg, {
-            canvasWidthMm: Math.max(20, Number(request.canvas?.widthMm) || 120),
-            canvasHeightMm: Math.max(20, Number(request.canvas?.heightMm) || 120),
-            fallbackColors: result.palette.length > 0 ? result.palette : undefined,
-          });
-          candidates.push({ result, objects: imported.objects, warnings: imported.warnings, variation });
-        }
-        return candidates;
+        return await generateAiCandidates({
+          provider,
+          request,
+          count: Number(payload?.count) || 3,
+          signal: controller.signal,
+          yieldBetween: true,
+        });
       } catch (error) {
         if (controller.signal.aborted) throw abortError('AI generation cancelled');
         throw error;
@@ -436,42 +391,14 @@ const api: AembApi = {
         if (activeController === controller) activeController = null;
       }
     },
-    simplifyPreview: async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
-      if (!payload?.design || !payload?.embroidery) throw new Error('简化预览缺少设计或刺绣数据。');
-      const simplified = applySimplify(payload.design, payload.embroidery, payload.options);
-      const beforeRun = digitize({ design: payload.design, embroidery: payload.embroidery });
-      const afterRun = digitize({ design: simplified.design, embroidery: simplified.embroidery });
-      const toMetrics = (
-        stats: typeof beforeRun.stats,
-        warnings: string[],
-        objectCount: number,
-        threadCount: number,
-      ): SimplifyMetrics => ({
-        stitchCount: stats.total,
-        normalStitches: stats.normal,
-        trimCount: stats.trim,
-        colorChanges: stats.colorChanges,
-        colorBlocks: stats.colorBlocks,
-        estimatedSeconds: Math.round((stats.total / 14 + stats.stops * 2 + stats.travelMm / 40) * 10) / 10,
-        objectCount,
-        threadCount,
-        warnings,
-      });
-      return {
-        design: simplified.design,
-        embroidery: simplified.embroidery,
-        summary: simplified.summary,
-        before: toMetrics(beforeRun.stats, beforeRun.warnings, payload.design.objects.length, payload.embroidery.threadPalette.length),
-        after: toMetrics(afterRun.stats, afterRun.warnings, simplified.design.objects.length, simplified.embroidery.threadPalette.length),
-      };
-    },
+    simplifyPreview: async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => buildSimplifyPreview(payload),
     cancel: async () => {
       engine.cancel();
       activeController?.abort();
       activeController = null;
     },
     quality: async (input) =>
-      runQualityChecks({
+      VerificationService.check({
         design: input.design as DesignDocument,
         embroidery: input.embroidery as EmbroideryDocument,
         stitches: input.stitches as Stitch[],
@@ -479,26 +406,40 @@ const api: AembApi = {
         checkDeterminism: input.checkDeterminism,
         expectedFingerprint: input.expectedFingerprint,
         machineAreaMm: input.machineAreaMm,
+        hoop: input.hoop,
+        planId: input.planId,
+        inputDigest: input.inputDigest,
       }),
   },
   exporter: {
     dst: async (payload): Promise<ExportResultDto> => {
-      const stitches = payload.stitches ?? [];
-      if (stitches.length === 0) throw new Error('没有针迹可导出，请先生成针迹。');
-      const exported = engine.export(stitches, 'dst');
-      const name = `${assertName(payload.name, 'embroidery').replace(/[\\/:*?"<>|]/g, '_')}.dst`;
-      download(name, 'application/octet-stream', new Uint8Array(exported.bytes).buffer);
-      const report = verifyDstRoundTrip(exported.bytes, stitches);
+      const service = new ExportService({
+        download: {
+          download: (fileName, mime, bytes) => {
+            download(fileName, mime, new Uint8Array(bytes).buffer);
+            return `浏览器下载/${fileName}`;
+          },
+        },
+      });
+      const outcome = await service.exportDstInMemory({
+        project: payload.project,
+        plan: payload.plan,
+        quality: payload.quality,
+        suggestedName: payload.name ?? 'embroidery',
+      });
       return {
-        saved: true,
-        filePath: `浏览器下载/${name}`,
-        bytes: exported.bytes.length,
-        stitchCount: exported.stitchCount,
-        verified: report.ok,
-        verification: formatDstVerificationLines(report),
-        warnings: [...exported.warnings, ...report.problems],
+        saved: outcome.saved,
+        filePath: outcome.filePath,
+        bytes: outcome.bytes,
+        stitchCount: outcome.stitchCount,
+        verified: outcome.verified,
+        verification: outcome.verification,
+        warnings: outcome.warnings,
+        record: outcome.record,
+        readiness: outcome.readiness,
       };
     },
+
     report: async (payload): Promise<SaveReportResult> => {
       const name = `${assertName(payload.suggestedName, 'quality-report').replace(/[\\/:*?"<>|]/g, '_')}.json`;
       download(name, 'application/json', payload.json);

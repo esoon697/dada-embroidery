@@ -1,6 +1,6 @@
 {
   "name": "@aemb/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "AI embroidery desktop shell",
   "author": "AI Embroidery",
@@ -17,7 +17,7 @@
     "dist": "npm run build && electron-builder --win"
   },
   "dependencies": {
-    "@aemb/core": "0.1.0",
+    "@aemb/core": "0.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -61,11 +61,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "AI-Embroidery-${version}-${arch}.${ext}"

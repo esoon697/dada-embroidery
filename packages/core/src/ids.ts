@@ -1,6 +1,6 @@
 let sequence = 0;
 
-const PREFIXES = ['prj', 'obj', 'emb', 'st', 'ast', 'ver', 'job', 'rep', 'run', 'ai'] as const;
+const PREFIXES = ['prj', 'obj', 'emb', 'st', 'ast', 'ver', 'job', 'rep', 'run', 'ai', 'plan', 'exp', 'conv', 'src', 'cand', 'msg'] as const;
 export type IdPrefix = (typeof PREFIXES)[number];
 
 export function newId(prefix: IdPrefix): string {

@@ -1,6 +1,11 @@
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import type { DesignDocument } from './design.js';
-import { createDesignDocument } from './design.js';
+import {
+  DESIGN_SCHEMA_VERSION,
+  createDesignDocument,
+  stripDesignAssetPayloads,
+  assetMetadataOf,
+} from './design.js';
 import type { EmbroideryDocument } from './embroidery.js';
 import { EMBROIDERY_SCHEMA_VERSION, createEmbroideryDocument } from './embroidery.js';
 import type { ColorBlock, Stitch, StitchKind } from './stitch.js';
@@ -8,17 +13,22 @@ import { computeStatistics } from './stitch.js';
 import { fnv1a64 } from './ids.js';
 import type { EngineRunMeta, ValidationIssue } from './engine.js';
 import type { QualityReport } from './quality.js';
+import type { ExportRecord, PlanStatus, StitchPlanMeta } from './plan.js';
+import { CURRENT_HASH_VERSION, evaluatePlanStatus } from './plan.js';
 
 export const PROJECT_FORMAT = 'aemb-project';
-export const PROJECT_SCHEMA_VERSION = 1;
-export const PROJECT_RUNTIME_SCHEMA_VERSION = 1;
+export const PROJECT_SCHEMA_VERSION = 2;
+export const PROJECT_LEGACY_SCHEMA_VERSION = 1;
+export const PROJECT_RUNTIME_SCHEMA_VERSION = 2;
 export const PROJECT_VERSION_SCHEMA_VERSION = 1;
+export const STITCH_FILE_SCHEMA_VERSION = 1;
 
 export const PROJECT_ENTRY = {
   manifest: 'manifest.json',
   design: 'design.json',
   embroidery: 'embroidery.json',
   stitches: 'stitches.json',
+  plan: 'plan.json',
   runtime: 'runtime.json',
   versions: 'history/versions.json',
   checksums: 'checksums.json',
@@ -39,6 +49,7 @@ export type ProjectManifest = {
   objectCount: number;
   stitchCount: number;
   colorBlocks?: number;
+  colorChanges?: number;
 };
 
 export type StitchFile = {
@@ -60,19 +71,26 @@ export type QualityReportFile = {
 };
 
 export type ProjectRuntimeState = {
-  schemaVersion: typeof PROJECT_RUNTIME_SCHEMA_VERSION;
+  schemaVersion: number;
   run: EngineRunMeta | null;
   quality: QualityReport | null;
   validation: ValidationIssue[];
   warnings: string[];
-  /** True when design/parameters were edited after the last successful digitize. */
+  /** Derived compatibility flag from old projects only; never used for freshness. */
   stitchesStale?: boolean;
+  /** Authoritative current stitch plan identity. */
+  plan?: StitchPlanMeta | null;
+  /** Current-plan and historical export records. */
+  exports?: ExportRecord[];
+  /** Selected hoop / machine frame for fit-area checks (optional). */
+  selectedHoopId?: string | null;
+  machineName?: string | null;
 };
 
 /**
- * Design/embroidery snapshot for rollback. Stitches are intentionally not
- * duplicated here: the deterministic engine regenerates them from the version
- * parameters, keeping the file much smaller than full project snapshots.
+ * Lightweight design/embroidery snapshot for rollback. Asset payloads and
+ * stitches are intentionally not duplicated: versions only keep asset
+ * references and deterministic stitches are regenerated from parameters.
  */
 export type ProjectVersion = {
   schemaVersion: typeof PROJECT_VERSION_SCHEMA_VERSION;
@@ -81,6 +99,7 @@ export type ProjectVersion = {
   createdAt: string;
   design: DesignDocument;
   embroidery: EmbroideryDocument;
+  assetRefs?: string[];
 };
 
 export type ProjectSnapshot = {
@@ -90,9 +109,7 @@ export type ProjectSnapshot = {
   stitches: Stitch[];
   colorBlocks: ColorBlock[];
   reports: QualityReportFile[];
-  /** Last engine/quality metadata, persisted in runtime.json so reopening a project does not lose audit data. */
   runtime?: ProjectRuntimeState;
-  /** Design-level history used by the version panel; persisted in history/versions.json. */
   versions?: ProjectVersion[];
 };
 
@@ -102,24 +119,40 @@ export type LoadedProject = {
   project: ProjectSnapshot;
   warnings: ProjectWarning[];
   files: string[];
+  /** Schema version actually read from the package (1 = legacy, 2 = current). */
+  sourceSchemaVersion?: number;
+};
+
+export type ProjectPlanFile = {
+  schemaVersion: number;
+  plan: StitchPlanMeta | null;
+  qualityReportId: string | null;
+  exports: ExportRecord[];
 };
 
 const STITCH_KINDS: StitchKind[] = ['normal', 'jump', 'trim', 'color-change', 'stop', 'end'];
+const LEGACY_STITCH_KINDS: StitchKind[] = STITCH_KINDS;
 
 function base64ToBytes(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+  if (typeof atob === 'function') {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  return new Uint8Array(Buffer.from(base64, 'base64'));
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  if (typeof btoa === 'function') {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
   }
-  return btoa(binary);
+  return Buffer.from(bytes).toString('base64');
 }
 
 function extensionForMime(mime: string): string {
@@ -137,7 +170,7 @@ export function encodeStitchFile(
 ): StitchFile {
   const index = new Map<StitchKind, number>(STITCH_KINDS.map((kind, i) => [kind, i]));
   return {
-    schemaVersion: PROJECT_SCHEMA_VERSION,
+    schemaVersion: STITCH_FILE_SCHEMA_VERSION,
     engine,
     units: 'mm',
     origin: 'top-left',
@@ -158,7 +191,9 @@ export function encodeStitchFile(
 }
 
 export function decodeStitchFile(file: StitchFile): { stitches: Stitch[]; colorBlocks: ColorBlock[] } {
-  const kinds = file.kinds && file.kinds.length > 0 ? file.kinds : STITCH_KINDS;
+  // Version 1 files used a different kind order (color-change before trim);
+  // tolerate it so legacy .aemb packages keep decoding correctly.
+  const kinds = file.kinds && file.kinds.length > 0 ? file.kinds : LEGACY_STITCH_KINDS;
   const stitches = file.data.map((row) => {
     const [x, y, kindIndex, sourceObjectId, role] = row;
     const kind = kinds[kindIndex] ?? 'normal';
@@ -175,31 +210,71 @@ function round(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
+function lightweightVersion(version: ProjectVersion): ProjectVersion {
+  const design = stripDesignAssetPayloads(version.design);
+  design.revision = version.design.revision ?? 0;
+  return {
+    schemaVersion: PROJECT_VERSION_SCHEMA_VERSION,
+    id: version.id,
+    label: version.label,
+    createdAt: version.createdAt,
+    design,
+    embroidery: structuredClone(version.embroidery),
+    assetRefs: version.assetRefs ?? Object.keys(version.design.assets ?? {}).sort(),
+  };
+}
+
 export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
+  const design = stripDesignAssetPayloads(project.design);
+  design.revision = project.design.revision ?? 0;
+  // Binary payloads are written once, under assets/<id>.<ext>.
   for (const asset of Object.values(project.design.assets)) {
+    if (asset.dataBase64 === undefined) continue;
     const bytes = base64ToBytes(asset.dataBase64);
     files[`${PROJECT_ENTRY.assetsDir}${asset.id}.${extensionForMime(asset.mime)}`] = bytes;
   }
-  files[PROJECT_ENTRY.manifest] = strToU8(JSON.stringify(project.manifest, null, 2));
-  files[PROJECT_ENTRY.design] = strToU8(JSON.stringify(project.design, null, 2));
+  const stats = computeStatistics(project.stitches, project.colorBlocks);
+  const manifest: ProjectManifest = {
+    ...project.manifest,
+    schemaVersion: PROJECT_SCHEMA_VERSION,
+    assetCount: Object.keys(project.design.assets).length,
+    objectCount: project.design.objects.length,
+    stitchCount: stats.normal,
+    colorBlocks: stats.colorBlocks,
+    colorChanges: stats.colorChanges,
+  };
+  files[PROJECT_ENTRY.manifest] = strToU8(JSON.stringify(manifest, null, 2));
+  const designFile = { ...design, assetRefs: Object.keys(design.assets).sort() };
+  files[PROJECT_ENTRY.design] = strToU8(JSON.stringify(designFile, null, 2));
   files[PROJECT_ENTRY.embroidery] = strToU8(JSON.stringify(project.embroidery, null, 2));
   files[PROJECT_ENTRY.stitches] = strToU8(
     JSON.stringify(
       encodeStitchFile(project.stitches, project.colorBlocks, {
-        id: project.runtime?.run?.engineId ?? 'builtin-digitizer',
-        version: project.runtime?.run?.engineVersion ?? '0.1.0',
-        fingerprint: project.runtime?.run?.fingerprint ?? project.manifest.id,
+        id: project.runtime?.run?.engineId ?? project.runtime?.plan?.engine.id ?? 'builtin-digitizer',
+        version: project.runtime?.run?.engineVersion ?? project.runtime?.plan?.engine.version ?? '0.2.0',
+        fingerprint: project.runtime?.plan?.fingerprint ?? project.runtime?.run?.fingerprint ?? project.manifest.id,
       }),
     ),
   );
+  const planFile: ProjectPlanFile = {
+    schemaVersion: PROJECT_SCHEMA_VERSION,
+    plan: project.runtime?.plan ?? null,
+    qualityReportId: project.runtime?.quality?.id ?? null,
+    exports: project.runtime?.exports ?? [],
+  };
+  files[PROJECT_ENTRY.plan] = strToU8(JSON.stringify(planFile, null, 2));
   if (project.runtime) {
-    files[PROJECT_ENTRY.runtime] = strToU8(JSON.stringify(project.runtime, null, 2));
+    const { plan: _plan, exports: _exports, ...runtimeRest } = project.runtime;
+    files[PROJECT_ENTRY.runtime] = strToU8(
+      JSON.stringify({ ...runtimeRest, schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION }, null, 2),
+    );
   }
-  if (project.versions && project.versions.length > 0) {
-    files[PROJECT_ENTRY.versions] = strToU8(JSON.stringify(project.versions, null, 2));
+  const versions = (project.versions ?? []).slice(-60).map(lightweightVersion);
+  if (versions.length > 0) {
+    files[PROJECT_ENTRY.versions] = strToU8(JSON.stringify(versions, null, 2));
   }
-  for (const report of project.reports) {
+  for (const report of project.reports.slice(-20)) {
     files[`${PROJECT_ENTRY.reportsDir}${report.id}.json`] = strToU8(JSON.stringify(report, null, 2));
   }
   files[PROJECT_ENTRY.readme] = strToU8(
@@ -209,7 +284,8 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       `name=${project.manifest.name}`,
       `created=${project.manifest.createdAt}`,
       '',
-      'This package stores editable design objects, embroidery parameters and generated stitches.',
+      'This package stores editable design objects, embroidery parameters, the current stitch plan and generated stitches.',
+      'Binary assets are stored once under assets/<id>.<ext>; design.json and history/versions.json only keep asset references.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
       'Unknown future schema versions are refused instead of silently converted.',
     ].join('\n'),
@@ -225,6 +301,36 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
 
 export function encodeProject(project: ProjectSnapshot): Uint8Array {
   return zipSync(buildProjectFiles(project), { level: 6 });
+}
+
+function legacyPlanFromRuntime(
+  manifest: ProjectManifest,
+  runtime: ProjectRuntimeState,
+  design: DesignDocument,
+  stitches: readonly Stitch[],
+  colorBlocks: readonly ColorBlock[],
+): StitchPlanMeta | null {
+  if (runtime.plan) return runtime.plan;
+  const run = runtime.run;
+  if (!run) return null;
+  return {
+    id: `plan_legacy_${manifest.id}`,
+    projectId: manifest.id,
+    revision: design.revision ?? 0,
+    hashVersion: 1,
+    inputDigest: run.inputDigest || run.fingerprint || 'legacy',
+    fingerprint: run.fingerprint || run.inputDigest || 'legacy',
+    engine: { id: run.engineId || 'builtin-digitizer', version: run.engineVersion || '0.1.0' },
+    createdAt: run.startedAt || new Date().toISOString(),
+    counts: {
+      total: stitches.length,
+      normal: stitches.filter((stitch) => stitch.kind === 'normal').length,
+      colorBlocks: colorBlocks.length,
+      colorChanges: stitches.filter((stitch) => stitch.kind === 'color-change').length,
+    },
+    durationMs: run.durationMs,
+    legacy: true,
+  };
 }
 
 export function decodeProject(bytes: Uint8Array): LoadedProject {
@@ -246,10 +352,17 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       `Project schemaVersion ${manifest.schemaVersion} is newer than this app supports (${PROJECT_SCHEMA_VERSION}). Update the app instead of converting.`,
     );
   }
-  if (manifest.schemaVersion < 1) {
+  if (manifest.schemaVersion < PROJECT_LEGACY_SCHEMA_VERSION) {
     throw new Error(
       `Project schemaVersion ${manifest.schemaVersion} is invalid or too old; no migration path is registered for it.`,
     );
+  }
+  const sourceSchemaVersion = manifest.schemaVersion;
+  if (sourceSchemaVersion === PROJECT_LEGACY_SCHEMA_VERSION) {
+    warnings.push({
+      code: 'legacy-schema-v1',
+      message: 'Project was saved with schema v1; it can be edited and will be saved as v2 (legacy stitch plan requires re-digitizing before export).',
+    });
   }
 
   const checksumBytes = unzipped[PROJECT_ENTRY.checksums];
@@ -291,20 +404,25 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   if (!stitchFile || !Array.isArray(stitchFile.data)) {
     throw new Error('Project stitches.json is malformed: stitch data is missing.');
   }
-  if (design.schemaVersion !== PROJECT_SCHEMA_VERSION) {
-    throw new Error(`Design schemaVersion ${String(design.schemaVersion)} is unsupported by this app (${PROJECT_SCHEMA_VERSION}).`);
+  if (design.schemaVersion !== DESIGN_SCHEMA_VERSION) {
+    throw new Error(`Design schemaVersion ${String(design.schemaVersion)} is unsupported by this app (${DESIGN_SCHEMA_VERSION}).`);
   }
   if (embroidery.schemaVersion !== EMBROIDERY_SCHEMA_VERSION) {
     throw new Error(
       `Embroidery schemaVersion ${String(embroidery.schemaVersion)} is unsupported by this app (${EMBROIDERY_SCHEMA_VERSION}).`,
     );
   }
-  if (stitchFile.schemaVersion !== PROJECT_SCHEMA_VERSION) {
-    throw new Error(`Stitch schemaVersion ${String(stitchFile.schemaVersion)} is unsupported by this app (${PROJECT_SCHEMA_VERSION}).`);
+  if (stitchFile.schemaVersion !== 1 && stitchFile.schemaVersion !== PROJECT_SCHEMA_VERSION) {
+    throw new Error(`Stitch schemaVersion ${String(stitchFile.schemaVersion)} is unsupported by this app.`);
+  }
+  design.revision = Number.isInteger(design.revision) ? design.revision : 0;
+  for (const [id, asset] of Object.entries(design.assets)) {
+    const metadata = assetMetadataOf(asset);
+    design.assets[id] = { ...metadata, ...(asset.dataBase64 !== undefined ? { dataBase64: asset.dataBase64 } : {}) } as typeof asset;
   }
   const { stitches, colorBlocks } = decodeStitchFile(stitchFile);
-  // Assets are stored both inline (design.json) and as binary package members.
-  // Older or hand-edited packages may only have the binary member; recover it when possible.
+
+  // Recover binary payloads from assets/<id>.* when design.json only has refs (v2).
   for (const asset of Object.values(design.assets)) {
     if (typeof asset.dataBase64 === 'string' && asset.dataBase64.length > 0) continue;
     const memberPrefix = `${PROJECT_ENTRY.assetsDir}${asset.id}.`;
@@ -312,9 +430,23 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     const data = member ? unzipped[member] : undefined;
     if (data) {
       asset.dataBase64 = bytesToBase64(data);
-      warnings.push({ code: 'asset-recovered', message: `Asset ${asset.id} recovered from package member ${member}.` });
+      if (sourceSchemaVersion === PROJECT_SCHEMA_VERSION) {
+        // Expected v2 path: payload lives solely in the binary member.
+      } else {
+        warnings.push({ code: 'asset-recovered', message: `Asset ${asset.id} recovered from package member ${member}.` });
+      }
     } else {
       warnings.push({ code: 'asset-missing-data', message: `Asset ${asset.id} has no inline payload.` });
+    }
+  }
+  // Fail closed on orphaned asset members? They are harmless; keep a warning for audit.
+  const referencedAssetIds = new Set(Object.keys(design.assets));
+  for (const path of files) {
+    if (!path.startsWith(PROJECT_ENTRY.assetsDir)) continue;
+    const name = path.slice(PROJECT_ENTRY.assetsDir.length);
+    const id = name.replace(/\.[^.]+$/, '');
+    if (!referencedAssetIds.has(id)) {
+      warnings.push({ code: 'orphan-asset', message: `Package asset member ${path} is not referenced by design.json.` });
     }
   }
 
@@ -336,7 +468,8 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
               version.embroidery &&
               Array.isArray(version.embroidery.objects),
           )
-          .slice(-60);
+          .slice(-60)
+          .map(lightweightVersion);
       } else {
         warnings.push({ code: 'bad-versions', message: 'history/versions.json is not an array; version history ignored.' });
       }
@@ -350,14 +483,18 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
   if (runtimeBytes) {
     try {
       const parsed = JSON.parse(strFromU8(runtimeBytes)) as ProjectRuntimeState;
-      if (parsed && typeof parsed === 'object' && parsed.schemaVersion === PROJECT_RUNTIME_SCHEMA_VERSION) {
+      if (parsed && typeof parsed === 'object' && (parsed.schemaVersion === 1 || parsed.schemaVersion === 2 || parsed.schemaVersion === PROJECT_RUNTIME_SCHEMA_VERSION)) {
         runtime = {
           schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION,
           run: parsed.run ?? null,
           quality: parsed.quality ?? null,
           validation: Array.isArray(parsed.validation) ? parsed.validation : [],
           warnings: Array.isArray(parsed.warnings) ? parsed.warnings.filter((item) => typeof item === 'string') : [],
-          stitchesStale: Boolean(parsed.stitchesStale),
+          stitchesStale: parsed.stitchesStale === true ? true : undefined,
+          plan: parsed.plan ?? null,
+          exports: Array.isArray(parsed.exports) ? parsed.exports : [],
+          ...(parsed.selectedHoopId !== undefined ? { selectedHoopId: parsed.selectedHoopId } : {}),
+          ...(parsed.machineName !== undefined ? { machineName: parsed.machineName } : {}),
         };
       } else {
         warnings.push({ code: 'bad-runtime', message: 'runtime.json has an unsupported schema; runtime metadata ignored.' });
@@ -365,6 +502,39 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     } catch {
       warnings.push({ code: 'bad-runtime', message: 'runtime.json is not valid JSON; runtime metadata ignored.' });
     }
+  }
+  if (!runtime) {
+    runtime = {
+      schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION,
+      run: null,
+      quality: null,
+      validation: [],
+      warnings: [],
+      plan: null,
+      exports: [],
+    };
+  }
+
+  const planBytes = unzipped[PROJECT_ENTRY.plan];
+  if (planBytes) {
+    try {
+      const parsed = JSON.parse(strFromU8(planBytes)) as Partial<ProjectPlanFile>;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.plan && typeof parsed.plan === 'object') runtime.plan = parsed.plan;
+        if (Array.isArray(parsed.exports)) runtime.exports = parsed.exports;
+        if (!runtime.quality && parsed.qualityReportId) {
+          // Quality report will be attached below after reports are loaded.
+        }
+      }
+    } catch {
+      warnings.push({ code: 'bad-plan', message: 'plan.json is not valid JSON; plan identity ignored.' });
+    }
+  }
+  // Legacy v1 packages have no plan.json; synthesize a legacy plan from runtime.run.
+  if (!runtime.plan && runtime.run) {
+    runtime.plan = legacyPlanFromRuntime(manifest, runtime, design, stitches, colorBlocks);
+  } else if (runtime.plan && runtime.plan.hashVersion !== CURRENT_HASH_VERSION) {
+    runtime.plan = { ...runtime.plan, legacy: true };
   }
 
   const reports: QualityReportFile[] = [];
@@ -377,6 +547,19 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       warnings.push({ code: 'bad-report', message: `Unreadable report: ${path}` });
     }
   }
+  if (!runtime.quality && planBytes) {
+    try {
+      const parsedPlan = JSON.parse(strFromU8(planBytes)) as Partial<ProjectPlanFile>;
+      if (parsedPlan.qualityReportId) {
+        const file = reports.find((entry) => entry.id === parsedPlan.qualityReportId);
+        if (file && file.report && typeof file.report === 'object') {
+          runtime.quality = file.report as QualityReport;
+        }
+      }
+    } catch {
+      // already reported above
+    }
+  }
 
   return {
     project: {
@@ -386,11 +569,12 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       stitches,
       colorBlocks,
       reports,
-      ...(runtime ? { runtime } : {}),
+      runtime,
       ...(versions && versions.length > 0 ? { versions } : {}),
     },
     warnings,
     files,
+    sourceSchemaVersion,
   };
 }
 
@@ -419,12 +603,23 @@ export function createEmptyProject(input: {
       objectCount: 0,
       stitchCount: 0,
       colorBlocks: 0,
+      colorChanges: 0,
     },
     design,
     embroidery: createEmbroideryDocument(),
     stitches: [],
     colorBlocks: [],
     reports: [],
+    runtime: {
+      schemaVersion: PROJECT_RUNTIME_SCHEMA_VERSION,
+      run: null,
+      quality: null,
+      validation: [],
+      warnings: [],
+      plan: null,
+      exports: [],
+    },
+    versions: [],
   };
 }
 
@@ -439,12 +634,17 @@ export function refreshManifest(project: ProjectSnapshot): ProjectSnapshot {
       objectCount: project.design.objects.length,
       stitchCount: stats.normal,
       colorBlocks: stats.colorBlocks,
+      colorChanges: stats.colorChanges,
     },
   };
 }
 
 export function projectStatistics(project: ProjectSnapshot): ReturnType<typeof computeStatistics> {
   return computeStatistics(project.stitches, project.colorBlocks);
+}
+
+export function projectPlanStatus(project: ProjectSnapshot): PlanStatus {
+  return evaluatePlanStatus(project);
 }
 
 export { base64ToBytes, bytesToBase64 };

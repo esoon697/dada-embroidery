@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/format';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold';
@@ -93,21 +93,82 @@ export function NumberField({
   onChange: (value: number) => void;
   disabled?: boolean;
 }): JSX.Element {
+  const format = (input: number): string => (Number.isFinite(input) ? String(Number(input.toFixed(3))) : '0');
+  const [draft, setDraft] = useState(() => format(value));
+  const [error, setError] = useState<string | null>(null);
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) {
+      setDraft(format(value));
+      setError(null);
+    }
+  }, [value]);
+
+  const commit = (): void => {
+    const raw = draft.trim();
+    if (raw === '') {
+      // Clearing the field never jumps to min; the user can keep typing or blur to restore.
+      setError('请输入数值');
+      return;
+    }
+    const next = Number(raw.replace(',', '.'));
+    if (!Number.isFinite(next)) {
+      setError('请输入有效数字');
+      return;
+    }
+    if (next < min || next > max) {
+      setError(`范围 ${min}–${max}${unit ? ` ${unit}` : ''}`);
+      return;
+    }
+    setError(null);
+    setDraft(format(next));
+    if (Math.abs(next - value) > 1e-9) onChange(next);
+  };
+
   return (
-    <Field label={label} hint={unit ? `单位：${unit}` : undefined} inline>
-      <input
-        className="input"
-        type="number"
-        value={Number.isFinite(value) ? Number(value.toFixed(3)) : 0}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
-        }}
-      />
+    <Field
+      label={label}
+      hint={error ? `${error}${unit ? ` · 单位：${unit}` : ''}` : unit ? `单位：${unit}` : undefined}
+      inline
+    >
+      <div className="number-field-wrap">
+        <input
+          className={cn('input', error && 'input--error')}
+          type="text"
+          inputMode="decimal"
+          value={draft}
+          min={min}
+          max={max}
+          step={step}
+          disabled={disabled}
+          aria-invalid={Boolean(error)}
+          onFocus={() => {
+            focused.current = true;
+          }}
+          onChange={(event) => {
+            // Only update the local draft. A transaction/version is created once on blur/Enter.
+            setDraft(event.target.value);
+            setError(null);
+          }}
+          onBlur={() => {
+            focused.current = false;
+            commit();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commit();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              setError(null);
+              setDraft(format(value));
+              focused.current = false;
+            }
+          }}
+        />
+        {error ? <small className="field-error" role="alert">{error}</small> : null}
+      </div>
     </Field>
   );
 }

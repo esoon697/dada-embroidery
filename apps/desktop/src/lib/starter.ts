@@ -198,7 +198,13 @@ export function embroideryForObjects(
       heightMm: bounds.height,
     });
     const thread = nearestThreadId(object.fillColor, palette);
-    created.push(createEmbroideryObject(object.id, thread, suggestion.stitchType, sequence));
+    // Imported machine runs are open polylines: sew them as running stitches
+    // following the source path instead of closing them into a fill outline.
+    const stitchType = object.openContours ? 'running' : suggestion.stitchType;
+    const parameters = object.openContours
+      ? { underlay: 'none' as const, pullCompensationMm: 0, runningStitchLengthMm: 0.8 }
+      : {};
+    created.push(createEmbroideryObject(object.id, thread, stitchType, sequence, parameters));
     sequence += 1;
   }
   return created;

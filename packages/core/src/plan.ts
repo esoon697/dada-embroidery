@@ -1,0 +1,358 @@
+import type { DesignDocument, PathObject } from './design.js';
+import type { EmbroideryDocument, EmbroideryParameters } from './embroidery.js';
+import type { ColorBlock, Stitch } from './stitch.js';
+import { fnv1a64, newId } from './ids.js';
+
+/** Version of the canonical stitch-input hash. Older plans are treated as legacy. */
+export const CURRENT_HASH_VERSION = 2;
+
+export type StitchEngineRef = { id: string; version: string };
+
+export type StitchInputSource = {
+  design: DesignDocument;
+  embroidery: EmbroideryDocument;
+  manifest?: { id?: string };
+  projectId?: string;
+  engine?: Partial<StitchEngineRef>;
+};
+
+export type StitchInputObjectSnapshot = {
+  embroideryObjectId: string;
+  designObjectId: string;
+  sequence: number;
+  zOrder: number | null;
+  stitchType: string;
+  threadColorId: string;
+  parameters: EmbroideryParameters;
+  rings: number[][][];
+  /** Present only for imported machine runs; old snapshots without it keep their digest. */
+  openContours?: boolean;
+  startPoint: { x: number; y: number } | null;
+  endPoint: { x: number; y: number } | null;
+  trimBefore: boolean;
+  trimAfter: boolean;
+  stopAfter: boolean;
+};
+
+/** Fully normalized input that determines the stitch plan. Stored as parameterSnapshot. */
+export type StitchInputSnapshot = {
+  hashVersion: number;
+  engine: StitchEngineRef;
+  canvas: { widthMm: number; heightMm: number };
+  fabric: EmbroideryDocument['fabric'];
+  objects: StitchInputObjectSnapshot[];
+};
+
+export type StitchPlanMeta = {
+  id: string;
+  projectId: string;
+  revision: number;
+  /** 2 for current plans; 1 identifies a legacy pre-refactor plan. */
+  hashVersion: number;
+  inputDigest: string;
+  fingerprint: string;
+  engine: StitchEngineRef;
+  createdAt: string;
+  counts: {
+    total: number;
+    normal: number;
+    colorBlocks: number;
+    colorChanges: number;
+  };
+  durationMs?: number;
+  /** Canonical input snapshot from which inputDigest can be recomputed. */
+  parameterSnapshot?: StitchInputSnapshot;
+  legacy?: boolean;
+};
+
+export type PlanState = 'missing' | 'fresh' | 'stale' | 'legacy';
+
+export type PlanStatus = {
+  state: PlanState;
+  fresh: boolean;
+  stale: boolean;
+  missing: boolean;
+  legacy: boolean;
+  plan: StitchPlanMeta | null;
+  reason: 'no-plan' | 'legacy-plan' | 'stale-plan' | null;
+  projectId: string;
+  currentDigest: string;
+};
+
+export type EngineJobKind = 'digitize' | 'quality' | 'simplify';
+
+export type EngineJobContext = {
+  jobId: string;
+  projectId: string;
+  kind: EngineJobKind;
+  inputDigest: string;
+  startedAt: number;
+};
+
+export type ExportRecord = {
+  id: string;
+  planId: string;
+  inputDigest: string;
+  format: 'dst';
+  filePath: string;
+  bytes: number;
+  stitchCount: number;
+  verified: boolean;
+  verification: string[];
+  exportedAt: string;
+  reportId?: string;
+};
+
+export type ExportBlocker = {
+  checkId: string;
+  detail: string;
+  objectId?: string;
+  stitchIndex?: number;
+};
+
+export type ExportWarning = {
+  checkId: string;
+  detail: string;
+};
+
+export type ExportReadiness = {
+  ready: boolean;
+  reason: 'ready' | 'no-plan' | 'stale-plan' | 'not-verified' | 'blocking-checks';
+  blockers: ExportBlocker[];
+  warnings: ExportWarning[];
+  currentPlan: StitchPlanMeta | null;
+  currentExport: ExportRecord | null;
+};
+
+/** Deterministic JSON serialization (object keys sorted, undefined omitted, -0 normalized). */
+export function canonicalJson(value: unknown): string {
+  const walk = (input: unknown): unknown => {
+    if (input === null || typeof input !== 'object') {
+      return typeof input === 'number' && Object.is(input, -0) ? 0 : input;
+    }
+    if (Array.isArray(input)) return input.map((item) => (item === undefined ? null : walk(item)));
+    const source = input as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(source).sort()) {
+      const item = source[key];
+      if (item === undefined) continue;
+      result[key] = walk(item);
+    }
+    return result;
+  };
+  return JSON.stringify(walk(value));
+}
+
+function cloneParameters(parameters: EmbroideryParameters): EmbroideryParameters {
+  return {
+    densityMm: parameters.densityMm,
+    angleDeg: parameters.angleDeg,
+    underlay: parameters.underlay,
+    pullCompensationMm: parameters.pullCompensationMm,
+    maxStitchLengthMm: parameters.maxStitchLengthMm,
+    minStitchLengthMm: parameters.minStitchLengthMm,
+    satinSpacingMm: parameters.satinSpacingMm,
+    ...(parameters.satinLeanDeg !== undefined ? { satinLeanDeg: parameters.satinLeanDeg } : {}),
+    runningStitchLengthMm: parameters.runningStitchLengthMm,
+    ...(parameters.directionCenterMm
+      ? { directionCenterMm: { x: parameters.directionCenterMm.x, y: parameters.directionCenterMm.y } }
+      : {}),
+  };
+}
+
+function cloneRings(rings: readonly (readonly { x: number; y: number }[])[]): number[][][] {
+  return rings.map((ring) => ring.map((point) => [point.x, point.y]));
+}
+
+/**
+ * Build the canonical stitch-input snapshot. Names, display fill colours,
+ * reference images, hidden flags and other presentation-only fields are
+ * deliberately excluded, while every field that can affect stitch output or
+ * export extent is included.
+ */
+export function normalizeStitchInput(
+  source: StitchInputSource,
+  hashVersion: number = CURRENT_HASH_VERSION,
+): StitchInputSnapshot {
+  const { design, embroidery } = source;
+  const pathById = new Map<string, PathObject>();
+  for (const object of design.objects) {
+    if (object.type === 'path') pathById.set(object.id, object);
+  }
+  const objects = [...embroidery.objects]
+    .sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id))
+    .map((object): StitchInputObjectSnapshot => {
+      const path = pathById.get(object.designObjectId) ?? null;
+      return {
+        embroideryObjectId: object.id,
+        designObjectId: object.designObjectId,
+        sequence: object.sequence,
+        zOrder: path ? path.zOrder : null,
+        stitchType: object.stitchType,
+        threadColorId: object.threadColorId,
+        parameters: cloneParameters(object.parameters),
+        rings: path ? cloneRings(path.rings) : [],
+        ...(path?.openContours ? { openContours: true } : {}),
+        startPoint: object.startPoint ? { x: object.startPoint.x, y: object.startPoint.y } : null,
+        endPoint: object.endPoint ? { x: object.endPoint.x, y: object.endPoint.y } : null,
+        trimBefore: object.trimBefore ?? true,
+        trimAfter: object.trimAfter ?? false,
+        stopAfter: object.stopAfter ?? false,
+      };
+    });
+  return {
+    hashVersion,
+    engine: {
+      id: source.engine?.id ?? 'builtin-digitizer',
+      version: source.engine?.version ?? '0.2.0',
+    },
+    canvas: { widthMm: design.canvas.widthMm, heightMm: design.canvas.heightMm },
+    fabric: {
+      id: embroidery.fabric.id,
+      name: embroidery.fabric.name,
+      maxStitchLengthMm: embroidery.fabric.maxStitchLengthMm,
+      defaultPullCompensationMm: embroidery.fabric.defaultPullCompensationMm,
+      notes: embroidery.fabric.notes,
+    },
+    objects,
+  };
+}
+
+/** Recompute the digest from a stored parameterSnapshot (used for audit/reproducibility). */
+export function computeStitchInputDigestFromSnapshot(snapshot: StitchInputSnapshot): string {
+  return fnv1a64(canonicalJson(snapshot));
+}
+
+export function computeStitchInputDigest(source: StitchInputSource): string {
+  return computeStitchInputDigestFromSnapshot(normalizeStitchInput(source, CURRENT_HASH_VERSION));
+}
+
+export function computeFingerprint(source: StitchInputSource): string {
+  return computeStitchInputDigest(source);
+}
+
+/** Project id of a stitch-input source (manifest id wins over a bare projectId). */
+export function projectIdOf(source: StitchInputSource): string {
+  return source.manifest?.id ?? source.projectId ?? '';
+}
+
+/**
+ * The one authoritative freshness formula:
+ * fresh(plan, project) := plan exists && hashVersion current &&
+ * plan.projectId === project id && plan.inputDigest === digest(project).
+ */
+export function fresh(plan: StitchPlanMeta | null | undefined, project: StitchInputSource): boolean {
+  if (!plan) return false;
+  if (plan.hashVersion !== CURRENT_HASH_VERSION) return false;
+  const projectId = projectIdOf(project);
+  if (!projectId || plan.projectId !== projectId) return false;
+  return plan.inputDigest === computeStitchInputDigest(project);
+}
+
+export const isPlanFresh = fresh;
+
+export function createStitchPlanMeta(input: {
+  project: StitchInputSource & { manifest: { id: string } };
+  engine?: StitchEngineRef;
+  revision?: number;
+  stitches?: readonly Stitch[];
+  colorBlocks?: readonly ColorBlock[];
+  durationMs?: number;
+  createdAt?: string;
+  id?: string;
+  digest?: string;
+  parameterSnapshot?: StitchInputSnapshot;
+}): StitchPlanMeta {
+  const snapshot = input.parameterSnapshot
+    ? {
+        ...input.parameterSnapshot,
+        engine: input.engine ? { ...input.engine } : { ...input.parameterSnapshot.engine },
+      }
+    : normalizeStitchInput(
+        {
+          design: input.project.design,
+          embroidery: input.project.embroidery,
+          manifest: input.project.manifest,
+          ...(input.engine ? { engine: input.engine } : {}),
+        },
+        CURRENT_HASH_VERSION,
+      );
+  const digest = input.digest ?? computeStitchInputDigestFromSnapshot(snapshot);
+  const stitches = input.stitches ?? [];
+  const colorBlocks = input.colorBlocks ?? [];
+  // Keep the canonical snapshot self-consistent with the digest: the engine in
+  // the snapshot is the plan engine, so recomputing always yields the digest.
+  return {
+    id: input.id ?? newId('plan'),
+    projectId: input.project.manifest.id,
+    revision: input.revision ?? input.project.design.revision ?? 0,
+    hashVersion: CURRENT_HASH_VERSION,
+    inputDigest: digest,
+    fingerprint: digest,
+    engine: { id: snapshot.engine.id, version: snapshot.engine.version },
+    createdAt: input.createdAt ?? new Date().toISOString(),
+    counts: {
+      total: stitches.length,
+      normal: stitches.filter((stitch) => stitch.kind === 'normal').length,
+      colorBlocks: colorBlocks.length,
+      colorChanges: stitches.filter((stitch) => stitch.kind === 'color-change').length,
+    },
+    ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+    parameterSnapshot: snapshot,
+  };
+}
+
+export function evaluatePlanStatus(
+  project: StitchInputSource & { runtime?: { plan?: StitchPlanMeta | null } },
+  explicitPlan?: StitchPlanMeta | null,
+): PlanStatus {
+  const plan = explicitPlan !== undefined ? explicitPlan : project.runtime?.plan ?? null;
+  const projectId = projectIdOf(project);
+  const currentDigest = computeStitchInputDigest(project);
+  if (!plan) {
+    return {
+      state: 'missing',
+      fresh: false,
+      stale: false,
+      missing: true,
+      legacy: false,
+      plan: null,
+      reason: 'no-plan',
+      projectId,
+      currentDigest,
+    };
+  }
+  if (plan.hashVersion !== CURRENT_HASH_VERSION || plan.legacy) {
+    return {
+      state: 'legacy',
+      fresh: false,
+      stale: true,
+      missing: false,
+      legacy: true,
+      plan,
+      reason: 'legacy-plan',
+      projectId,
+      currentDigest,
+    };
+  }
+  const matches = fresh(plan, project);
+  return {
+    state: matches ? 'fresh' : 'stale',
+    fresh: matches,
+    stale: !matches,
+    missing: false,
+    legacy: false,
+    plan,
+    reason: matches ? null : 'stale-plan',
+    projectId,
+    currentDigest,
+  };
+}
+
+export function colorChangeIndices(stitches: readonly Stitch[]): number[] {
+  const indices: number[] = [];
+  stitches.forEach((stitch, index) => {
+    if (stitch.kind === 'color-change') indices.push(index);
+  });
+  return indices;
+}

@@ -56,6 +56,8 @@ export type EmbroideryObject = {
   /** Embroidery order; independent from design z-order. */
   sequence: number;
   status: 'ready' | 'stale';
+  /** True once the user explicitly changed stitch settings on this object. */
+  manuallyEdited?: boolean;
   /** Optional travel/connection anchors (not internal stitch order). */
   startPoint?: Vec2;
   endPoint?: Vec2;
@@ -176,6 +178,70 @@ export function createEmbroideryDocument(): EmbroideryDocument {
     threadPalette: THREAD_PALETTE.map((thread) => ({ ...thread })),
     fabric: { ...FABRIC_PROFILES[0]! },
   };
+}
+
+export type ParameterEffect = 'stitch' | 'quality' | 'advice' | 'unsupported';
+export type ParameterEffectRow = {
+  field: keyof EmbroideryParameters;
+  effect: ParameterEffect;
+  summary: string;
+};
+
+/**
+ * Parameter effect matrix (W3 / LC-06). Every parameter is either consumed by
+ * the digitizer or by the quality checks; unknown extra runtime fields are
+ * reported as unsupported warnings by validateParameterSupport().
+ */
+export const EMBROIDERY_PARAMETER_MATRIX: Record<keyof EmbroideryParameters, ParameterEffectRow> = {
+  densityMm: { field: 'densityMm', effect: 'stitch', summary: 'Row spacing / density for fill, tatami and underlay geometry.' },
+  angleDeg: { field: 'angleDeg', effect: 'stitch', summary: 'Fill direction and satin station rotation.' },
+  underlay: { field: 'underlay', effect: 'stitch', summary: 'Underlay pass generated before the top stitches.' },
+  pullCompensationMm: { field: 'pullCompensationMm', effect: 'stitch', summary: 'Outward outline compensation before generation.' },
+  maxStitchLengthMm: { field: 'maxStitchLengthMm', effect: 'stitch', summary: 'Splits fill, running, underlay and satin stitches so no normal stitch exceeds this length.' },
+  minStitchLengthMm: { field: 'minStitchLengthMm', effect: 'quality', summary: 'Per-object threshold used by quality tiny-stitch checks; pass step never goes below it.' },
+  satinSpacingMm: { field: 'satinSpacingMm', effect: 'stitch', summary: 'Distance between satin stations along the column.' },
+  satinLeanDeg: { field: 'satinLeanDeg', effect: 'stitch', summary: 'Slant applied to satin column endpoints.' },
+  runningStitchLengthMm: { field: 'runningStitchLengthMm', effect: 'stitch', summary: 'Running and underlay stitch step.' },
+  directionCenterMm: { field: 'directionCenterMm', effect: 'stitch', summary: 'Fill scanline phase origin.' },
+};
+
+export function validateParameterSupport(parameters: EmbroideryParameters): Array<{ field: string; message: string }> {
+  const issues: Array<{ field: string; message: string }> = [];
+  const known = new Set(Object.keys(EMBROIDERY_PARAMETER_MATRIX));
+  for (const key of Object.keys(parameters as unknown as Record<string, unknown>)) {
+    if (!known.has(key)) {
+      issues.push({ field: key, message: `Parameter "${key}" is not supported by the built-in digitizer and was ignored.` });
+    }
+  }
+  if (!(parameters.maxStitchLengthMm > 0)) {
+    issues.push({ field: 'maxStitchLengthMm', message: 'maxStitchLengthMm must be greater than 0.' });
+  }
+  if (!(parameters.minStitchLengthMm >= 0) || parameters.minStitchLengthMm > parameters.maxStitchLengthMm) {
+    issues.push({ field: 'minStitchLengthMm', message: 'minStitchLengthMm must be between 0 and maxStitchLengthMm.' });
+  }
+  return issues;
+}
+
+/** Apply a fabric profile's recommended max stitch length and pull compensation to every object. */
+export function applyFabricSuggestion(
+  document: EmbroideryDocument,
+  fabricId: string,
+): { embroidery: EmbroideryDocument; warnings: string[] } {
+  const fabric = FABRIC_PROFILES.find((profile) => profile.id === fabricId);
+  if (!fabric) {
+    return { embroidery: document, warnings: [`Unknown fabric profile "${fabricId}"; fabric suggestion not applied.`] };
+  }
+  const embroidery = structuredClone(document);
+  embroidery.fabric = { ...fabric };
+  for (const object of embroidery.objects) {
+    object.parameters = {
+      ...object.parameters,
+      maxStitchLengthMm: fabric.maxStitchLengthMm,
+      pullCompensationMm: fabric.defaultPullCompensationMm,
+    };
+    object.status = 'stale';
+  }
+  return { embroidery, warnings: [] };
 }
 
 export function getThread(document: EmbroideryDocument, threadColorId: string): ThreadColor {

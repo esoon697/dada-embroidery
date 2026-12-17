@@ -3,7 +3,8 @@ import { computeStatistics } from './stitch.js';
 import type { DigitizeRequest, DigitizeResult } from './digitize.js';
 import { BUILTIN_ENGINE_ID, digitize } from './digitize.js';
 import type { EmbroideryDocument } from './embroidery.js';
-import { EMBROIDERY_SCHEMA_VERSION } from './embroidery.js';
+import { EMBROIDERY_SCHEMA_VERSION, validateParameterSupport } from './embroidery.js';
+import { normalizeStitchInput } from './plan.js';
 import type { DesignDocument } from './design.js';
 import { DESIGN_SCHEMA_VERSION } from './design.js';
 import { encodeDst } from './dst.js';
@@ -123,7 +124,7 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     return {
       id: BUILTIN_ENGINE_ID,
       displayName: 'Built-in deterministic digitizer',
-      version: '0.1.0',
+      version: '0.2.0',
       stitchTypes: ['fill', 'tatami', 'satin', 'running'],
       exportFormats: ['dst'],
       importFormats: ['svg', 'png'],
@@ -193,6 +194,22 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
             objectId: object.id,
           });
         }
+        for (const issue of validateParameterSupport(parameters)) {
+          issues.push({
+            code: issue.field === 'minStitchLengthMm' || issue.field === 'maxStitchLengthMm' ? 'invalid-parameter' : 'unsupported-parameter',
+            severity: issue.field === 'minStitchLengthMm' || issue.field === 'maxStitchLengthMm' ? 'error' : 'warning',
+            message: issue.message,
+            objectId: object.id,
+          });
+        }
+        if (parameters.maxStitchLengthMm > embroidery.fabric.maxStitchLengthMm + 1e-9) {
+          issues.push({
+            code: 'fabric-stitch-length',
+            severity: 'warning',
+            message: `Object max stitch length ${parameters.maxStitchLengthMm} mm exceeds fabric recommendation ${embroidery.fabric.maxStitchLengthMm} mm; apply fabric suggestion or reduce it.`,
+            objectId: object.id,
+          });
+        }
       }
     }
     return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
@@ -237,25 +254,17 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     }
     options.onProgress?.(0.98);
     const duration = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start;
+    const engine = { id: BUILTIN_ENGINE_ID, version: this.getCapabilities().version };
     const meta: EngineRunMeta = {
-      engineId: BUILTIN_ENGINE_ID,
-      engineVersion: this.getCapabilities().version,
+      engineId: engine.id,
+      engineVersion: engine.version,
       startedAt,
       durationMs: Math.round(duration * 10) / 10,
       inputDigest: result.meta.inputDigest,
-      parameterSnapshot: {
-        fabric: request.embroidery.fabric.id,
-        objects: request.embroidery.objects.map((object) => ({
-          id: object.id,
-          stitchType: object.stitchType,
-          densityMm: object.parameters.densityMm,
-          angleDeg: object.parameters.angleDeg,
-          underlay: object.parameters.underlay,
-          pullCompensationMm: object.parameters.pullCompensationMm,
-          maxStitchLengthMm: object.parameters.maxStitchLengthMm,
-          satinSpacingMm: object.parameters.satinSpacingMm,
-        })),
-      },
+      // Full normalized input snapshot so the digest can always be recomputed.
+      parameterSnapshot: normalizeStitchInput(
+        { design: request.design, embroidery: request.embroidery, engine },
+      ),
       warnings: [...result.warnings],
       fingerprint: result.meta.fingerprint,
       paramsHash: result.meta.paramsHash,

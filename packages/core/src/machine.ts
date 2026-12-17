@@ -1,5 +1,6 @@
 import type { ColorBlock, Stitch } from './stitch.js';
 import { findColorBlockAt } from './playback.js';
+import { buildMachineTimings } from './metrics.js';
 
 export type MachineStatus = 'idle' | 'running' | 'paused' | 'completed' | 'error';
 export type MachineAlarmType = 'thread-break' | 'plan-stale';
@@ -72,32 +73,13 @@ const MACHINE_LOG_LIMIT = 600;
  * stop and fault behavior at a plausible rhythm.
  */
 export function buildMachinePlan(stitches: readonly Stitch[], colorBlocks: readonly ColorBlock[]): MachinePlan {
-  const durationsMs = new Array<number>(stitches.length);
-  const cumulativeMs = new Array<number>(stitches.length + 1).fill(0);
-  for (let i = 0; i < stitches.length; i += 1) {
-    const stitch = stitches[i]!;
-    let duration = 0;
-    if (stitch.kind === 'normal') {
-      duration = 1000 / 14;
-    } else if (stitch.kind === 'jump') {
-      const previous = i > 0 ? stitches[i - 1]! : { x: 0, y: 0 };
-      duration = Math.max(10, (Math.hypot(stitch.x - previous.x, stitch.y - previous.y) / 40) * 1000);
-    } else if (stitch.kind === 'trim') {
-      duration = 400;
-    } else if (stitch.kind === 'color-change') {
-      duration = 3000;
-    } else if (stitch.kind === 'stop') {
-      duration = 2000;
-    }
-    durationsMs[i] = duration;
-    cumulativeMs[i + 1] = cumulativeMs[i]! + duration;
-  }
+  const timings = buildMachineTimings(stitches);
   return {
     stitches,
     colorBlocks,
-    durationsMs,
-    cumulativeMs,
-    totalMs: cumulativeMs[stitches.length] ?? 0,
+    durationsMs: timings.durationsMs,
+    cumulativeMs: timings.cumulativeMs,
+    totalMs: timings.totalMs,
   };
 }
 

@@ -14,6 +14,20 @@ export function ringsToPathD(rings: Vec2[][]): string {
     .join(' ');
 }
 
+/** Open polylines (imported machine stitch runs): no closing Z. */
+export function openRingsToPathD(rings: Vec2[][]): string {
+  return rings
+    .filter((ring) => ring.length >= 2)
+    .map((ring) => {
+      const [first, ...rest] = ring;
+      if (!first) return '';
+      const head = `M ${round(first.x)} ${round(first.y)}`;
+      const body = rest.map((point) => `L ${round(point.x)} ${round(point.y)}`).join(' ');
+      return `${head} ${body}`;
+    })
+    .join(' ');
+}
+
 function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -77,14 +91,20 @@ export function percent(value: number): string {
 }
 
 /**
- * Rough machine time estimate: 14 stitches/second, 2 s per colour stop,
- * plus travel at 40 mm/s. Explicitly a planning estimate, not a guarantee.
+ * Legacy statistics-only fallback for the shared machine rhythm model. Prefer
+ * `computeStitchMetrics(stitches).estimatedSeconds` whenever stitches are
+ * available; both use the same normal/trim/color-change/stop constants.
  */
 export function estimateSewSeconds(stats: StitchStatistics): number {
-  return stats.total / 14 + stats.stops * 2 + stats.travelMm / 40;
+  return (
+    stats.normal / 14 +
+    stats.trim * 0.4 +
+    stats.colorChanges * 3 +
+    stats.stops * 2
+  );
 }
 
-/** Sewn thread length estimate: normal stitches plus travel moves. */
+/** Sewn thread length estimate using the shared 1.6x upper-thread factor. */
 export function estimateThreadMm(stats: StitchStatistics): number {
-  return stats.normal * stats.normalLength.average + stats.travelMm;
+  return stats.normal * stats.normalLength.average * 1.6;
 }
