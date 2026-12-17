@@ -36,8 +36,11 @@ export function ArtworkSourceCanvas({
   onViewModeChange: (mode: SourceViewMode) => void;
 }): JSX.Element {
   const [showSplit, setShowSplit] = useState(true);
+  const [machineView, setMachineView] = useState<'raw' | 'converted'>('raw');
   const hasRasterOriginal = Boolean(source.image) && source.role !== 'reference';
   const hasResult = Boolean(source.candidate && source.candidate.objects.length > 0);
+  const isMachineSource = Boolean(source.machineDocumentId && source.machinePreviewSvg);
+  const hasMachineCandidate = isMachineSource && hasResult;
   const effectiveMode: SourceViewMode = source.role === 'reference' || !hasRasterOriginal
     ? 'result'
     : viewMode === 'compare' && !hasRasterOriginal
@@ -48,8 +51,15 @@ export function ArtworkSourceCanvas({
     setShowSplit(true);
   }, [source.id]);
 
+  useEffect(() => {
+    setMachineView(source.candidate ? 'converted' : 'raw');
+  }, [source.id, source.candidate?.digest]);
+
   const candidate = source.candidate;
   const originalUrl = source.image ? `data:${source.image.mime};base64,${source.image.dataBase64}` : null;
+  const machineRawUrl = source.machinePreviewSvg
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source.machinePreviewSvg)}`
+    : null;
   const objects = candidate?.objects ?? [];
   const renderPathElements = objects.map((object) => (
     <path
@@ -75,9 +85,13 @@ export function ArtworkSourceCanvas({
                 ? '候选计算中'
                 : source.status === 'error'
                   ? '素材处理失败'
-                  : candidate
-                    ? `候选 · ${formatNumber(objects.length)} 对象 · ${formatNumber(candidate.palette.length)} 色`
-                    : '尚无候选'}
+                  : isMachineSource
+                    ? hasMachineCandidate
+                      ? `原始针迹已保存 · 候选 ${formatNumber(objects.length)} 对象`
+                      : '原始针迹 · 待转换为对象'
+                    : candidate
+                      ? `候选 · ${formatNumber(objects.length)} 对象 · ${formatNumber(candidate.palette.length)} 色`
+                      : '尚无候选'}
           </Badge>
           {hasRasterOriginal && hasResult ? (
             <Segmented<SourceViewMode>
@@ -91,6 +105,17 @@ export function ArtworkSourceCanvas({
               ariaLabel="候选预览模式"
             />
           ) : null}
+          {hasMachineCandidate ? (
+            <Segmented<'raw' | 'converted'>
+              value={machineView}
+              options={[
+                { value: 'raw', label: '原始针迹' },
+                { value: 'converted', label: '转换对象' },
+              ]}
+              onChange={setMachineView}
+              ariaLabel="机器原始针迹与转换对象预览"
+            />
+          ) : null}
         </div>
         <div className="button-row">
           {hasRasterOriginal && hasResult && effectiveMode === 'compare' ? (
@@ -99,21 +124,40 @@ export function ArtworkSourceCanvas({
             </Button>
           ) : null}
           <span className="muted small">
-            {effectiveMode === 'compare' && showSplit
-              ? '左原图 / 右矢量候选'
-              : effectiveMode === 'compare'
-                ? '左右并排'
-                : effectiveMode === 'original'
-                  ? '原始位图修订'
-                  : source.role === 'reference'
-                    ? '参考图画面'
-                    : '矢量化结果预览'}
+            {isMachineSource
+              ? hasMachineCandidate && machineView === 'converted'
+                ? '转换后的可编辑对象预览'
+                : '原始机器针迹预览（未转换为对象）'
+              : effectiveMode === 'compare' && showSplit
+                ? '左原图 / 右矢量候选'
+                : effectiveMode === 'compare'
+                  ? '左右并排'
+                  : effectiveMode === 'original'
+                    ? '原始位图修订'
+                    : source.role === 'reference'
+                      ? '参考图画面'
+                      : '矢量化结果预览'}
           </span>
         </div>
       </div>
 
       <div className="studio-source-stage">
-        {source.role === 'reference' || (!hasResult && !hasRasterOriginal) ? (
+        {isMachineSource ? (
+          hasMachineCandidate && machineView === 'converted' ? (
+            <svg viewBox={`0 0 ${canvasWidthMm} ${canvasHeightMm}`} className="studio-source-svg" role="img" aria-label="机器文件转换对象预览">
+              <rect x={0} y={0} width={canvasWidthMm} height={canvasHeightMm} className="canvas-fabric" />
+              {renderPathElements}
+            </svg>
+          ) : machineRawUrl ? (
+            <img className="studio-source-image" src={machineRawUrl} alt={`${source.name} 原始针迹`} />
+          ) : (
+            <div className="studio-empty">
+              <Icon name="layers" size={32} />
+              <h3>原始针迹预览不可用</h3>
+              <p>原始机器文档仍保存在项目中；转换对象前请检查素材记录。</p>
+            </div>
+          )
+        ) : source.role === 'reference' || (!hasResult && !hasRasterOriginal) ? (
           originalUrl ? (
             <img className="studio-source-image" src={originalUrl} alt={source.name} />
           ) : (

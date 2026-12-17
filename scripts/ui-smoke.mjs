@@ -511,7 +511,7 @@ async function main() {
     return `shape + thread synced to ${target}`;
   });
 
-  await step('unified import: SVG and DST are detected and go straight to the canvas (no preprocessing modal)', async () => {
+  await step('unified import: SVG goes straight to canvas; DST saves raw preview first, then explicit conversion adds editable paths', async () => {
     const rowsNow = () => evalInPage(sessionId, `document.querySelectorAll('.studio-object-row').length`);
     const before = await rowsNow();
     const openMenu = async () => {
@@ -549,7 +549,7 @@ async function main() {
     );
     const afterSvg = await rowsNow();
 
-    // DST: converted into open running paths (two colour blocks -> two objects).
+    // DST: raw import only saves the original file + parsed stream and shows raw-stitch preview.
     await openMenu();
     const core = await import(pathToFileURL(resolve('packages/core/dist/index.js')).href);
     const dstBytes = core.encodeDst(
@@ -583,6 +583,34 @@ async function main() {
     await waitFor(
       sessionId,
       `(() => {
+        const modal = !!document.querySelector('[data-testid="image-trace-modal"]');
+        const convert = !!document.querySelector('[data-testid="machine-convert-top-button"]');
+        const rawPreview = !!document.querySelector('.studio-source-stage img[alt*="原始针迹"]');
+        const activeSource = document.querySelector('.studio-target-bar--embroidery')?.innerText ?? '';
+        const rawBadge = activeSource.includes('原始针迹已保存');
+        return !modal && convert && rawPreview && rawBadge;
+      })()`,
+      10000,
+      'DST raw import saved with raw-stitch preview (no auto conversion)',
+    );
+    await shot(sessionId, '04b-dst-raw-preview');
+    // Explicit conversion is a separate operation; then adoption writes the editable paths.
+    await evalInPage(sessionId, `document.querySelector('[data-testid="machine-convert-top-button"]')?.click()`);
+    await waitFor(
+      sessionId,
+      `(() => {
+        const adopt = document.querySelector('[data-testid="artwork-adopt-button"]');
+        const convertedPreview = !!document.querySelector('svg[aria-label="机器文件转换对象预览"]');
+        return !!adopt && !adopt.disabled && convertedPreview;
+      })()`,
+      10000,
+      'DST explicit conversion produces editable candidate preview',
+    );
+    await shot(sessionId, '04c-dst-converted-candidate');
+    await evalInPage(sessionId, `document.querySelector('[data-testid="artwork-adopt-button"]')?.click()`);
+    await waitFor(
+      sessionId,
+      `(() => {
         const rows = document.querySelectorAll('.studio-object-row').length;
         const modal = !!document.querySelector('[data-testid="image-trace-modal"]');
         const openPaths = document.querySelectorAll('svg.design-canvas path.is-open-contour').length;
@@ -592,7 +620,7 @@ async function main() {
         return rows >= ${afterSvg} + 2 && openPaths >= 2 && !quickbar && activeRows === 0 && !modal && objectsTab;
       })()`,
       10000,
-      'DST direct import as open running paths (no preselection)',
+      'DST converted candidate adopted as open running paths (no preselection)',
     );
     await evalInPage(sessionId, `document.querySelector('.studio-object-main')?.click()`);
     await waitFor(sessionId, `!!document.querySelector('[data-testid="object-quickbar"]')`, 3000, 'quickbar after DST import object click');
@@ -610,8 +638,8 @@ async function main() {
       throw new Error('DST import result unexpected: ' + JSON.stringify(afterDst));
     }
     await evalInPage(sessionId, `(() => { window.aemb.design.pickDesignFile = window.__origPickDesignFile2; delete window.__origPickDesignFile2; })()`);
-    await shot(sessionId, '04b-dst-import-open-runs');
-    return `SVG +2 rows (${before} -> ${afterSvg}); DST +2 rows (-> ${afterDst.rows}) as open running paths`;
+    await shot(sessionId, '04d-dst-adopted-open-runs');
+    return `SVG +2 rows (${before} -> ${afterSvg}); DST raw preview -> explicit conversion -> +2 open running rows (-> ${afterDst.rows})`;
   });
 
   await step('material tab reopens source preview and returns to canvas without losing the selected object', async () => {

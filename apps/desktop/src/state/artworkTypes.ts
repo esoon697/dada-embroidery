@@ -63,6 +63,11 @@ export type ArtworkSource = {
   model?: string;
   synthetic?: boolean;
   fileName?: string;
+  /** Raw machine document/source asset links for kind === 'embroidery'. */
+  machineDocumentId?: string;
+  sourceAssetId?: string;
+  /** Pure raw-stitch preview (read from ImportedMachineDocument, not converted paths). */
+  machinePreviewSvg?: string;
 };
 
 export type AiMessage = {
@@ -147,6 +152,8 @@ export function artworkSourceRecordOf(source: ArtworkSource): ArtworkSourceRecor
     ...(source.provider ? { provider: source.provider } : {}),
     ...(source.model ? { model: source.model } : {}),
     ...(source.fileName ? { fileName: source.fileName } : {}),
+    ...(source.machineDocumentId ? { machineDocumentId: source.machineDocumentId } : {}),
+    ...(source.sourceAssetId ? { sourceAssetId: source.sourceAssetId } : {}),
   };
 }
 
@@ -154,6 +161,9 @@ export function artworkSourceRecordOf(source: ArtworkSource): ArtworkSourceRecor
 export function previewUrlOfSource(source: ArtworkSource): string | null {
   if (source.image) {
     return `data:${source.image.mime};base64,${source.image.dataBase64}`;
+  }
+  if (source.machinePreviewSvg) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source.machinePreviewSvg)}`;
   }
   if (source.candidate?.previewDataUrl) return source.candidate.previewDataUrl;
   if (source.candidate?.previewSvg) {

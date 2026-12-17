@@ -11,7 +11,6 @@ import {
   createImageObject,
   createPathObject,
   computeStatistics,
-  convertEmbroideryToObjects,
   decodeBase64ToBytes,
   DEFAULT_HOOPS,
   DEFAULT_PARAMETERS,
@@ -24,7 +23,6 @@ import {
   simplifyPolyline,
   newId,
   objectBounds,
-  parseEmbroideryFile,
   suggestStitchType,
   translateObject,
   upsertArtworkSourceRecord,
@@ -103,9 +101,13 @@ import {
   buildExportReportJson,
   candidateDigestOf,
   cloneProjectLight,
+  convertMachineDocumentRecord,
   createLightweightSnapshot,
   createProjectVersion,
   evaluateExportReadiness,
+  importMachineFileIntoProject,
+  machinePreviewSvgForProject,
+  orphanMachineSourceRecords,
   prepareCandidateObjects,
   previewArtworkCommit,
   restoreLightweightSnapshot,
@@ -255,6 +257,8 @@ export type WorkspaceActions = {
   addReferenceSource(): Promise<void>;
   selectArtworkSource(sourceId: string | null): void;
   removeArtworkSource(sourceId: string): void;
+  /** Explicitly convert a stored raw machine document into editable candidate objects. */
+  convertMachineSource(sourceId: string): boolean;
   commitArtworkSource(
     sourceId: string,
     mode: 'append' | 'replace' | 'update',
@@ -494,22 +498,57 @@ function reconcileSourcesWithProject(sources: ArtworkSource[], project: ProjectS
 
 function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSource[] {
   const records = project.design.artworkCatalog?.sources ?? [];
-  return records.map((record) => ({
-    id: record.id,
-    name: record.name,
-    kind: record.kind,
-    role: record.role,
-    status: record.status === 'error' ? 'error' : 'ready',
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    sourceRevisionId: `${record.id}_r${record.adopted?.revision ?? 0}`,
-    candidate: null,
-    adopted: record.adopted ?? null,
-    promptHash: record.promptHash,
-    provider: record.provider,
-    model: record.model,
-    fileName: record.fileName,
-  }));
+  const sources: ArtworkSource[] = records.map((record) => {
+    const machinePreviewSvg = record.machineDocumentId
+      ? machinePreviewSvgForProject(project, record.machineDocumentId)
+      : undefined;
+    return {
+      id: record.id,
+      name: record.name,
+      kind: record.kind,
+      role: record.role,
+      status: record.status === 'error' ? 'error' : 'ready',
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      sourceRevisionId: `${record.id}_r${record.adopted?.revision ?? 0}`,
+      candidate: null,
+      adopted: record.adopted ?? null,
+      promptHash: record.promptHash,
+      provider: record.provider,
+      model: record.model,
+      fileName: record.fileName,
+      ...(record.machineDocumentId ? { machineDocumentId: record.machineDocumentId } : {}),
+      ...(record.sourceAssetId ? { sourceAssetId: record.sourceAssetId } : {}),
+      ...(machinePreviewSvg ? { machinePreviewSvg } : {}),
+    };
+  });
+  // Raw machine documents are project-owned and survive removal of a source
+  // record. Re-expose orphaned documents as raw-only sources after reopening.
+  const referencedDocumentIds = records
+    .map((record) => record.machineDocumentId)
+    .filter((id): id is string => typeof id === 'string');
+  for (const record of orphanMachineSourceRecords(project, referencedDocumentIds)) {
+    const machinePreviewSvg = record.machineDocumentId
+      ? machinePreviewSvgForProject(project, record.machineDocumentId)
+      : undefined;
+    sources.push({
+      id: record.id,
+      name: record.name,
+      kind: record.kind,
+      role: record.role,
+      status: 'ready',
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      sourceRevisionId: `${record.id}_r0`,
+      candidate: null,
+      adopted: null,
+      fileName: record.fileName,
+      ...(record.machineDocumentId ? { machineDocumentId: record.machineDocumentId } : {}),
+      ...(record.sourceAssetId ? { sourceAssetId: record.sourceAssetId } : {}),
+      ...(machinePreviewSvg ? { machinePreviewSvg } : {}),
+    });
+  }
+  return sources;
 }
 
 function roundRingCorners(ring: readonly Vec2[], radiusMm: number): Vec2[] {
@@ -1225,7 +1264,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         lastAdoption:
           prev.lastAdoption?.sourceId === sourceId ? null : prev.lastAdoption,
       }));
-      notify('info', source.adopted ? '已移除素材记录；已采用图案保持不变。' : '已移除素材。');
+      notify(
+        'info',
+        source.machineDocumentId
+          ? '已移除素材记录；原始机器文件、解析针迹与已加入画布的对象仍保留在项目中。'
+          : source.adopted
+            ? '已移除素材记录；已采用图案保持不变。'
+            : '已移除素材。',
+      );
     },
     [notify],
   );
@@ -1432,53 +1478,113 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       try {
         const current = stateRef.current;
         const bytes = decodeBase64ToBytes(picked.dataBase64);
-        const parsed = parseEmbroideryFile(picked.format, bytes);
-        if (parsed.stitchCount === 0) {
-          notify('warn', `「${picked.fileName}」里没有可读取的针迹。`);
-          return;
-        }
-        const converted = convertEmbroideryToObjects(parsed, {
+        const imported = importMachineFileIntoProject(current.project, {
+          fileName: picked.fileName,
+          format: picked.format,
+          bytes,
           canvasWidthMm: current.project.design.canvas.widthMm,
           canvasHeightMm: current.project.design.canvas.heightMm,
           marginMm: 4,
-          sourceName: picked.fileName.replace(/\.[^.]+$/, ''),
         });
-        if (converted.objects.length === 0) {
-          notify('warn', `「${picked.fileName}」没有可编辑的连续针迹段。${converted.warnings[0] ?? ''}`);
-          return;
-        }
-        const now = new Date().toISOString();
-        const sourceId = newArtworkSourceId();
-        const warnings = [
-          `已按 ${picked.format.toUpperCase()} 读取 ${parsed.stitchCount} 针；每个颜色段转为一条可编辑的“平针”路径（保留针迹走向，原始针法类型不保留）。`,
-          ...converted.warnings,
-        ];
-        const candidate: ArtworkCandidate = {
-          id: newArtworkCandidateId(),
-          kind: 'embroidery',
-          objects: converted.objects,
-          palette: [...new Set(converted.objects.map((object) => object.fillColor.toUpperCase()))],
-          warnings,
-          digest: candidateDigestOf(converted.objects, `${picked.format}:${parsed.stitchCount}`),
-          createdAt: now,
-          previewSvg: converted.previewSvg,
-        };
         const source: ArtworkSource = {
-          id: sourceId,
-          name: picked.fileName,
+          id: imported.sourceRecord.id,
+          name: imported.sourceRecord.name,
           kind: 'embroidery',
           role: 'production',
           status: 'ready',
-          createdAt: now,
-          updatedAt: now,
-          sourceRevisionId: `${sourceId}_r0`,
-          candidate,
+          createdAt: imported.sourceRecord.createdAt,
+          updatedAt: imported.sourceRecord.updatedAt,
+          sourceRevisionId: `${imported.sourceRecord.id}_r0`,
+          candidate: null,
           adopted: null,
           fileName: picked.fileName,
+          machineDocumentId: imported.document.id,
+          sourceAssetId: imported.asset.id,
+          machinePreviewSvg: imported.previewSvg,
         };
-        commitSourceRef.current?.(sourceId, 'append', { confirmManual: false }, source);
+        const project = cloneProjectLight(imported.project);
+        pushVersion(project, `导入刺绣原始文件「${picked.fileName}」`);
+        const snapshot = snapshotOf(current);
+        setState((prev) => ({
+          ...prev,
+          project,
+          artworkSources: [...prev.artworkSources.filter((item) => item.id !== source.id), source],
+          activeSourceId: source.id,
+          selectedId: null,
+          selectedIds: [],
+          past: [...prev.past, snapshot].slice(-60),
+          future: [],
+          dirty: true,
+          lastAdoption: null,
+          lastExport: null,
+          focusedStitchIndex: null,
+          shell: { ...prev.shell, workspace: 'artwork', overlay: null },
+        }));
+        notify(
+          'success',
+          `已读取 ${picked.format.toUpperCase()} 原始针迹 ${imported.document.statistics.totalStitches} 条并保存原始文件；点“转换为可编辑对象”后才会生成路径。`,
+        );
       } catch (error) {
         notify('error', `导入刺绣文件失败：${errorText(error)}`);
+      }
+    },
+    [notify],
+  );
+
+  const convertMachineSource = useCallback(
+    (sourceId: string): boolean => {
+      const current = stateRef.current;
+      const source = current.artworkSources.find((item) => item.id === sourceId);
+      if (!source || !source.machineDocumentId) {
+        notify('warn', '找不到可转换的原始机器文档。');
+        return false;
+      }
+      try {
+        const result = convertMachineDocumentRecord(current.project, source.machineDocumentId, {
+          canvasWidthMm: current.project.design.canvas.widthMm,
+          canvasHeightMm: current.project.design.canvas.heightMm,
+          marginMm: 4,
+          sourceName: source.name.replace(/\.[^.]+$/, ''),
+        });
+        if (result.converted.objects.length === 0) {
+          notify('warn', `「${source.name}」没有可编辑的连续针迹段。${result.converted.warnings[0] ?? ''}`);
+          return false;
+        }
+        const now = new Date().toISOString();
+        const document = result.document;
+        const candidate: ArtworkCandidate = {
+          id: newArtworkCandidateId(),
+          kind: 'embroidery',
+          objects: result.converted.objects,
+          palette: [...new Set(result.converted.objects.map((object) => object.fillColor.toUpperCase()))],
+          warnings: [
+            `已按 ${document.format.toUpperCase()} 原始文档转换：${document.statistics.totalStitches} 条记录 / ${document.statistics.normalStitches} 针 → ${result.converted.objects.length} 个开放平针对象；原始针法类型与机器事件不保留为可编辑对象。`,
+            ...result.converted.warnings,
+          ],
+          digest: result.digest,
+          createdAt: now,
+          previewSvg: result.converted.previewSvg,
+        };
+        const updatedSource: ArtworkSource = {
+          ...source,
+          updatedAt: now,
+          candidate,
+          sourceRevisionId: `${source.id}_r${(source.adopted?.revision ?? 0) + 1}`,
+        };
+        setState((prev) => ({
+          ...prev,
+          artworkSources: prev.artworkSources.some((item) => item.id === sourceId)
+            ? prev.artworkSources.map((item) => (item.id === sourceId ? updatedSource : item))
+            : [...prev.artworkSources, updatedSource],
+        }));
+        notify(
+          'success',
+          `已将「${source.name}」的 ${document.statistics.totalStitches} 条原始针迹转换为 ${result.converted.objects.length} 个可编辑对象；确认预览后点“加入画布”。`,
+        );
+        return true;
+      } catch (error) {
+        notify('error', `转换刺绣文件失败：${errorText(error)}`);
+        return false;
       }
     },
     [notify],
@@ -1806,6 +1912,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
         notify('warn', '候选正在重新计算，请等待最新预览后再采用。');
         return false;
       }
+      const machineDocument = source.machineDocumentId
+        ? current.project.machineDocuments?.[source.machineDocumentId]
+        : undefined;
       let applied;
       try {
         applied = applyArtworkCommit(current.project, {
@@ -1817,6 +1926,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
           confirmManual: options.confirmManual === true,
           ...(source.candidate.asset ? { asset: source.candidate.asset } : {}),
           adoptedIdsFallback: source.adopted?.objectIds,
+          ...(machineDocument
+            ? {
+                machine: {
+                  documentId: machineDocument.id,
+                  sourceAssetId: machineDocument.sourceAssetId,
+                  sourceFileName: machineDocument.sourceFileName,
+                  format: machineDocument.format,
+                },
+              }
+            : {}),
         });
       } catch (error) {
         notify('warn', errorText(error));
@@ -3979,6 +4098,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       addReferenceSource,
       selectArtworkSource,
       removeArtworkSource,
+      convertMachineSource,
       commitArtworkSource,
       dismissAdoption,
       setSelected,
@@ -4084,6 +4204,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }): JSX.El
       addReferenceSource,
       selectArtworkSource,
       removeArtworkSource,
+      convertMachineSource,
       commitArtworkSource,
       dismissAdoption,
       setSelected,

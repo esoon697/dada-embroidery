@@ -67,6 +67,7 @@ function sourceStatusText(source: ArtworkSource): string {
   if (source.status === 'error') return '处理失败 · 可重试';
   if (source.adopted && hasPendingSourceChanges(source)) return '有更新未采用';
   if (source.adopted) return `已加入画布 r${source.adopted.revision}`;
+  if (source.machineDocumentId && !source.candidate) return '原始针迹 · 待转换';
   return source.candidate ? '候选就绪 · 待使用' : '尚无候选';
 }
 
@@ -618,17 +619,17 @@ export function StudioWorkspace(): JSX.Element {
   const emptyState = (
     <div className="studio-empty studio-empty--artwork">
       <span className="eyebrow">统一导入 · 按格式自动处理</span>
-      <h2>选择文件，图片先描摹；SVG 与刺绣文件直接进入画布</h2>
+      <h2>选择文件，图片先描摹；SVG 直接编辑；刺绣文件先看原始针迹</h2>
       <p>
-        一个“导入文件”入口自动识别格式：普通位图先打开描摹预处理弹窗，确认后置入；SVG 与
-        DST / PES / PEC / EXP / JEF 直接进入画布。选中对象即可用快捷工具栏改颜色与针法，顶部切换
+        一个“导入文件”入口自动识别格式：普通位图先打开描摹预处理弹窗，确认后置入；SVG 直接进入画布；
+        DST / PES / PEC / EXP / JEF 先保存原始文件并预览原始针迹，再点击“转换为可编辑对象”生成路径。选中对象即可用快捷工具栏改颜色与针法，顶部切换
         “形状 / 绣线 / 针迹线”，需要针迹时点击右侧“生成针迹”并自动质检。
       </p>
       <div className="studio-empty-actions">
         <button type="button" className="studio-start-card studio-start-card--gold" onClick={() => void actions.importDesignFile()} data-testid="import-design-file">
           <Icon name="file" size={22} />
           <strong>导入文件</strong>
-          <span>PNG / JPG / WebP / BMP → 描摹弹窗；SVG → 直接编辑；DST / PES / PEC / EXP / JEF → 转为可编辑针迹路径</span>
+          <span>PNG / JPG / WebP / BMP → 描摹弹窗；SVG → 直接编辑；DST / PES / PEC / EXP / JEF → 保存原始文件并预览，再显式转换</span>
         </button>
         <button type="button" className="studio-start-card" onClick={openAiComposer}>
           <Icon name="sparkles" size={22} />
@@ -834,7 +835,9 @@ export function StudioWorkspace(): JSX.Element {
           ? '等待候选'
           : activeSource.adopted
             ? '更新采用'
-            : '使用此方案';
+            : activeSource.kind === 'embroidery'
+              ? '加入画布'
+              : '使用此方案';
 
   const canvasFooter = (
     <footer className="studio-canvas-footer" aria-label="针迹播放与画布视图" data-view-mode={viewMode}>
@@ -1018,7 +1021,7 @@ export function StudioWorkspace(): JSX.Element {
                   <>
                     <button type="button" className="studio-menu-scrim" aria-label="关闭添加素材菜单" onClick={() => setAddMenuOpen(false)} />
                     <div className="studio-add-menu" role="menu">
-                      <button type="button" role="menuitem" data-testid="import-design-file-menu" onClick={() => { setAddMenuOpen(false); void actions.importDesignFile(); }}><Icon name="file" size={15} /><span><strong>导入文件</strong><small>图片 → 描摹预处理；SVG / DST / PES / PEC / EXP / JEF → 直接进入画布</small></span></button>
+                      <button type="button" role="menuitem" data-testid="import-design-file-menu" onClick={() => { setAddMenuOpen(false); void actions.importDesignFile(); }}><Icon name="file" size={15} /><span><strong>导入文件</strong><small>图片 → 描摹预处理；SVG → 直接编辑；DST / PES / PEC / EXP / JEF → 保存原始文件并预览</small></span></button>
                       <button type="button" role="menuitem" onClick={openAiComposer}><Icon name="sparkles" size={15} /><span><strong>AI 生成图案</strong><small>对话生成候选，点选后一键加入画布</small></span></button>
                       <hr />
                       <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); actions.addSampleSource(); }}><Icon name="layers" size={15} /><span><strong>添加示例矢量</strong><small>直接加入画布编辑</small></span></button>
@@ -1051,7 +1054,7 @@ export function StudioWorkspace(): JSX.Element {
                         {pending ? '更新' : source.adopted ? '已采用' : source.status === 'error' ? '失败' : ''}
                       </span>
                     </button>
-                    <button type="button" className="studio-source-remove" title="移除素材记录（已加入画布的对象保留）" aria-label={`移除素材 ${source.name}`} onClick={() => actions.removeArtworkSource(source.id)}>
+                    <button type="button" className="studio-source-remove" title="移除素材记录（原始机器文件与已加入画布的对象保留）" aria-label={`移除素材 ${source.name}`} onClick={() => actions.removeArtworkSource(source.id)}>
                       <Icon name="cross" size={12} />
                     </button>
                   </div>
@@ -1190,27 +1193,42 @@ export function StudioWorkspace(): JSX.Element {
                 <strong className="ellipsis">{activeSource.name}</strong>
                 {activeSource.candidate ? (
                   <span className="muted small">{activeSource.candidate.objects.length} 对象 · {activeSource.candidate.palette.length} 色 · {candidateKindLabel(activeSource.candidate.kind)}</span>
+                ) : activeSource.machineDocumentId ? (
+                  <span className="muted small">原始针迹已保存 · 尚未转换为可编辑对象</span>
                 ) : null}
               </div>
               <div className="button-row">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setAdoptSourceId(activeSource.id)}
-                  disabled={activeSource.status === 'processing' || !activeSource.candidate}
-                  title="打开采用面板，选择追加 / 更新 / 替换并查看影响摘要"
-                >
-                  更多采用选项…
-                </Button>
-                <Button
-                  variant="gold"
-                  onClick={quickUseSource}
-                  disabled={activeSource.status === 'processing' || !activeSource.candidate}
-                  data-testid="artwork-adopt-button"
-                  title="直接使用 / 更新此素材到当前画布；遇到手工修改保护时会打开确认面板"
-                >
-                  <Icon name="check" size={15} /> {sourceButtonLabel}
-                </Button>
+                {activeSource.machineDocumentId && !activeSource.candidate ? (
+                  <Button
+                    variant="gold"
+                    onClick={() => actions.convertMachineSource(activeSource.id)}
+                    data-testid="machine-convert-top-button"
+                    title="显式把已保存的原始机器针迹转换为可编辑的平针路径；原始文件保持不变"
+                  >
+                    <Icon name="refresh" size={15} /> 转换为可编辑对象
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAdoptSourceId(activeSource.id)}
+                      disabled={activeSource.status === 'processing' || !activeSource.candidate}
+                      title="打开采用面板，选择追加 / 更新 / 替换并查看影响摘要"
+                    >
+                      更多采用选项…
+                    </Button>
+                    <Button
+                      variant="gold"
+                      onClick={quickUseSource}
+                      disabled={activeSource.status === 'processing' || !activeSource.candidate}
+                      data-testid="artwork-adopt-button"
+                      title="直接使用 / 更新此素材到当前画布；遇到手工修改保护时会打开确认面板"
+                    >
+                      <Icon name="check" size={15} /> {sourceButtonLabel}
+                    </Button>
+                  </>
+                )}
               </div>
             </>
           ) : (

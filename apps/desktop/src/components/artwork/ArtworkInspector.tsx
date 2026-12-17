@@ -291,6 +291,10 @@ export function SourceInspector({
     setOptions((prev) => ({ ...prev, crop }));
   };
   const candidate = source.candidate;
+  const machineDocument = source.machineDocumentId
+    ? state.project.machineDocuments?.[source.machineDocumentId]
+    : undefined;
+  const firstMachineConversion = candidate?.objects.find((object) => object.machineConversion)?.machineConversion;
 
   return (
     <div className="studio-inspector">
@@ -386,12 +390,41 @@ export function SourceInspector({
 
       {source.kind === 'embroidery' ? (
         <section className="studio-inspector-section">
-          <h4>刺绣文件导入结果</h4>
-          <p className="muted small">
-            已读取机器针迹并转为可编辑的“平针”路径：每个颜色段一个对象，保留针迹走向，可继续改色、移动、缩放或调整针法；原始填充针法类型不保留。
-          </p>
-          <div className="studio-kv"><span>源文件</span><strong>{source.fileName ?? source.name}</strong></div>
-          <div className="studio-kv"><span>导入对象</span><strong>{candidate?.objects.length ?? 0} 个 · {candidate?.palette.length ?? 0} 色</strong></div>
+          <h4>机器原始文件与转换</h4>
+          {machineDocument ? (
+            <>
+              <p className="muted small">
+                导入时只保存原始文件与解析针迹，不自动生成可编辑对象。原始针迹预览与“转换为可编辑对象”是两个独立操作；转换后原始文档与文件保持不变。
+              </p>
+              <div className="studio-kv"><span>源文件</span><strong>{machineDocument.sourceFileName}</strong></div>
+              <div className="studio-kv"><span>格式 / 字节</span><strong>{machineDocument.format.toUpperCase()} · {formatNumber(machineDocument.sourceByteLength)} B</strong></div>
+              <div className="studio-kv"><span>原始针迹记录</span><strong>{formatNumber(machineDocument.statistics.totalStitches)} 条</strong></div>
+              <div className="studio-kv"><span>普通针 / 跳针 / 剪线</span><strong>{formatNumber(machineDocument.statistics.normalStitches)} / {formatNumber(machineDocument.statistics.jumpCount)} / {formatNumber(machineDocument.statistics.trimCount)}</strong></div>
+              <div className="studio-kv"><span>换色 / 停机 / 颜色段</span><strong>{formatNumber(machineDocument.statistics.colorChangeCount)} / {formatNumber(machineDocument.statistics.stopCount)} / {formatNumber(machineDocument.statistics.colorBlockCount)}</strong></div>
+              <div className="studio-kv"><span>原始内容哈希</span><code>{machineDocument.sourceContentHash.slice(0, 12)}</code></div>
+              <div className="button-row">
+                <Button size="sm" variant="secondary" onClick={() => actions.convertMachineSource(source.id)} data-testid="machine-convert-button">
+                  <Icon name="refresh" size={13} /> {candidate ? '重新转换为可编辑对象' : '转换为可编辑对象'}
+                </Button>
+              </div>
+              {firstMachineConversion ? (
+                <div className="studio-note-card">
+                  <Icon name="info" size={15} />
+                  <p>
+                    转换方式：{firstMachineConversion.method} · {firstMachineConversion.toolVersion}；已记录 {firstMachineConversion.lossInfo.length} 条损失信息，点击画布顶部“加入画布 / 更新采用”后写入项目与转换记录。
+                  </p>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <p className="muted small">
+                这是旧项目或旧素材记录：只有已转换的矢量候选，没有可恢复的原始机器文件与解析针迹。本阶段不会为旧项目伪造原始数据。
+              </p>
+              <div className="studio-kv"><span>源文件</span><strong>{source.fileName ?? source.name}</strong></div>
+              <div className="studio-kv"><span>导入对象</span><strong>{candidate?.objects.length ?? 0} 个 · {candidate?.palette.length ?? 0} 色</strong></div>
+            </>
+          )}
         </section>
       ) : null}
 
@@ -421,7 +454,11 @@ export function SourceInspector({
       ) : source.role !== 'reference' ? (
         <div className="studio-note-card">
           <Icon name="info" size={15} />
-          <p>还没有可采用的矢量候选。{source.kind === 'image' ? '正在自动描摹或等待参数调整。' : ''}</p>
+          <p>
+            {source.kind === 'embroidery' && source.machineDocumentId
+              ? '原始针迹已保存，尚未转换为可编辑对象。'
+              : `还没有可采用的矢量候选。${source.kind === 'image' ? '正在自动描摹或等待参数调整。' : ''}`}
+          </p>
         </div>
       ) : null}
     </div>
