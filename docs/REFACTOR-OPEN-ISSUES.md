@@ -19,6 +19,7 @@
 - **统一文件导入（Phase 3.3）**：启动台/素材菜单只保留 `导入文件`；`pickDesignFile` + `detectDesignFile` 按魔数（PNG/JPEG/WebP/BMP、`#PES`、`#PEC`、SVG 文本）优先、扩展名回退识别；图片走 `ImageTraceModal`（颜色/宽度/细节/杂点/去背景/Brother 线色/细线；已描摹↔原始、形状↔照片，140ms 防抖重算，置入才写画布），SVG 与 DST/PES/PEC/EXP/JEF 直接导入。
 - **机器刺绣格式解析与可编辑闭环（Phase 3.3）**：core `embroideryImport.ts` 解析 DST（复用 `decodeDst`）、PES/PEC（PEC 512 头/16 或 20 预表自动判别、短长编码、调色板）、EXP（针迹+跳/剪/换色命令）、JEF（颜色表、Janome 色表、跳/换色/结束）；按颜色段转为 `openContours` 开放平针 `PathObject`，纳入计划摘要与 `digitize` 非闭合 running 生成，可继续编辑、自动刷新、质检与导出 DST。
 - **数据契约与工程清理**：`SourceRef.artworkSourceId/regionKey`、`EmbroideryObject.manuallyEdited`、可选 `design.artworkCatalog` 与 `ConversionRecord`、`ArtworkCommitService` 手工保护、`EngineCapabilityService`、`ValidationPresentation`；保存/打开/恢复草稿回填素材元数据；撤销/重做校准素材采用状态；删除旧 `ArtworkWorkspace` 与双工作区切换。
+- **第二轮 Phase 0+1 机器文件保真（已完成）**：新增 `ImportedMachineDocument`（`machineTypes.ts` / `machineDocument.ts`），原始机器文件存 `design.assets(kind:'import-embroidery')`，解析针迹/颜色段/事件统计存 `.aemb` v3 `machines.json`；原始针迹预览与显式“转换为可编辑对象”分离；转换对象记录 `sourceRef(kind:'machine-embroidery')`、`machineConversion`、损失信息与 `ConversionRecord` 关联；删除转换对象/素材记录不丢原始资产；v1/v2 自动迁移不伪造原始数据；DST 停机事件独立保留。详见 [ADR-014](ADR/ADR-014-machine-source-fidelity-and-aemb-v3.md) 与 [实施报告](REFACTOR-PHASE-1-MACHINE-FIDELITY.md)。
 
 ## 2. 仍需外部条件或后续项目
 
@@ -31,7 +32,7 @@
 | 逐对象增量制版 / 局部重算 + 自动刷新节流 | 后续独立专项 | 当前自动刷新与手动更新均为整份计划重算，`inputDigest` 为权威；复杂设计上可再评估对象片段生成、跨对象绣序/换色/跳针/剪线依赖、计划装配器和等价性测试 |
 | ZigZag / Ink/Stitch 等外部引擎适配与引擎切换 | 后续独立项目 | 需完成许可证、分发、进程/CLI 契约、坐标与事件规范化、能力映射、真机试绣；当前只呈现内置引擎能力，不伪造切换 |
 | PES / EXP / JEF / VP3 等其他导出格式 | 后续 | DST/PES/PEC/EXP/JEF 已支持**导入**；导出目前只验收 DST，PES/EXP/JEF/VP3 写文件与真机回读属于后续格式专项 |
-| 机器文件保真导入（保留原始填充/缎面与精确针长） | 后续 | 当前将机器针迹转为按颜色段拆分的开放平针路径（0.8mm 重采样），可编辑且可导出，但原始针法对象类型、精确针长/针数不保留；锁定原始计划回放与“编辑/还原原始针迹”双模式另行设计 |
+| 原始机器针迹锁定回放与“编辑/还原原始针迹”双模式 | 后续独立专项 | 原始文件、解析针迹、色段与跳/剪/换色/停机事件已在 `.aemb` v3 完整保存；当前界面只提供原始针迹预览，尚不支持逐针锁定回放、按原始对象重建填充/缎面或把机器事件直接编辑为对象。 |
 | PES 对象级/精确线色元数据、PEC 预览图形、JEF+/JPX、VP3、HUS | 后续 | 当前只解析 PES/PEC 的 PEC 针迹段与索引色、JEF 标准针迹段；PES 高层对象/RGB 线程表、JEF+ 对象层、VP3/HUS 等在范围外；检测和错误信息列出当前支持格式 |
 | 真实机器协议 / 硬件联调 | 后续 | 界面中的机台预演覆盖层、故障注入与事件日志已合并移除；核心 `machine` 状态机 API 与其单测保留，真实设备通信、硬件故障与真机节奏联调另行设计 |
 | 绣线/针迹线 SVG 大规模性能 | 后续优化 | 当前逐针 SVG 描边在 15k 针迹下流畅；数十万针级设计可再评估 Canvas/WebGPU 着色器、可视区裁剪与分块缓存 |
@@ -48,5 +49,6 @@
 - 图案对象树目前支持单选与当前对象操作（对齐/分布动作保留在命令层）；多选批量 UI 与对应 smoke 未纳入本轮。
 - 在形状/绣线视图中，节点/绘制工具与方向线工具互斥：选择方向线时需先点击针法面板的“在画布编辑方向线”，完成后点击快捷栏中的退出按钮回到选择。
 - 参考图导入入口已移除；历史项目中的 `image` 参考对象仍只读显示在对象列表并支持显隐/锁定/透明度/删除，新工作流通过“素材”预览原图。
-- 机器刺绣导入的颜色为索引色近似（DST/EXP 无颜色信息时循环默认色；PES/PEC 用 PEC 调色板；JEF 用 Janome 色表），与原始设计软件/机器显示可能不同；对象名为“来源名 · 色 N”，按颜色段分组，原始跳针/剪线细节在重采样时可能变化。
+- 机器刺绣导入分两步：原始文件与解析针迹（含色段、跳/剪/换色/停机事件）已完整保存；点击“转换为可编辑对象”后仍按颜色段转为开放平针路径（可继续改色、移动、缩放、改针法与重新制版），原始填充/缎面针法类型与逐针精确针长不会出现在转换对象上，但会在 `PathObject.machineConversion.lossInfo` 与 `ConversionRecord` 中显式记录。颜色为索引色近似（DST/EXP 无颜色信息时循环默认色；PES/PEC 用 PEC 调色板；JEF 用 Janome 色表），与原始设计软件/机器显示可能不同。旧 v1/v2 项目没有原始机器数据，迁移不伪造；需重新导入原始文件才能获得保真文档。
+- 浏览器预览以 localStorage 保存完整项目快照；包含大型机器文件/大量针迹时可能触发浏览器存储配额错误，Electron `.aemb` 文件路径不受此限制。
 - 版本号：package 版本仍为 `0.2.0`；工作台重构以文档版本标识，正式发版前由发布流程统一版本号与打包。
