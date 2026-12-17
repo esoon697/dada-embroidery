@@ -21,6 +21,7 @@
 - **数据契约与工程清理**：`SourceRef.artworkSourceId/regionKey`、`EmbroideryObject.manuallyEdited`、可选 `design.artworkCatalog` 与 `ConversionRecord`、`ArtworkCommitService` 手工保护、`EngineCapabilityService`、`ValidationPresentation`；保存/打开/恢复草稿回填素材元数据；撤销/重做校准素材采用状态；删除旧 `ArtworkWorkspace` 与双工作区切换。
 - **第二轮 Phase 0+1 机器文件保真（已完成）**：新增 `ImportedMachineDocument`（`machineTypes.ts` / `machineDocument.ts`），原始机器文件存 `design.assets(kind:'import-embroidery')`，解析针迹/颜色段/事件统计存 `.aemb` v3 `machines.json`；原始针迹预览与显式“转换为可编辑对象”分离；转换对象记录 `sourceRef(kind:'machine-embroidery')`、`machineConversion`、损失信息与 `ConversionRecord` 关联；删除转换对象/素材记录不丢原始资产；v1/v2 自动迁移不伪造原始数据；DST 停机事件独立保留。详见 [ADR-014](ADR/ADR-014-machine-source-fidelity-and-aemb-v3.md) 与 [实施报告](REFACTOR-PHASE-1-MACHINE-FIDELITY.md)。
 - **Phase 2 针迹编辑（已完成）**：新增稳定 Stitch ID、`BaseStitchPlan` / `StitchEditLayer` / `FinalStitchDocument`、`StitchEditingService` 与 `stitch-edits.json`；Lines 模式支持针迹点选择/多选/框选/拖动/插入/删除/改类型/撤销重做；播放、质量、导出使用最终文档；手工编辑后清除质检并在重新制版时显式确认；原始机器文档不被覆盖。详见 [ADR-015](ADR/ADR-015-manual-stitch-edit-layer.md) 与 [Phase 2 验收报告](REFACTOR-PHASE-2-STITCH-EDITING.md)。
+- **Phase 3 Controller 拆分（已完成）**：`workspaceController.tsx` 从约 4.5k 行降至约 0.93k 行，业务动作按 Project / Artwork / Design / Embroidery / Stitch / AI / Quality / Export / History 拆入 `state/controllers/*`；Host 能力经 `WorkspaceHostPorts` 注入；React 组件/视图不直接访问 `window.aemb`；版本历史经行为对照测试后统一到 `HistoryController` 并删除 `projectSlice` 重复实现；`EngineRegistry` 与 `WorkspaceArea` 经依赖确认保留。详见 [ADR-016](ADR/ADR-016-domain-controllers-and-host-ports.md) 与 [Phase 3 验收报告](REFACTOR-PHASE-3-CONTROLLER-SPLIT.md)。
 
 ## 2. 仍需外部条件或后续项目
 
@@ -33,7 +34,7 @@
 | 逐对象增量制版 / 局部重算 + 自动刷新节流 | 后续独立专项 | 当前自动刷新与手动更新均为整份计划重算，`inputDigest` 为权威；复杂设计上可再评估对象片段生成、跨对象绣序/换色/跳针/剪线依赖、计划装配器和等价性测试 |
 | ZigZag / Ink/Stitch 等外部引擎适配与引擎切换 | 后续独立项目 | 需完成许可证、分发、进程/CLI 契约、坐标与事件规范化、能力映射、真机试绣；当前只呈现内置引擎能力，不伪造切换 |
 | PES / EXP / JEF / VP3 等其他导出格式 | 后续 | DST/PES/PEC/EXP/JEF 已支持**导入**；导出目前只验收 DST，PES/EXP/JEF/VP3 写文件与真机回读属于后续格式专项 |
-| Phase 3：Workspace Controller 按领域拆分 | 下一步（待确认） | 当前 `workspaceController.tsx` 仍集中 Project / Artwork / Design / Embroidery / Stitch / AI / Quality / Export / History 职责；Phase 2 已完成并暂停，待确认后先做行为对照测试，再拆分 Controller 与统一历史入口；清理 EngineRegistry / WorkspaceArea 前需确认外部依赖。 |
+| Controller 后续整理 | 可选后续 | Phase 3 已完成领域拆分；`WorkspaceActions` 类型仍集中在 `workspaceController.tsx`，Provider 保留菜单/进度宿主事件桥与 `commitSourceRef` 异步桥；`EngineRegistry`（`@aemb/core` 公共导出/构建产物）与 `WorkspaceArea`（shell/测试/URL 兼容）经确认有依赖，本轮未删除，后续清理需先做弃用评估。 |
 | 针迹编辑增强 | 后续 | 当前支持点级选择/多选/框选/拖动/插入/删除/改类型/撤销重做；坐标数值输入、按连续段批量选择、锁定原始针迹回放/还原双模式、按原始对象重建填充/缎面仍待后续。 |
 | 原始机器针迹锁定回放与“编辑/还原原始针迹”双模式 | 后续独立专项 | 原始文件、解析针迹、色段与跳/剪/换色/停机事件已在 `.aemb` v3 完整保存；当前界面只提供原始针迹预览，尚不支持逐针锁定回放、按原始对象重建填充/缎面或把机器事件直接编辑为对象。 |
 | PES 对象级/精确线色元数据、PEC 预览图形、JEF+/JPX、VP3、HUS | 后续 | 当前只解析 PES/PEC 的 PEC 针迹段与索引色、JEF 标准针迹段；PES 高层对象/RGB 线程表、JEF+ 对象层、VP3/HUS 等在范围外；检测和错误信息列出当前支持格式 |
