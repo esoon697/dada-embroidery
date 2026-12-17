@@ -21,6 +21,8 @@ export const CODE_STITCH_KIND: StitchKind[] = ['normal', 'jump', 'trim', 'color-
 export type StitchRole = 'underlay' | 'top';
 
 export type Stitch = {
+  /** Stable identity once the stitch belongs to an editable plan/document. */
+  id?: string;
   x: number;
   y: number;
   kind: StitchKind;

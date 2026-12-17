@@ -14,6 +14,7 @@ export * from './artwork.js';
 export * from './design.js';
 export * from './embroidery.js';
 export * from './stitch.js';
+export * from './stitchEditing.js';
 export * from './metrics.js';
 export * from './plan.js';
 export * from './hoop.js';

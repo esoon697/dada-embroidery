@@ -17,6 +17,8 @@ import type { ExportRecord, PlanStatus, StitchPlanMeta } from './plan.js';
 import { CURRENT_HASH_VERSION, evaluatePlanStatus } from './plan.js';
 import type { ImportedMachineDocument } from './machineTypes.js';
 import { MACHINE_DOCUMENT_SCHEMA_VERSION, isEmbroideryFileFormat } from './machineTypes.js';
+import type { BaseStitchPlan, StitchEditLayer, StitchEditingState } from './stitchEditing.js';
+import { STITCH_EDIT_SCHEMA_VERSION, restoreStitchEditingState } from './stitchEditing.js';
 
 export const PROJECT_FORMAT = 'aemb-project';
 /** Current package schema: v3 adds machines.json + raw machine asset links. */
@@ -25,6 +27,7 @@ export const PROJECT_LEGACY_SCHEMA_VERSION = 1;
 /** Older schemas with a registered automatic migration path (1, 2 -> 3). */
 export const PROJECT_MIGRATABLE_SCHEMA_VERSIONS = [1, 2] as const;
 export const PROJECT_MACHINE_FILE_SCHEMA_VERSION = 1;
+export const PROJECT_STITCH_EDITS_SCHEMA_VERSION = STITCH_EDIT_SCHEMA_VERSION;
 export const PROJECT_RUNTIME_SCHEMA_VERSION = 2;
 export const PROJECT_VERSION_SCHEMA_VERSION = 1;
 export const STITCH_FILE_SCHEMA_VERSION = 1;
@@ -36,6 +39,7 @@ export const PROJECT_ENTRY = {
   stitches: 'stitches.json',
   plan: 'plan.json',
   machines: 'machines.json',
+  stitchEdits: 'stitch-edits.json',
   runtime: 'runtime.json',
   versions: 'history/versions.json',
   checksums: 'checksums.json',
@@ -61,11 +65,19 @@ export type ProjectManifest = {
   machineDocumentCount?: number;
   /** v3: number of untouched raw machine-file assets stored under assets/. */
   machineAssetCount?: number;
+  /** Phase 2: number of applied manual stitch-edit operations in stitch-edits.json. */
+  stitchEditCount?: number;
 };
 
 export type ProjectMachineFile = {
   schemaVersion: number;
   documents: ImportedMachineDocument[];
+};
+
+export type ProjectStitchEditsFile = {
+  schemaVersion: number;
+  basePlan: BaseStitchPlan;
+  editLayer: StitchEditLayer;
 };
 
 export type StitchFile = {
@@ -131,6 +143,8 @@ export type ProjectSnapshot = {
   versions?: ProjectVersion[];
   /** v3: raw machine imports keyed by ImportedMachineDocument.id (never fabricated for v1/v2). */
   machineDocuments?: Record<string, ImportedMachineDocument>;
+  /** Phase 2: base plan + manual edit layer; stitches/colorBlocks mirror finalDocument. */
+  stitchEditing?: StitchEditingState;
 };
 
 export type ProjectWarning = { code: string; message: string };
@@ -281,6 +295,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
     colorChanges: stats.colorChanges,
     machineDocumentCount: machineDocumentList.length,
     machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
+    stitchEditCount: project.stitchEditing?.editLayer.operations.length ?? 0,
   };
   files[PROJECT_ENTRY.manifest] = strToU8(JSON.stringify(manifest, null, 2));
   const designFile = { ...design, assetRefs: Object.keys(design.assets).sort() };
@@ -291,6 +306,14 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
     documents: machineDocumentList,
   };
   files[PROJECT_ENTRY.machines] = strToU8(JSON.stringify(machineFile, null, 2));
+  if (project.stitchEditing) {
+    const stitchEditsFile: ProjectStitchEditsFile = {
+      schemaVersion: PROJECT_STITCH_EDITS_SCHEMA_VERSION,
+      basePlan: project.stitchEditing.basePlan,
+      editLayer: project.stitchEditing.editLayer,
+    };
+    files[PROJECT_ENTRY.stitchEdits] = strToU8(JSON.stringify(stitchEditsFile, null, 2));
+  }
   files[PROJECT_ENTRY.stitches] = strToU8(
     JSON.stringify(
       encodeStitchFile(project.stitches, project.colorBlocks, {
@@ -331,6 +354,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       'Binary assets are stored once under assets/<id>.<ext>; design.json and history/versions.json only keep asset references.',
       'Imported machine files keep their untouched original bytes under assets/ and their parsed raw stitch stream in machines.json (schema v3).',
       'Raw machine stitches and converted editable objects are separate; conversion provenance and loss notes live on PathObject.machineConversion.',
+      'Manual stitch edits are stored separately from the deterministic base plan: stitch-edits.json holds BaseStitchPlan + StitchEditLayer; stitches.json mirrors the resulting FinalStitchDocument.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
       'Unknown future schema versions are refused instead of silently converted.',
       'v1/v2 projects are migrated without fabricating raw machine documents that the old package did not contain.',
@@ -474,7 +498,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     const metadata = assetMetadataOf(asset);
     design.assets[id] = { ...metadata, ...(asset.dataBase64 !== undefined ? { dataBase64: asset.dataBase64 } : {}) } as typeof asset;
   }
-  const { stitches, colorBlocks } = decodeStitchFile(stitchFile);
+  let { stitches, colorBlocks } = decodeStitchFile(stitchFile);
 
   // Recover binary payloads from assets/<id>.* when design.json only has refs (v2/v3).
   for (const asset of Object.values(design.assets)) {
@@ -629,6 +653,57 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     });
   }
 
+  // Phase 2: stitch-edits.json stores the deterministic base plan and the
+  // manual operation layer. The final document is replayed from them and is
+  // authoritative for stitches/colorBlocks.
+  let stitchEditing: StitchEditingState | undefined;
+  const stitchEditsBytes = unzipped[PROJECT_ENTRY.stitchEdits];
+  if (stitchEditsBytes) {
+    let parsedEdits: Partial<ProjectStitchEditsFile>;
+    try {
+      parsedEdits = JSON.parse(strFromU8(stitchEditsBytes)) as Partial<ProjectStitchEditsFile>;
+    } catch {
+      throw new Error('Project stitch-edits.json is not valid JSON.');
+    }
+    if (parsedEdits.schemaVersion !== PROJECT_STITCH_EDITS_SCHEMA_VERSION) {
+      throw new Error(
+        `Project stitch-edits.json schemaVersion ${String(parsedEdits.schemaVersion)} is unsupported by this app (${PROJECT_STITCH_EDITS_SCHEMA_VERSION}).`,
+      );
+    }
+    if (!parsedEdits.basePlan || !parsedEdits.editLayer) {
+      throw new Error('Project stitch-edits.json is malformed: basePlan/editLayer are missing.');
+    }
+    const restored = restoreStitchEditingState({
+      basePlan: parsedEdits.basePlan,
+      editLayer: parsedEdits.editLayer,
+    });
+    if (!restored.ok) {
+      throw new Error(`Project stitch-edits.json is invalid: ${restored.issues.map((item) => item.message).join('；')}`);
+    }
+    stitchEditing = restored.editing;
+    const finalDocument = stitchEditing.finalDocument;
+    const stitchMismatch =
+      stitches.length !== finalDocument.stitches.length ||
+      stitches.some((stitch, index) => {
+        const finalStitch = finalDocument.stitches[index]!;
+        return (
+          stitch.x !== finalStitch.x ||
+          stitch.y !== finalStitch.y ||
+          stitch.kind !== finalStitch.kind ||
+          (stitch.sourceObjectId ?? '') !== (finalStitch.sourceObjectId ?? '') ||
+          (stitch.role ?? '') !== (finalStitch.role ?? '')
+        );
+      });
+    if (stitchMismatch) {
+      warnings.push({
+        code: 'stitch-edits-override-stitches',
+        message: 'stitches.json differs from the replayed FinalStitchDocument; stitch-edits.json is authoritative.',
+      });
+    }
+    stitches = finalDocument.stitches;
+    colorBlocks = finalDocument.colorBlocks;
+  }
+
   let versions: ProjectVersion[] | undefined;
   const versionBytes = unzipped[PROJECT_ENTRY.versions];
   if (versionBytes) {
@@ -751,6 +826,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       runtime,
       ...(versions && versions.length > 0 ? { versions } : {}),
       ...(machineDocuments ? { machineDocuments } : {}),
+      ...(stitchEditing ? { stitchEditing } : {}),
     },
     warnings,
     files,
@@ -786,6 +862,7 @@ export function createEmptyProject(input: {
       colorChanges: 0,
       machineDocumentCount: 0,
       machineAssetCount: 0,
+      stitchEditCount: 0,
     },
     design,
     embroidery: createEmbroideryDocument(),
@@ -820,6 +897,7 @@ export function refreshManifest(project: ProjectSnapshot): ProjectSnapshot {
       colorChanges: stats.colorChanges,
       machineDocumentCount: Object.keys(project.machineDocuments ?? {}).length,
       machineAssetCount: Object.values(project.design.assets).filter((asset) => asset.kind === 'import-embroidery').length,
+      stitchEditCount: project.stitchEditing?.editLayer.operations.length ?? 0,
     },
   };
 }
