@@ -9,5 +9,6 @@ export * from './DesignImportService';
 export * from './DigitizeJobCoordinator';
 export * from './ProjectLifecycleService';
 export * from './ArtworkCommitService';
+export * from './MachineImportService';
 export * from './EngineCapabilityService';
 export * from './ValidationPresentation';

@@ -1,4 +1,5 @@
 import {
+  MACHINE_CONVERSION_METHOD,
   appendConversionRecord,
   createEmptyArtworkCatalog,
   fnv1a64,
@@ -6,7 +7,9 @@ import {
   nextZOrder,
   type ArtworkCommitMode,
   type ConversionRecord,
+  type EmbroideryFileFormat,
   type EmbroideryObject,
+  type MachineConversionLoss,
   type PathObject,
   type ProjectSnapshot,
 } from '@aemb/core';
@@ -27,6 +30,15 @@ export type ArtworkCommitInput = {
   asset?: ProjectSnapshot['design']['assets'][string];
   /** Previously adopted ids kept for sources adopted before sourceRef links existed. */
   adoptedIdsFallback?: readonly string[];
+  /** Machine-source provenance copied into the ConversionRecord. */
+  machine?: {
+    documentId: string;
+    sourceAssetId: string;
+    sourceFileName: string;
+    format: EmbroideryFileFormat;
+    conversionMethod?: string;
+    lossInfo?: MachineConversionLoss[];
+  };
 };
 
 export type ArtworkCommitPreview = {
@@ -210,6 +222,19 @@ export function applyArtworkCommit(project: ProjectSnapshot, input: ArtworkCommi
   }
   const candidate = prepareCandidateObjects(input.objects, input.sourceId);
   if (candidate.length === 0) throw new Error('候选里没有可采用的矢量对象。');
+  const machineFromObject = candidate.find((object) => object.machineConversion)?.machineConversion;
+  const machineMeta =
+    input.machine ??
+    (machineFromObject
+      ? {
+          documentId: machineFromObject.documentId,
+          sourceAssetId: machineFromObject.sourceAssetId,
+          sourceFileName: machineFromObject.sourceFileName,
+          format: machineFromObject.sourceFormat,
+          conversionMethod: machineFromObject.method,
+          lossInfo: machineFromObject.lossInfo,
+        }
+      : undefined);
 
   const draft = cloneProjectLight(project);
   let createdObjectIds: string[] = [];
@@ -278,6 +303,10 @@ export function applyArtworkCommit(project: ProjectSnapshot, input: ArtworkCommi
           target.name = object.name;
           target.updatedAt = new Date().toISOString();
           target.sourceRef = { ...object.sourceRef, artworkSourceId: input.sourceId, regionKey: key };
+          if (object.openContours) target.openContours = true;
+          else delete target.openContours;
+          if (object.machineConversion) target.machineConversion = structuredClone(object.machineConversion);
+          else delete target.machineConversion;
           if (changed) {
             updatedObjectIds.push(target.id);
             const emb = embByDesignId.get(target.id);
@@ -340,8 +369,29 @@ export function applyArtworkCommit(project: ProjectSnapshot, input: ArtworkCommi
     removedObjectIds,
     manualAffectedObjectIds: preview.manualObjectIds,
     toolVersion: ARTWORK_COMMIT_TOOL_VERSION,
+    ...(machineMeta
+      ? {
+          machineDocumentId: machineMeta.documentId,
+          sourceAssetId: machineMeta.sourceAssetId,
+          sourceFormat: machineMeta.format,
+          conversionMethod: machineMeta.conversionMethod ?? machineFromObject?.method ?? MACHINE_CONVERSION_METHOD,
+          ...((machineMeta.lossInfo ?? machineFromObject?.lossInfo)
+            ? { lossInfo: (machineMeta.lossInfo ?? machineFromObject?.lossInfo ?? []).map((item) => ({ ...item })) }
+            : {}),
+        }
+      : {}),
   });
   draft.design.artworkCatalog = catalog;
+  if (machineMeta) {
+    // Link converted objects back to this exact conversion record; raw machine
+    // documents/assets remain untouched and independent of object lifetime.
+    for (const object of draft.design.objects) {
+      if (object.type !== 'path') continue;
+      if (object.sourceRef.artworkSourceId !== input.sourceId) continue;
+      if (!object.machineConversion) continue;
+      object.machineConversion.conversionRecordId = record.id;
+    }
+  }
 
   return {
     project: draft,
