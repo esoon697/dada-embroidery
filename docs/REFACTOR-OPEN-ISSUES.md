@@ -22,6 +22,7 @@
 - **第二轮 Phase 0+1 机器文件保真（已完成）**：新增 `ImportedMachineDocument`（`machineTypes.ts` / `machineDocument.ts`），原始机器文件存 `design.assets(kind:'import-embroidery')`，解析针迹/颜色段/事件统计存 `.aemb` v3 `machines.json`；原始针迹预览与显式“转换为可编辑对象”分离；转换对象记录 `sourceRef(kind:'machine-embroidery')`、`machineConversion`、损失信息与 `ConversionRecord` 关联；删除转换对象/素材记录不丢原始资产；v1/v2 自动迁移不伪造原始数据；DST 停机事件独立保留。详见 [ADR-014](ADR/ADR-014-machine-source-fidelity-and-aemb-v3.md) 与 [实施报告](REFACTOR-PHASE-1-MACHINE-FIDELITY.md)。
 - **Phase 2 针迹编辑（已完成）**：新增稳定 Stitch ID、`BaseStitchPlan` / `StitchEditLayer` / `FinalStitchDocument`、`StitchEditingService` 与 `stitch-edits.json`；Lines 模式支持针迹点选择/多选/框选/拖动/插入/删除/改类型/撤销重做；播放、质量、导出使用最终文档；手工编辑后清除质检并在重新制版时显式确认；原始机器文档不被覆盖。详见 [ADR-015](ADR/ADR-015-manual-stitch-edit-layer.md) 与 [Phase 2 验收报告](REFACTOR-PHASE-2-STITCH-EDITING.md)。
 - **Phase 3 Controller 拆分（已完成）**：`workspaceController.tsx` 从约 4.5k 行降至约 0.93k 行，业务动作按 Project / Artwork / Design / Embroidery / Stitch / AI / Quality / Export / History 拆入 `state/controllers/*`；Host 能力经 `WorkspaceHostPorts` 注入；React 组件/视图不直接访问 `window.aemb`；版本历史经行为对照测试后统一到 `HistoryController` 并删除 `projectSlice` 重复实现；`EngineRegistry` 与 `WorkspaceArea` 经依赖确认保留。详见 [ADR-016](ADR/ADR-016-domain-controllers-and-host-ports.md) 与 [Phase 3 验收报告](REFACTOR-PHASE-3-CONTROLLER-SPLIT.md)。
+- **Phase 4 AI 创作工作流（已完成）**：新增 `AiSession` / `AiCandidate` / `AiRequestSnapshot` / `AiProvenance` 与父子分支；`ai-sessions.json` 持久化会话/候选/采用关联，图片/SVG 仍在 `design.assets`；`AiJobCoordinator` 并发/取消/超时/重试与项目/digest 隔离；Provider 能力声明与真实 OpenAI Images（文生图/图生图/图像编辑）及 OpenAI-compatible SVG Provider；Mock 明确标记；AI 面板支持参考图、Provider 配置、候选画廊/详情/版本树/任务列表、采用为 Artwork Source；API Key 仅主进程 `safeStorage` 保存，不进入项目/Renderer/日志。详见 [ADR-017](ADR/ADR-017-ai-session-candidate-workflow.md) 与 [Phase 4 验收报告](REFACTOR-PHASE-4-AI-WORKFLOW.md)。
 
 ## 2. 仍需外部条件或后续项目
 
@@ -29,8 +30,8 @@
 | --- | --- | --- |
 | 真机 DST 试绣与第三方解码器比对 | 未执行 | 需要目标绣花机、耗材与工艺人员；当前只验证编码/解码严格回读与浏览器适配器导出 |
 | Windows 安装包重建与人工走查 | 待发布机 | `npm test` / `npm run typecheck` / `npm run build` / `npm run smoke:ui` 通过；`npm run dist`、安装/卸载与代码签名在发布机执行 |
-| 真实文生图 / 对话改图模型 | 后续 | 当前离线 Provider 为本地演示例（直接输出 SVG 候选）；接口按“素材候选→直接使用”设计，接入图像模型时生成位图候选并走同一修图/矢量化/使用链 |
-| 素材工作图片/候选预览的跨会话持久化 | 后续 | 保存/打开会回填素材元数据与采用记录；原始图像修订、候选几何与预览为会话缓存，重新打开后需重新添加素材才能重新描摹。若需离线恢复，扩展 `.aemb` 资产写入与加载水合 |
+| 真实文生图 / 对话改图模型 | 已实现，需配置 | Phase 4 已实现 `openai-image` 真实图像 Provider（OpenAI Images API，文生图/图生图/图像编辑）与 `openai-svg` Provider；协议用本地真实 HTTP server 验证。本环境没有外部 API Key，未对公网服务做线上调用；需在桌面端配置 endpoint/model/key 或环境变量后使用。Mock Provider 仅支持 SVG（文生 SVG/图生 SVG），不生成位图。 |
+| 普通图片素材的候选/预览跨会话持久化 | 部分完成 | AI 输出 Asset、候选、会话与采用关联已持久化；普通图片/机器素材的描摹候选与原始预览仍为会话缓存，重新打开后需重新添加素材才能继续微调。后续可扩展普通图片素材的候选持久化。 |
 | 逐对象增量制版 / 局部重算 + 自动刷新节流 | 后续独立专项 | 当前自动刷新与手动更新均为整份计划重算，`inputDigest` 为权威；复杂设计上可再评估对象片段生成、跨对象绣序/换色/跳针/剪线依赖、计划装配器和等价性测试 |
 | ZigZag / Ink/Stitch 等外部引擎适配与引擎切换 | 后续独立项目 | 需完成许可证、分发、进程/CLI 契约、坐标与事件规范化、能力映射、真机试绣；当前只呈现内置引擎能力，不伪造切换 |
 | PES / EXP / JEF / VP3 等其他导出格式 | 后续 | DST/PES/PEC/EXP/JEF 已支持**导入**；导出目前只验收 DST，PES/EXP/JEF/VP3 写文件与真机回读属于后续格式专项 |
@@ -57,3 +58,4 @@
 - 浏览器预览以 localStorage 保存完整项目快照；包含大型机器文件/大量针迹时可能触发浏览器存储配额错误，Electron `.aemb` 文件路径不受此限制。
 - 针迹编辑（Phase 2）：手工编辑只记录在 `StitchEditLayer`，不改 `EmbroideryObject.manuallyEdited` 或针法参数；编辑后旧质检/导出就绪状态清除，需重新质检，手工状态下跳过“重新制版一致性”确定性复检。重新制版冲突通过 `window.confirm` 明确确认，取消后旧针迹保留且计划待更新。版本历史回退会清空针迹与手工编辑层（撤销/重做保留）。
 - 版本号：package 版本仍为 `0.2.0`；工作台重构以文档版本标识，正式发版前由发布流程统一版本号与打包。
+- AI 创作（Phase 4）：Mock Provider 只支持 SVG 模式，真实位图生成/编辑需配置 `openai-image`；未完成候选在项目重载后保留为 failed（`interrupted`），需用户手动重试；AI 候选/会话更新不进入版本历史，采用候选时写入一次历史快照。
