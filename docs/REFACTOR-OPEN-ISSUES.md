@@ -20,6 +20,7 @@
 - **机器刺绣格式解析与可编辑闭环（Phase 3.3）**：core `embroideryImport.ts` 解析 DST（复用 `decodeDst`）、PES/PEC（PEC 512 头/16 或 20 预表自动判别、短长编码、调色板）、EXP（针迹+跳/剪/换色命令）、JEF（颜色表、Janome 色表、跳/换色/结束）；按颜色段转为 `openContours` 开放平针 `PathObject`，纳入计划摘要与 `digitize` 非闭合 running 生成，可继续编辑、自动刷新、质检与导出 DST。
 - **数据契约与工程清理**：`SourceRef.artworkSourceId/regionKey`、`EmbroideryObject.manuallyEdited`、可选 `design.artworkCatalog` 与 `ConversionRecord`、`ArtworkCommitService` 手工保护、`EngineCapabilityService`、`ValidationPresentation`；保存/打开/恢复草稿回填素材元数据；撤销/重做校准素材采用状态；删除旧 `ArtworkWorkspace` 与双工作区切换。
 - **第二轮 Phase 0+1 机器文件保真（已完成）**：新增 `ImportedMachineDocument`（`machineTypes.ts` / `machineDocument.ts`），原始机器文件存 `design.assets(kind:'import-embroidery')`，解析针迹/颜色段/事件统计存 `.aemb` v3 `machines.json`；原始针迹预览与显式“转换为可编辑对象”分离；转换对象记录 `sourceRef(kind:'machine-embroidery')`、`machineConversion`、损失信息与 `ConversionRecord` 关联；删除转换对象/素材记录不丢原始资产；v1/v2 自动迁移不伪造原始数据；DST 停机事件独立保留。详见 [ADR-014](ADR/ADR-014-machine-source-fidelity-and-aemb-v3.md) 与 [实施报告](REFACTOR-PHASE-1-MACHINE-FIDELITY.md)。
+- **Phase 2 针迹编辑（已完成）**：新增稳定 Stitch ID、`BaseStitchPlan` / `StitchEditLayer` / `FinalStitchDocument`、`StitchEditingService` 与 `stitch-edits.json`；Lines 模式支持针迹点选择/多选/框选/拖动/插入/删除/改类型/撤销重做；播放、质量、导出使用最终文档；手工编辑后清除质检并在重新制版时显式确认；原始机器文档不被覆盖。详见 [ADR-015](ADR/ADR-015-manual-stitch-edit-layer.md) 与 [Phase 2 验收报告](REFACTOR-PHASE-2-STITCH-EDITING.md)。
 
 ## 2. 仍需外部条件或后续项目
 
@@ -32,6 +33,8 @@
 | 逐对象增量制版 / 局部重算 + 自动刷新节流 | 后续独立专项 | 当前自动刷新与手动更新均为整份计划重算，`inputDigest` 为权威；复杂设计上可再评估对象片段生成、跨对象绣序/换色/跳针/剪线依赖、计划装配器和等价性测试 |
 | ZigZag / Ink/Stitch 等外部引擎适配与引擎切换 | 后续独立项目 | 需完成许可证、分发、进程/CLI 契约、坐标与事件规范化、能力映射、真机试绣；当前只呈现内置引擎能力，不伪造切换 |
 | PES / EXP / JEF / VP3 等其他导出格式 | 后续 | DST/PES/PEC/EXP/JEF 已支持**导入**；导出目前只验收 DST，PES/EXP/JEF/VP3 写文件与真机回读属于后续格式专项 |
+| Phase 3：Workspace Controller 按领域拆分 | 下一步（待确认） | 当前 `workspaceController.tsx` 仍集中 Project / Artwork / Design / Embroidery / Stitch / AI / Quality / Export / History 职责；Phase 2 已完成并暂停，待确认后先做行为对照测试，再拆分 Controller 与统一历史入口；清理 EngineRegistry / WorkspaceArea 前需确认外部依赖。 |
+| 针迹编辑增强 | 后续 | 当前支持点级选择/多选/框选/拖动/插入/删除/改类型/撤销重做；坐标数值输入、按连续段批量选择、锁定原始针迹回放/还原双模式、按原始对象重建填充/缎面仍待后续。 |
 | 原始机器针迹锁定回放与“编辑/还原原始针迹”双模式 | 后续独立专项 | 原始文件、解析针迹、色段与跳/剪/换色/停机事件已在 `.aemb` v3 完整保存；当前界面只提供原始针迹预览，尚不支持逐针锁定回放、按原始对象重建填充/缎面或把机器事件直接编辑为对象。 |
 | PES 对象级/精确线色元数据、PEC 预览图形、JEF+/JPX、VP3、HUS | 后续 | 当前只解析 PES/PEC 的 PEC 针迹段与索引色、JEF 标准针迹段；PES 高层对象/RGB 线程表、JEF+ 对象层、VP3/HUS 等在范围外；检测和错误信息列出当前支持格式 |
 | 真实机器协议 / 硬件联调 | 后续 | 界面中的机台预演覆盖层、故障注入与事件日志已合并移除；核心 `machine` 状态机 API 与其单测保留，真实设备通信、硬件故障与真机节奏联调另行设计 |
@@ -51,4 +54,5 @@
 - 参考图导入入口已移除；历史项目中的 `image` 参考对象仍只读显示在对象列表并支持显隐/锁定/透明度/删除，新工作流通过“素材”预览原图。
 - 机器刺绣导入分两步：原始文件与解析针迹（含色段、跳/剪/换色/停机事件）已完整保存；点击“转换为可编辑对象”后仍按颜色段转为开放平针路径（可继续改色、移动、缩放、改针法与重新制版），原始填充/缎面针法类型与逐针精确针长不会出现在转换对象上，但会在 `PathObject.machineConversion.lossInfo` 与 `ConversionRecord` 中显式记录。颜色为索引色近似（DST/EXP 无颜色信息时循环默认色；PES/PEC 用 PEC 调色板；JEF 用 Janome 色表），与原始设计软件/机器显示可能不同。旧 v1/v2 项目没有原始机器数据，迁移不伪造；需重新导入原始文件才能获得保真文档。
 - 浏览器预览以 localStorage 保存完整项目快照；包含大型机器文件/大量针迹时可能触发浏览器存储配额错误，Electron `.aemb` 文件路径不受此限制。
+- 针迹编辑（Phase 2）：手工编辑只记录在 `StitchEditLayer`，不改 `EmbroideryObject.manuallyEdited` 或针法参数；编辑后旧质检/导出就绪状态清除，需重新质检，手工状态下跳过“重新制版一致性”确定性复检。重新制版冲突通过 `window.confirm` 明确确认，取消后旧针迹保留且计划待更新。版本历史回退会清空针迹与手工编辑层（撤销/重做保留）。
 - 版本号：package 版本仍为 `0.2.0`；工作台重构以文档版本标识，正式发版前由发布流程统一版本号与打包。

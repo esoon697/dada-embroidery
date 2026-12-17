@@ -4,6 +4,7 @@
 
 - **统一导入入口**：`导入文件` 自动识别真实格式——PNG / JPG / WebP / BMP 先打开 ZigZag 式“描摹图像”预处理弹窗（颜色 / 宽度 / 细节 / 杂点 / 去背景 / Brother 线色 / 细线，已描摹↔原始、形状↔照片对比），点“置入”才写入画布；SVG 直接进入画布；DST / PES / PEC / EXP / JEF **先保存原始文件并预览原始针迹，再由用户点击“转换为可编辑对象”** 生成可编辑的平针路径候选，确认后加入画布。
 - **机器原始数据保真**：原始机器文件存入项目资产（`assets/<id>.<ext>`），解析后的原始针迹流、颜色段与跳/剪/换色/停机统计存入 `ImportedMachineDocument`（`.aemb` v3 的 `machines.json`）；原始针迹预览与转换对象是两个独立操作，转换对象记录来源、转换方式与损失信息。旧 `.aemb` v1/v2 自动迁移且不伪造原始数据。
+- **Phase 2 针迹编辑（Lines 模式）**：`Stitch` 拥有稳定 ID；确定性制版结果（`BaseStitchPlan`）、手工编辑层（`StitchEditLayer`）与最终针迹（`FinalStitchDocument`）明确分离。Lines 模式支持针迹点选择/多选/框选/拖动/插入/删除/改类型、逐操作撤销重做与属性查看；编辑结果保存到 `stitch-edits.json` 并在重开后恢复；播放、质量检查与 DST 导出统一使用最终针迹；重新制版遇到手工编辑必须显式确认，原始机器文件与基础计划不被覆盖。
 - AI 生成候选、SVG 直达画布；机器文件经“原始预览 → 显式转换 → 加入画布”进入编辑，无需切换工作区。
 - **初始进入画布不预选对象**（新建、打开、导入、简化后均如此），点击画布或对象列表后才出现选框与 ZigZag 风格的**快捷工具栏**；快捷栏随选中对象的位置自动移动（优先贴在对象下方，空间不足翻到上方并夹在画布内），直接修改对象颜色、针法、显隐/锁定、翻转、复制、删除。
 - **对象颜色与绣线是同一份颜色**：在形状视图、快捷栏、属性面板、针法面板或绣线面板改色都会双向同步；已有针迹计划时，属性变更防抖后**自动刷新针迹并质检**，不打断当前编辑视图。
@@ -14,6 +15,7 @@
 
 - 当前流程：[docs/PHASE3-USER-FLOW.md](docs/PHASE3-USER-FLOW.md)
 - 机器保真与 v3：[ADR-014](docs/ADR/ADR-014-machine-source-fidelity-and-aemb-v3.md)、[第二轮 Phase 0 审计](docs/REFACTOR-PHASE-0-AUDIT-ROUND2.md)、[Phase 1 实施报告](docs/REFACTOR-PHASE-1-MACHINE-FIDELITY.md)
+- 针迹编辑：[ADR-015 手工针迹编辑层](docs/ADR/ADR-015-manual-stitch-edit-layer.md)、[Phase 2 审计](docs/REFACTOR-PHASE-2-STITCH-EDITING-AUDIT.md)、[Phase 2 验收报告](docs/REFACTOR-PHASE-2-STITCH-EDITING.md)
 - 决策记录：[ADR-013 单画布三视图与极简针迹播放栏](docs/ADR/ADR-013-zigzag-one-canvas-views-and-unified-stitch-player.md)、[ADR-012 统一文件导入与刺绣格式支持](docs/ADR/ADR-012-unified-import-and-embroidery-formats.md)、[ADR-011 快捷栏跟随与简化实时抽屉](docs/ADR/ADR-011-follow-selection-toolbar-and-live-simplify-drawer.md)、[ADR-010 统一画布与导入直达编辑](docs/ADR/ADR-010-unified-canvas-and-direct-import.md)、[ADR-009 素材链与内联回放原则](docs/ADR/ADR-009-two-workspace-artwork-embroidery.md)、[ADR-007 导出弹窗与计划权威](docs/ADR/ADR-007-workbench-flow-and-export-modal.md)
 - 交互设计底稿：[docs/DESIGN-INTERACTION-REDESIGN.md](docs/DESIGN-INTERACTION-REDESIGN.md)、[v0.3.0 评估](docs/EVAL-Refactor-v0.3.0.md)
 - 未完成事项：[docs/REFACTOR-OPEN-ISSUES.md](docs/REFACTOR-OPEN-ISSUES.md)
@@ -53,7 +55,7 @@ npm run dist             # 打包 Windows 安装版/便携版到 apps/desktop/re
   - **中栏三视图（同一画布、同一 DOM/SVG）**
     - `形状`：`DesignCanvas` 平面矢量 + 工具栏（选择、节点、矩形、椭圆、钢笔、曲线、缩放、适合窗口、网格、简化）；可拖拽/缩放/旋转/翻转；平针/开放路径对象按轮廓线显示；未采用素材时显示空状态（导入文件 / AI 生成图案 / 添加示例矢量）。
     - `绣线`：同一 `DesignCanvas` 展示当前计划的实体线迹——每条绣线用阴影/主体/高光三层描边（0.64/0.43/0.13 mm），支持按播放进度只显示已缝制前缀和当前针位；基础形状退为透明命中层，可点击选中显示快捷栏，颜色/针法/显隐/翻转/复制/删除照常生效并触发自动规划。首次切换且尚无计划时自动发起制版。
-    - `针迹线`：同一 `DesignCanvas` 以细结构线（约 1.1px 对比色，随缩放不增粗）+ 稀疏针点呈现针迹走向与跳针虚线，问题编号标记与定位高亮只在此视图显示；支持选中对象和快捷栏，几何拖动在非形状视图禁用。旧计划（stale）保留旧帧并显示锁定条，播放/停止点/时间轴禁用，更新完成后自动刷新。
+    - `针迹线`：同一 `DesignCanvas` 以细结构线 + 稀疏针点呈现针迹走向与跳针虚线；支持选中对象和快捷栏，几何拖动在非形状视图禁用。旧计划（stale）保留旧帧并显示锁定条。计划 fresh 且回放游标位于末尾时进入手工针迹编辑：单击针迹点选择、Shift/Ctrl 多选、空白拖动框选、拖动选中点移动、双击普通针迹线段或“在选中后插入”按钮插入、Del/Backspace 删除、Esc 取消；右侧检查器顶部显示 `StitchEditPanel`（最终文档摘要、选择属性、类型修改、操作记录、撤销/重做）。手工编辑不会修改对象的 `manuallyEdited` 或针法参数。
     - **对象快捷工具栏**（ZigZag 式浮动，跟随选中对象的位置；下方空间不足时翻到上方，并随缩放/滚动/窗口尺寸重新定位）：对象名、颜色色块与绣线下拉（改色同步形状+绣线）、针法下拉、显示/隐藏、锁定、水平翻转、复制、删除；方向线工具激活时出现退出按钮。
   - **右栏四页签 + 单一主操作区**
     - `属性`：对象名称、类型、对象颜色色卡（改色即同步绣线）、显隐/锁定、变换（±90°、水平/垂直翻转、居中、适合画布）、复制/简化/删除、参考图透明度；无选中时显示画布/计划状态与简化入口。
@@ -123,6 +125,7 @@ npm run dist             # 打包 Windows 安装版/便携版到 apps/desktop/re
 ### 6. 存储与项目格式 v3
 
 - `.aemb` schemaVersion 3：`assets/<id>.<ext>` 唯一二进制（含原始机器文件）；`design.json`、`history/versions.json` 不含 base64；`plan.json` 保存当前计划/质量报告 ID/导出记录；`runtime.json` 保留运行元数据；`machines.json` 保存 `ImportedMachineDocument[]`（解析后的原始针迹/颜色段/统计）；`design.json` 的 `artworkCatalog` 保存素材与 `ConversionRecord`，转换对象携带 `machineConversion` 关联。
+- Phase 2 新增可选 `stitch-edits.json`（`{ schemaVersion:1, basePlan, editLayer }`）：保存确定性 `BaseStitchPlan` 与手工 `StitchEditLayer`（operations + redo + revision），不重复存 `finalDocument`；加载时重放校验并重建 `FinalStitchDocument`，`stitches.json` / `colorBlocks` 以重放结果为准。无该文件的旧项目照常加载；未知 schema 或无效操作显式报错。
 - `AssetStore` 内容去重、写入不可变；撤销快照不包含 `versions`、不复制资产载荷；机器文档作为不可变引用随轻量快照保留；版本快照仅保存结构、`assetRefs` 与 `machineDocumentIds`，恢复时从当前资产目录回填并提示缺失。
 - 保存时把当前工作区的素材元数据（不含候选几何/base64）写入 `artworkCatalog`，重新打开/恢复草稿时回填素材元数据与采用状态；机器素材的原始预览由 `ImportedMachineDocument` 重新生成，转换候选可重新转换得到。图片/描摹候选与工作图片仍为会话缓存（见已知限制）。
 - 自动恢复草稿保存当前项目结构与一份资产载荷，不含版本/撤销栈；机器文档随 `ProjectSnapshot` 一起保存。
@@ -132,11 +135,11 @@ npm run dist             # 打包 Windows 安装版/便携版到 apps/desktop/re
 
 | 层次 | 位置 | 说明 |
 | --- | --- | --- |
-| 核心单测 | `packages/core/test` | 核心算法、计划身份、缎面、项目打包、DST、回放、机器节奏、`ImportedMachineDocument` 保真、`.aemb` v3 往返/v1-v2 迁移/未知版本拒绝 |
-| 应用/状态单测 | `apps/desktop/src/application/__tests__` | Phase 2 可信链路 + 统一编辑器 shell、ArtworkCommitService、能力清单、问题分类、素材/刺绣格式导入、stitchOverlay、机器导入/转换服务与删除/重开/DST 门禁回归 |
-| UI E2E | `scripts/ui-smoke.mjs` | 启动台 → 空白项目 AI 候选直接使用（无预选/无采用弹窗）→ 示例项目 → 初始画布无选中 → 快捷栏跟随对象 → 位图描摹预处理弹窗 → 置入后无预选、点击出快捷栏 → 快捷栏改色同步 → SVG 直接导入 / DST 原始预览 → 显式转换 → 加入画布 → 素材预览往返 → 同一画布三视图 → 极简底栏 → 改色自动刷新 → 导出 → 简化抽屉 → 无旧界面/无控制台错误 |
+| 核心单测 | `packages/core/test` | 核心算法、计划身份、缎面、项目打包、DST、回放、机器节奏、`ImportedMachineDocument` 保真、`.aemb` v3 往返/v1-v2 迁移/未知版本拒绝、稳定 Stitch ID/编辑层重放/`stitch-edits.json` |
+| 应用/状态单测 | `apps/desktop/src/application/__tests__` | Phase 2 可信链路 + 统一编辑器 shell、ArtworkCommitService、能力清单、问题分类、素材/刺绣格式导入、stitchOverlay、机器导入/转换服务、StitchEditingService（移动/插入/删除/改类型/撤销重做/冲突/播放/质量/导出/原始机器文件保护） |
+| UI E2E | `scripts/ui-smoke.mjs` | 启动台 → 空白项目 AI 候选直接使用 → 示例项目 → 快捷栏跟随对象 → 位图描摹预处理弹窗 → SVG 直接导入 / DST 原始预览 → 显式转换 → 加入画布 → 素材预览往返 → 同一画布三视图 → **Lines 模式针迹编辑（选点/拖动/撤销/插入/删除/重质检）** → 极简底栏播放器 → 改色自动刷新 → 导出 → 简化抽屉 → 无旧界面/无控制台错误 |
 
-当前自动化结果：`npm test` 全部通过（21 个测试文件 / 129 项）；`npm run typecheck` 通过；`npm run build` 通过；`npm run smoke:ui` **16 个步骤**全部 PASS（本地 Chrome，需已启动 Vite 渲染层）。截图保存于 `.smoke/`。
+当前自动化结果：`npm test` 全部通过（23 个测试文件 / 146 项）；`npm run typecheck` 通过；`npm run build` 通过（若系统 `%TEMP%` 禁止 esbuild 删除临时文件，可把 `TEMP`/`TMP` 指向工作区临时目录后构建）；`npm run smoke:ui` **17 个步骤**全部 PASS（本地 Chrome，需已启动 Vite 渲染层）。截图保存于 `.smoke/`。
 
 真机 DST 试绣与第三方解码器比对仍需在目标机型上由工艺人员完成；当前自动化覆盖编码/解码严格回读与浏览器适配器导出。
 
@@ -147,12 +150,12 @@ Presentation（Launcher / Workbench / StudioWorkspace（统一画布三视图 + 
         │ selector 读状态，actions 发意图，不直接调用 window.aemb
 Application Services（apps/desktop/src/application，纯 TS）
   ArtworkCommitService / MachineImportService / EngineCapabilityService / ValidationPresentation
-  StitchPlanService / DigitizeJobCoordinator / ProjectLifecycleService
+  StitchPlanService / StitchEditingService / DigitizeJobCoordinator / ProjectLifecycleService
   ExportPolicy / ExportService / VerificationService / ReportBuilder
   HistoryService / DesignImportService / SimplifyService
         │
 Core（packages/core）
-  machineTypes / machineDocument / artwork / design / embroidery / plan / planning / stitch / metrics / quality / playback / machine
+  machineTypes / machineDocument / artwork / design / embroidery / plan / planning / stitch / stitchEditing / metrics / quality / playback / machine
   engine / svg / raster / ai / dst / embroideryImport / project v1+v2+v3
         │
 Hosts：Electron main（IPC + 文件/worker 端口） · Browser preview（localStorage/Blob 适配）
@@ -171,6 +174,7 @@ Hosts：Electron main（IPC + 文件/worker 端口） · Browser preview（local
 - 机器刺绣导入分两步：原始文件与解析针迹（含色段、跳/剪/换色/停机事件）在 `.aemb` v3 中完整保留；转换为可编辑对象仍是“按色段开放平针路径重采样”，不保留原始填充/缎面对象类型和逐针精确针长，但损失信息随 `PathObject.machineConversion` 与 `ConversionRecord` 显式记录。DST/EXP 无颜色元数据、PES/PEC 使用索引色、JEF 使用 Janome 色表近似。旧 v1/v2 项目没有原始机器数据，迁移不会伪造；PES 高层对象/精确 RGB 元数据、JEF+/JPX、VP3、HUS 与原始针迹锁定式回放编辑仍属后续范围。
 - 逐对象独立增量制版与局部重算按评估后置；当前始终以整份计划 `inputDigest` 为权威。自动刷新为整份计划重算（内置引擎当前毫秒级），失败不循环重试。
 - 暂未接入真实文生图/对话改图模型（当前 AI 为离线演示/LLM→SVG 候选，已按候选→直接使用链呈现）；图片素材的工作图片与描摹候选仍为会话缓存，重新打开项目只回填元数据与采用记录，继续微调需重新添加图片。机器素材不同：原始文件、解析针迹与原始预览可在重开后恢复，转换候选可重新生成。
+- 针迹编辑（Phase 2）：Lines 模式支持点级选择/多选/框选/拖动/插入/删除/改类型与撤销重做；手工编辑后需重新质检才能导出，手工状态下跳过确定性复检。版本历史回退仍会清空针迹与手工编辑层并等待重新制版（撤销/重做保留编辑层）。坐标数值输入、按段批量选择、锁定原始针迹回放与按原始对象重建尚未实现；Controller 领域拆分（Phase 3）尚未开始。
 - 浏览器预览仍以 localStorage 保存完整 `ProjectSnapshot`，大型机器文件/大量针迹可能触发浏览器配额错误；Electron 使用 `.aemb` 文件不受该配额限制。
 - 图像编辑为可拖动裁切、去背景/分色/描摹参数与候选对比，不包含完整 Photoshop 级像素编辑；矢量编辑提供节点/形状/曲线/变换/颜色/图层等基础能力，不含完整 Illustrator 功能。
 - 缎面双轨/横档直接编辑、额外针法、文字/分组/阵列、写实 3D 成品渲染/机台真机协议仍为后续范围。
