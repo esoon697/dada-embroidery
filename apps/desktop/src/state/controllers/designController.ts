@@ -21,6 +21,7 @@ import {
 } from '@aemb/core';
 import {
   cloneProjectLight,
+  StitchPlanService,
   restoreLightweightSnapshot,
 } from '../../application/index';
 import { embroideryForObjects } from '../../lib/starter';
@@ -31,7 +32,8 @@ import type {
   SimplifyPreviewResult,
 } from '../../shared/contracts';
 import { reconcileSourcesWithProject } from '../artworkState';
-import { normalizeSelection } from '../selectionSlice';
+import { applyOrder, sewingRows } from '../../application/SequenceService';
+import { normalizeSelection, pruneSelection } from '../selectionSlice';
 import {
   markStaleFor,
   nearestThreadForHex,
@@ -61,7 +63,6 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     threadColorId?: string;
     parameters?: EmbroideryParameters;
   } | null>(null);
-  const transformRef = useRef<{ snapshot: Snapshot; changed: boolean; label: string } | null>(null);
   const simplifySessionRef = useRef<{
     baseline: Snapshot;
     baselineDirty: boolean;
@@ -100,7 +101,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
   const selectObjects = useCallback((ids: string[]) => {
     const existing = new Set(stateRef.current.project.design.objects.map((object) => object.id));
     const selection = normalizeSelection(ids.filter((id) => existing.has(id)));
-    setState((prev) => ({ ...prev, ...selection }));
+    setState((prev) => ({ ...prev, ...selection, selectedStitchIds: [] }));
   }, []);
 
   const previewSimplify = useCallback(async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
@@ -142,29 +143,30 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     const project = cloneProjectLight(baseProject);
     project.design = design;
     project.embroidery = structuredClone(result.embroidery);
-    delete project.stitchEditing;
-    project.stitches = [];
-    project.colorBlocks = [];
-    project.runtime = {
-      schemaVersion: 2,
-      run: null,
-      quality: null,
-      validation: [],
-      warnings: [],
-      plan: null,
-      exports: session.baseline.project.runtime?.exports ?? [],
-      ...(session.baseline.project.runtime?.selectedHoopId
-        ? { selectedHoopId: session.baseline.project.runtime.selectedHoopId }
-        : {}),
-    };
+    if (!StitchPlanService.hasManualStitchEdits(project)) {
+      delete project.stitchEditing;
+      project.stitches = [];
+      project.colorBlocks = [];
+      project.runtime = {
+        schemaVersion: 2,
+        run: null,
+        quality: null,
+        validation: [],
+        warnings: [],
+        plan: null,
+        exports: session.baseline.project.runtime?.exports ?? [],
+        ...(session.baseline.project.runtime?.selectedHoopId
+          ? { selectedHoopId: session.baseline.project.runtime.selectedHoopId }
+          : {}),
+      };
+    }
     session.latestResult = result;
     setState((prev) => ({
       ...prev,
       project,
       // Preview is a live draft on the canvas; history/versions stay untouched
       // until "应用简化" commits the baseline -> result pair exactly once.
-      selectedId: prev.selectedId && project.design.objects.some((object) => object.id === prev.selectedId) ? prev.selectedId : null,
-      selectedIds: prev.selectedIds.filter((id) => project.design.objects.some((object) => object.id === id)),
+      ...pruneSelection(prev, project),
       selectedStitchIds: [],
       quality: null,
       run: null,
@@ -211,8 +213,6 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         const { project: restored } = restoreLightweightSnapshot(session.baseline.project, prev.project.design.assets, {
           keepVersionsFrom: prev.project.versions,
         });
-        const stillExists = (id: string | null): id is string =>
-          Boolean(id) && restored.design.objects.some((object) => object.id === id);
         return {
           ...prev,
           project: restored,
@@ -220,8 +220,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           run: session.baseline.run,
           warnings: session.baseline.warnings,
           validation: session.baseline.validation,
-          selectedId: stillExists(session.baselineSelectedId) ? session.baselineSelectedId : null,
-          selectedIds: session.baselineSelectedIds.filter((id) => stillExists(id)),
+          ...pruneSelection({ selectedId: session.baselineSelectedId, selectedIds: session.baselineSelectedIds }, restored),
           selectedStitchIds: [],
           dirty: session.baselineDirty,
           lastExport: session.baselineLastExport,
@@ -303,14 +302,14 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
 
   const reorderObject = useCallback(
     (objectId: string, direction: -1 | 1) => {
+      const ordered = [...stateRef.current.project.design.objects].sort((a, b) => a.zOrder - b.zOrder);
+      const index = ordered.findIndex(item => item.id === objectId);
+      const neighbor = ordered[index + direction];
+      if (index < 0 || !neighbor || !ensureEditable([objectId, neighbor.id], '调整图层顺序')) return;
       commit(
         (draft) => {
-          const ordered = [...draft.design.objects].sort((a, b) => a.zOrder - b.zOrder);
-          const index = ordered.findIndex((item) => item.id === objectId);
-          const swapWith = index + direction;
-          if (index < 0 || swapWith < 0 || swapWith >= ordered.length) return;
-          const current = ordered[index];
-          const other = ordered[swapWith];
+          const current = draft.design.objects.find(item => item.id === objectId);
+          const other = draft.design.objects.find(item => item.id === neighbor.id);
           if (!current || !other) return;
           const z = current.zOrder;
           current.zOrder = other.zOrder;
@@ -319,42 +318,29 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         { stitches: false, label: '调整图层顺序' },
       );
     },
-    [commit],
-  );
-
-  const deleteObject = useCallback(
-    (objectId: string) => {
-      if (!ensureEditable([objectId], '删除对象')) return;
-      commit(
-        (draft) => {
-          draft.design.objects = draft.design.objects.filter((item) => item.id !== objectId);
-          draft.embroidery.objects = draft.embroidery.objects.filter((item) => item.designObjectId !== objectId);
-          // Keep the previous stitch output as a visual reference; export is blocked by stitchStale until re-digitizing.
-        },
-        { selection: null, label: '删除对象' },
-      );
-      notify('info', '对象已删除；旧针迹保留到重新制版，可撤销。');
-    },
-    [commit, notify],
+    [commit, ensureEditable, stateRef],
   );
 
   const deleteObjects = useCallback(
     (ids: string[]) => {
       const unique = [...new Set(ids)];
       if (unique.length === 0) return;
-      if (!ensureEditable(unique, '批量删除')) return;
+      const label = unique.length === 1 ? '删除对象' : '批量删除 ' + unique.length + ' 个对象';
+      if (!ensureEditable(unique, label)) return;
       commit(
         (draft) => {
           const remove = new Set(unique);
           draft.design.objects = draft.design.objects.filter((item) => !remove.has(item.id));
           draft.embroidery.objects = draft.embroidery.objects.filter((item) => !remove.has(item.designObjectId));
+          applyOrder(draft, sewingRows(draft).map(item => item.id));
         },
-        { selection: null, label: `批量删除 ${unique.length} 个对象` },
+        { selection: null, label },
       );
       notify('info', `已删除 ${unique.length} 个对象；旧针迹保留到重新制版，可撤销。`);
     },
-    [commit, notify],
+    [commit, ensureEditable, notify],
   );
+  const deleteObject = useCallback((id: string) => deleteObjects([id]), [deleteObjects]);
 
   const duplicateObject = useCallback(
     (objectId: string) => {
@@ -365,6 +351,9 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const source = draft.design.objects.find((item) => item.id === objectId);
           if (!source) return;
           const copy = structuredClone(source);
+          // A user-made duplicate is independent of future source reprocessing.
+          delete copy.sourceRef.artworkSourceId;
+          delete copy.sourceRef.regionKey;
           copy.id = copyId;
           copy.name = `${source.name} 副本`;
           copy.zOrder = nextZOrder(draft.design);
@@ -432,6 +421,8 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           if (!draft.design.assets[assetId]) draft.design.assets[assetId] = structuredClone(asset);
         }
         const copy = structuredClone(clip.design);
+        delete copy.sourceRef.artworkSourceId;
+        delete copy.sourceRef.regionKey;
         copy.id = copyId;
         copy.name = `${clip.design.name} 副本`;
         copy.zOrder = nextZOrder(draft.design);
@@ -843,18 +834,21 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const assets = draft.design.assets;
           draft.design = { ...structuredClone(result.design), assets, revision: (draft.design.revision ?? 0) + 1 };
           draft.embroidery = structuredClone(result.embroidery);
-          draft.stitches = [];
-          draft.colorBlocks = [];
-          draft.runtime = {
-            schemaVersion: 2,
-            run: null,
-            quality: null,
-            validation: [],
-            warnings: [],
-            plan: null,
-            exports: draft.runtime?.exports ?? [],
-            ...(draft.runtime?.selectedHoopId ? { selectedHoopId: draft.runtime.selectedHoopId } : {}),
-          };
+          if (!StitchPlanService.hasManualStitchEdits(draft)) {
+            delete draft.stitchEditing;
+            draft.stitches = [];
+            draft.colorBlocks = [];
+            draft.runtime = {
+              schemaVersion: 2,
+              run: null,
+              quality: null,
+              validation: [],
+              warnings: [],
+              plan: null,
+              exports: draft.runtime?.exports ?? [],
+              ...(draft.runtime?.selectedHoopId ? { selectedHoopId: draft.runtime.selectedHoopId } : {}),
+            };
+          }
           firstId = draft.design.objects[0]?.id ?? null;
         },
         { label: '设计简化（Simplify Design）', selection: null },
@@ -1090,6 +1084,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
             if (style.stitchType) emb.stitchType = style.stitchType;
             if (style.threadColorId) emb.threadColorId = style.threadColorId;
             if (style.parameters) emb.parameters = structuredClone(style.parameters);
+            emb.manuallyEdited = true;
             emb.status = 'stale';
           }
         },
@@ -1100,55 +1095,21 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     [commit, notify],
   );
 
-  const beginTransform = useCallback((label = '移动对象') => {
-    transformRef.current = { snapshot: snapshotOf(stateRef.current), changed: false, label };
-  }, []);
-
-  const translateObjectBy = useCallback((objectId: string, dx: number, dy: number) => {
-    if (!ensureEditable([objectId], '移动对象')) return;
-    setState((prev) => {
-      const draft = structuredClone(prev.project);
-      const object = draft.design.objects.find((item) => item.id === objectId);
-      if (!object || object.locked) return prev;
-      translateObject(object, dx, dy);
-      markStaleFor(draft, objectId);
-      if (transformRef.current) transformRef.current.changed = true;
-      return { ...prev, project: draft, dirty: true, quality: null, stitchStale: true };
-    });
-  }, [markStaleFor]);
-
-  const movePoint = useCallback((objectId: string, ringIndex: number, pointIndex: number, x: number, y: number) => {
-    if (!ensureEditable([objectId], '编辑节点')) return;
-    setState((prev) => {
-      const draft = structuredClone(prev.project);
-      const object = draft.design.objects.find((item) => item.id === objectId);
-      if (!object || object.type !== 'path') return prev;
-      const ring = object.rings[ringIndex];
-      if (!ring || !ring[pointIndex]) return prev;
-      ring[pointIndex] = { x, y };
-      object.updatedAt = new Date().toISOString();
-      markStaleFor(draft, objectId);
-      if (transformRef.current) transformRef.current.changed = true;
-      return { ...prev, project: draft, dirty: true, quality: null, stitchStale: true };
-    });
-  }, [markStaleFor]);
-
-  const endTransform = useCallback(() => {
-    const transform = transformRef.current;
-    transformRef.current = null;
-    if (!transform || !transform.changed) return;
-    setState((prev) => {
-      const project = structuredClone(prev.project);
-      pushVersion(project, transform.label);
-      return {
-        ...prev,
-        project,
-        past: [...prev.past, transform.snapshot].slice(-60),
-        future: [],
-        dirty: true,
-      };
-    });
-  }, []);
+  const commitGeometryDrag = useCallback((original: DesignObject, moved: DesignObject, label: string) => {
+    const target = stateRef.current.project.design.objects.find(o => o.id === original.id);
+    if (!target || target.updatedAt !== original.updatedAt || target.locked || !ensureEditable([target.id], label)) return;
+    commit(draft => {
+      const object = draft.design.objects.find(o => o.id === original.id);
+      if (!object || object.locked || object.updatedAt !== original.updatedAt) return;
+      if (object.type === 'path' && moved.type === 'path') object.rings = moved.rings;
+      else if (object.type === 'image' && moved.type === 'image') {
+        object.x = moved.x;
+        object.y = moved.y;
+      }
+      object.updatedAt = moved.updatedAt;
+      markStaleFor(draft, object.id);
+    }, { label });
+  }, [commit, ensureEditable, stateRef]);
 
   return {
     setSelected,
@@ -1186,9 +1147,6 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     addReferenceImage,
     copyObjectStyle,
     pasteObjectStyle,
-    beginTransform,
-    translateObjectBy,
-    movePoint,
-    endTransform,
+    commitGeometryDrag,
   };
 }

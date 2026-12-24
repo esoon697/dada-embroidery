@@ -14,25 +14,6 @@ export function errorText(error: unknown): string {
   return raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
 }
 
-export const IMAGE_TRACE_TIMEOUT_MS = 45_000;
-
-/** Keep an image trace from leaving the source stuck in "processing" forever. */
-export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
 /** Snap an arbitrary fill colour to the closest available thread so shape and stitch colour stay unified. */
 export function nearestThreadForHex(
   hex: string,

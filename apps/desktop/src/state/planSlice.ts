@@ -5,7 +5,8 @@ import type {
   QualityReport,
   StitchPlanMeta,
 } from '@aemb/core';
-import { evaluateExportReadiness, StitchPlanService, VerificationService } from '../application/index';
+import { StitchPlanService, VerificationService } from '../application/index';
+import { evaluatePlanAndExport } from '../application/ExportPolicy';
 
 export type PlanSlice = {
   planStatus: PlanStatus;
@@ -30,13 +31,9 @@ export function selectPlanSlice(input: {
   activeJob?: { kind: string; jobId?: string } | null;
 }): PlanSlice {
   const { project, quality } = input;
-  const planStatus = StitchPlanService.status(project, input.planOverride);
-  const exportReadiness = evaluateExportReadiness({
-    project,
-    plan: planStatus.plan,
-    quality,
-  });
-  const currentQuality = selectCurrentQuality(project, quality);
+  const { planStatus, exportReadiness } = evaluatePlanAndExport({ project, plan: input.planOverride, quality });
+  const currentQuality = exportReadiness.reason === 'ready' || exportReadiness.reason === 'blocking-checks'
+    ? quality : null;
   return {
     planStatus,
     exportReadiness,

@@ -4,18 +4,16 @@ import {
   clampParameters,
   DEFAULT_PARAMETERS,
   FABRIC_PROFILES,
-  planSewingOrder,
   suggestStitchType,
-  type EmbroideryObject,
-  type EmbroideryParameters,
-  type ProjectSnapshot,
   type StitchType,
   type Vec2,
 } from '@aemb/core';
+import { applyOrder, previewSequence, sewingRows, validateOrder } from '../../application/SequenceService';
+import { applyObjectStyle, planObjectStyle } from '../../application/ObjectStyleService';
+import { supportedStitchTypes } from '../../application/EngineCapabilityService';
 import { cloneProjectLight } from '../../application/index';
 import {
   markStaleFor,
-  nearestThreadForHex,
   outlineFor,
 } from '../workspaceHelpers';
 import type { WorkspaceActions } from '../workspaceController';
@@ -66,53 +64,48 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
   );
 
   const applySuggestedTypes = useCallback(() => {
-    commit((draft) => {
-      for (const object of draft.embroidery.objects) {
-        const design = draft.design.objects.find((item) => item.id === object.designObjectId);
-        if (!design || design.type !== 'path') continue;
-        // Imported machine stitch runs stay running; polygon suggestions do not apply.
-        if (design.openContours) {
-          object.stitchType = 'running';
-          continue;
-        }
+    const { project, appInfo } = stateRef.current;
+    const supported = supportedStitchTypes(appInfo?.engine ?? null);
+    const designs = new Map(project.design.objects.map(item => [item.id, item]));
+    const changes = new Map<string, StitchType>();
+    for (const object of project.embroidery.objects) {
+      const design = designs.get(object.designObjectId);
+      if (design?.type !== 'path' || design.locked || object.manuallyEdited) continue;
+      let type: StitchType = 'running';
+      if (!design.openContours) {
         const outline = outlineFor(design);
-        const suggestion = suggestStitchType({
-          areaMm2: outline.area,
-          perimeterMm: outline.perimeter,
-          widthMm: outline.width,
-          heightMm: outline.height,
-        });
-        object.stitchType = suggestion.stitchType;
+        type = suggestStitchType({ areaMm2: outline.area, perimeterMm: outline.perimeter,
+          widthMm: outline.width, heightMm: outline.height }).stitchType;
+      }
+      if (type !== object.stitchType && supported.includes(type)) changes.set(object.id, type);
+    }
+    if (!changes.size) return notify('info', '没有需要调整的针法。已跳过锁定和手调对象。');
+    commit(draft => {
+      for (const object of draft.embroidery.objects) {
+        const type = changes.get(object.id);
+        if (!type) continue;
+        object.stitchType = type;
         object.status = 'stale';
       }
     }, { label: '自动匹配针法' });
-    notify('success', '已按几何特征重新匹配针法；旧针迹保留到重新制版完成。');
-  }, [commit, notify]);
+    notify('success', '已调整 ' + changes.size + ' 个对象的针法，跳过锁定和手调对象。');
+  }, [commit, notify, stateRef]);
 
-  const reorderSequence = useCallback(
-    (id: string, direction: -1 | 1) => {
-      commit(
-        (draft) => {
-          const ordered = [...draft.embroidery.objects].sort(
-            (a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id),
-          );
-          const index = ordered.findIndex((item) => item.id === id);
-          const swapWith = index + direction;
-          if (index < 0 || swapWith < 0 || swapWith >= ordered.length) return;
-          const current = ordered[index];
-          const other = ordered[swapWith];
-          if (!current || !other) return;
-          ordered[index] = other;
-          ordered[swapWith] = current;
-          ordered.forEach((item, sequence) => {
-            item.sequence = sequence;
-          });
-        },
-        { label: '调整刺绣针序' },
-      );
-    },
-    [commit],
-  );
+  const setEmbroideryOrder = useCallback((ids: string[]) => {
+    const validation = validateOrder(stateRef.current.project, ids);
+    if (validation.error) return notify('warn', validation.error);
+    if (!validation.changed) return;
+    commit(draft => applyOrder(draft, ids), { label: '调整绣序' });
+  }, [commit, notify, stateRef]);
+
+  const reorderSequence = useCallback((id: string, direction: -1 | 1) => {
+    const ids = sewingRows(stateRef.current.project).map(row => row.id);
+    const index = ids.indexOf(id);
+    const other = index + direction;
+    if (index < 0 || other < 0 || other >= ids.length) return;
+    [ids[index], ids[other]] = [ids[other]!, ids[index]!];
+    setEmbroideryOrder(ids);
+  }, [setEmbroideryOrder, stateRef]);
 
   const resetEmbroideryParameters = useCallback(
     (id: string) => {
@@ -135,6 +128,9 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
 
   const updateThread = useCallback(
     (threadId: string, patch: { name?: string; hex?: string }) => {
+      const current = stateRef.current.project.embroidery;
+      const usedBy = current.objects.filter(row => row.threadColorId === threadId);
+      if (patch.hex && !ensureEditable(usedBy.map(row => row.designObjectId), '修改共享绣线')) return;
       commit(
         (draft) => {
           const thread = draft.embroidery.threadPalette.find((item) => item.id === threadId);
@@ -145,6 +141,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
             // Keep shapes rendered with this thread in sync with its palette entry.
             for (const embroidery of draft.embroidery.objects) {
               if (embroidery.threadColorId !== threadId) continue;
+              embroidery.manuallyEdited = true;
               const designObject = draft.design.objects.find((object) => object.id === embroidery.designObjectId);
               if (designObject?.type === 'path') {
                 designObject.fillColor = thread.hex;
@@ -156,7 +153,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
         { stitches: false, label: '修改绣线定义' },
       );
     },
-    [commit],
+    [commit, ensureEditable, stateRef],
   );
 
   const mergeThreads = useCallback(
@@ -172,12 +169,17 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
         notify('warn', '线程不存在或已被移除。');
         return;
       }
-      const affected = current.objects.filter((item) => item.threadColorId === sourceId).length;
+      const rows = current.objects.filter(item => item.threadColorId === sourceId);
+      if (!ensureEditable(rows.map(row => row.designObjectId), '合并绣线')) return;
+      const affected = rows.length;
       commit(
         (draft) => {
           for (const object of draft.embroidery.objects) {
             if (object.threadColorId !== sourceId) continue;
             object.threadColorId = targetId;
+            object.manuallyEdited = true;
+            const design = draft.design.objects.find(item => item.id === object.designObjectId);
+            if (design?.type === 'path') design.fillColor = target.hex;
             object.status = 'stale';
           }
           draft.embroidery.threadPalette = draft.embroidery.threadPalette.filter((item) => item.id !== sourceId);
@@ -186,7 +188,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
       );
       notify('success', `已把 ${affected} 个对象从「${source.name}」合并到「${target.name}」，需要重新制版。`);
     },
-    [commit, notify],
+    [commit, ensureEditable, notify, stateRef],
   );
 
   const setCanvasSize = useCallback(
@@ -224,81 +226,23 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     [commit, notify],
   );
 
-  const setEmbroideryOrder = useCallback(
-    (orderedIds: string[]) => {
-      commit(
-        (draft) => {
-          const byId = new Map(draft.embroidery.objects.map((item) => [item.id, item]));
-          const used = new Set<string>();
-          const ordered: typeof draft.embroidery.objects = [];
-          for (const id of orderedIds) {
-            const item = byId.get(id);
-            if (!item || used.has(id)) continue;
-            used.add(id);
-            ordered.push(item);
-          }
-          for (const item of draft.embroidery.objects) {
-            if (!used.has(item.id)) ordered.push(item);
-          }
-          ordered.forEach((item, sequence) => {
-            item.sequence = sequence;
-          });
-          draft.embroidery.objects = ordered;
-        },
-        { label: '调整刺绣顺序' },
-      );
-    },
-    [commit],
-  );
-
   const autoSortSequence = useCallback(() => {
-    const current = stateRef.current.project;
-    const plan = planSewingOrder(current.design, current.embroidery);
-    commit(
-      (draft) => {
-        const byId = new Map(draft.embroidery.objects.map((item) => [item.id, item]));
-        const ordered: EmbroideryObject[] = [];
-        for (const id of plan.orderedEmbroideryIds) {
-          const item = byId.get(id);
-          if (item) ordered.push(item);
-        }
-        for (const item of draft.embroidery.objects) {
-          if (!ordered.includes(item)) ordered.push(item);
-        }
-        ordered.forEach((item, sequence) => {
-          item.sequence = sequence;
-        });
-        draft.embroidery.objects = ordered;
-      },
-      { label: '自动排序（覆盖约束 + 同色优先）' },
-    );
-    notify(
-      'success',
-      `自动排序完成：预计 ${plan.colorChanges} 次换色，保留 ${plan.constraints} 条叠放先后约束。`,
-    );
-  }, [commit, notify]);
+    const plan = previewSequence(stateRef.current.project);
+    if (plan.improved) setEmbroideryOrder(plan.ids);
+    else notify('info', '当前绣序无需调整。');
+  }, [notify, setEmbroideryOrder, stateRef]);
+
+  const updateObjectStyles = useCallback<WorkspaceActions['updateObjectStyles']>((ids, patch) => {
+    const { project, appInfo } = stateRef.current;
+    const plan = planObjectStyle(project, ids, patch, supportedStitchTypes(appInfo?.engine ?? null));
+    if (plan.error) return notify('warn', plan.error);
+    if (!plan.changes.size) return;
+    commit(draft => applyObjectStyle(draft, plan), { label: '修改 ' + plan.changes.size + ' 个对象的绣线与针法' });
+  }, [commit, notify, stateRef]);
 
   const setObjectsThreadColor = useCallback(
-    (ids: string[], threadColorId: string) => {
-      if (!ensureEditable(ids, '批量修改绣线颜色')) return;
-      if (!stateRef.current.project.embroidery.threadPalette.some((thread) => thread.id === threadColorId)) return;
-      const idSet = new Set(ids);
-      commit(
-        (draft) => {
-          const thread = draft.embroidery.threadPalette.find((item) => item.id === threadColorId);
-          for (const item of draft.embroidery.objects) {
-            if (!idSet.has(item.designObjectId)) continue;
-            item.threadColorId = threadColorId;
-            item.status = 'stale';
-            item.manuallyEdited = true;
-            const designObject = draft.design.objects.find((object) => object.id === item.designObjectId);
-            if (thread && designObject?.type === 'path') designObject.fillColor = thread.hex;
-          }
-        },
-        { label: '批量修改绣线颜色' },
-      );
-    },
-    [commit],
+    (ids: string[], threadColorId: string) => updateObjectStyles(ids, { threadColorId }),
+    [updateObjectStyles],
   );
 
   const setFillDirection = useCallback(
@@ -428,6 +372,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     setFabricProfile,
     setEmbroideryOrder,
     autoSortSequence,
+    updateObjectStyles,
     setObjectsThreadColor,
     setFillDirection,
     setEmbroideryConnection,

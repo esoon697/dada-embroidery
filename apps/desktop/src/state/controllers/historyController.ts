@@ -8,6 +8,7 @@ import {
   createProjectVersion,
   restoreLightweightSnapshot,
 } from '../../application/index';
+import { pruneSelection } from '../selectionSlice';
 import { reconcileSourcesWithProject } from '../artworkState';
 import type { WorkspaceControllerContext, WorkspaceCommitOptions } from '../workspaceControllerContext';
 import type { Snapshot, WorkspaceInternalState } from '../workspaceController';
@@ -116,12 +117,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
         warnings: previous.warnings,
         validation: previous.validation,
         dirty: true,
-        selectedId: previous.project.design.objects.some((item) => item.id === prev.selectedId)
-          ? prev.selectedId
-          : null,
-        selectedIds: prev.selectedIds.filter((id) =>
-          previous.project.design.objects.some((item) => item.id === id),
-        ),
+        ...pruneSelection(prev, restored),
         selectedStitchIds: [],
       };
     });
@@ -148,10 +144,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
         warnings: next.warnings,
         validation: next.validation,
         dirty: true,
-        selectedId: next.project.design.objects.some((item) => item.id === prev.selectedId) ? prev.selectedId : null,
-        selectedIds: prev.selectedIds.filter((id) =>
-          next.project.design.objects.some((item) => item.id === id),
-        ),
+        ...pruneSelection(prev, restored),
         selectedStitchIds: [],
       };
     });

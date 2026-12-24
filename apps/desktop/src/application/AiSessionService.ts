@@ -18,6 +18,7 @@ export class AiSessionService {
     if (!project.aiWorkspace) {
       project.aiWorkspace = emptyAiWorkspace();
     }
+    if (!Array.isArray(project.aiWorkspace.turns)) project.aiWorkspace.turns = [];
     return project.aiWorkspace;
   }
 
@@ -97,6 +98,7 @@ export class AiSessionService {
     const removedSet = new Set(removedCandidateIds);
     workspace.sessions = workspace.sessions.filter((item) => item.id !== sessionId);
     workspace.candidates = workspace.candidates.filter((candidate) => candidate.sessionId !== sessionId);
+    workspace.turns = (workspace.turns ?? []).filter((turn) => turn.sessionId !== sessionId);
     if (workspace.activeSessionId === sessionId) {
       workspace.activeSessionId = workspace.sessions.find((item) => item.status === 'active')?.id ?? workspace.sessions[0]?.id;
     }
@@ -126,6 +128,9 @@ export class AiSessionService {
     const removeIds = new Set([candidateId, ...descendantIds]);
     const removedCandidates = workspace.candidates.filter((candidate) => removeIds.has(candidate.id));
     workspace.candidates = workspace.candidates.filter((candidate) => !removeIds.has(candidate.id));
+    workspace.turns = (workspace.turns ?? [])
+      .map((turn) => ({ ...turn, candidateIds: turn.candidateIds.filter((id) => !removeIds.has(id)) }))
+      .filter((turn) => turn.candidateIds.length > 0);
     for (const session of workspace.sessions) {
       if (session.candidateIds.some((id) => removeIds.has(id))) {
         session.candidateIds = session.candidateIds.filter((id) => !removeIds.has(id));

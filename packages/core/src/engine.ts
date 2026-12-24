@@ -1,7 +1,7 @@
 import type { ColorBlock, Stitch, StitchStatistics } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import type { DigitizeRequest, DigitizeResult } from './digitize.js';
-import { BUILTIN_ENGINE_ID, digitize } from './digitize.js';
+import { BUILTIN_ENGINE_ID, DigitizeObjectCache, digitize } from './digitize.js';
 import type { EmbroideryDocument } from './embroidery.js';
 import { EMBROIDERY_SCHEMA_VERSION, validateParameterSupport } from './embroidery.js';
 import { normalizeStitchInput } from './plan.js';
@@ -9,7 +9,7 @@ import type { DesignDocument } from './design.js';
 import { DESIGN_SCHEMA_VERSION } from './design.js';
 import { encodeDst } from './dst.js';
 
-export type EngineStitchType = 'fill' | 'tatami' | 'satin' | 'running';
+export type EngineStitchType = 'fill' | 'tatami' | 'satin' | 'running' | 'bean';
 
 export type EngineFormat = 'dst' | 'pes' | 'svg' | 'png';
 
@@ -118,6 +118,7 @@ function abortError(): Error {
 }
 
 export class BuiltinDigitizerAdapter implements EngineAdapter {
+  private readonly objectCache = new DigitizeObjectCache();
   private cancelled = false;
 
   getCapabilities(): EngineCapabilities {
@@ -236,6 +237,7 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     // Yield once so the UI can paint a progress state before the synchronous pass.
     await Promise.resolve();
     const result: DigitizeResult = digitize(request, {
+      objectCache: this.objectCache,
       signal: options.signal,
       onProgress: (value) => options.onProgress?.(Math.min(0.95, value)),
     });
@@ -350,9 +352,7 @@ export class EngineRegistry {
   }
 }
 
-export const defaultEngineRegistry = new EngineRegistry();
-
-export function engineCatalogueText(registry: EngineRegistry = defaultEngineRegistry): string {
+export function engineCatalogueText(registry: EngineRegistry): string {
   return registry
     .list()
     .map(

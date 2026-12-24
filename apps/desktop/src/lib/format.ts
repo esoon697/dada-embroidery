@@ -1,4 +1,12 @@
-import type { PathObject, StitchStatistics, ThreadColor, Vec2 } from '@aemb/core';
+import type { PathObject, StitchStatistics, StitchType, ThreadColor, Vec2 } from '@aemb/core';
+
+export const STITCH_LABELS: Record<StitchType, string> = {
+  tatami: '榻榻米',
+  fill: '填充',
+  satin: '缎面',
+  running: '平针',
+  bean: '豆针',
+};
 
 /** Build an SVG path string for a set of rings (outer first, holes after). */
 export function ringsToPathD(rings: Vec2[][]): string {

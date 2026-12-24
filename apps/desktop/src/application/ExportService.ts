@@ -1,10 +1,14 @@
 import {
+  base64ToBytes,
   encodeDst,
+  fnv1a64,
   formatDstVerificationLines,
   newId,
   verifyDstRoundTrip,
   type ExportReadiness,
   type ExportRecord,
+  type FinalStitchDocument,
+  type ImportedMachineDocument,
   type ProjectSnapshot,
   type QualityReport,
   type Stitch,
@@ -31,9 +35,26 @@ export type ExportRequest = {
   plan?: StitchPlanMeta | null;
   quality?: QualityReport | null;
   exports?: ExportRecord[] | null;
+  /** Authoritative final stitches (base plan + manual edit layer replay). */
+  finalDocument: FinalStitchDocument;
   suggestedName?: string;
   /** Renderer/host may pre-select a path; otherwise the port opens its save dialog. */
   savePath?: string | null;
+};
+
+export type RawMachineExportRequest = {
+  project: ProjectSnapshot;
+  plan?: StitchPlanMeta | null;
+  /** Required for safety checks: raw direct export is only valid for the unedited raw base plan. */
+  finalDocument: FinalStitchDocument;
+  suggestedName?: string;
+  savePath?: string | null;
+};
+
+export type RawMachineExportSource = {
+  plan: StitchPlanMeta;
+  document: ImportedMachineDocument;
+  bytes: Uint8Array;
 };
 
 export type ExportServiceOptions = {
@@ -108,6 +129,161 @@ export class ExportService {
     };
   }
 
+  private finalStitches(request: ExportRequest): readonly Stitch[] {
+    if (!request.finalDocument || !Array.isArray(request.finalDocument.stitches)) {
+      throw new Error('导出需要 FinalStitchDocument（基础计划 + 针迹编辑层重放结果）。');
+    }
+    return request.finalDocument.stitches;
+  }
+
+  private rawMachineSource(request: RawMachineExportRequest): RawMachineExportSource {
+    const plan = request.plan ?? request.project.runtime?.plan ?? null;
+    if (!plan || plan.source?.kind !== 'machine-document') {
+      throw new Error('当前计划不是原始机器针迹计划，无法执行原始文件直出。');
+    }
+    if (!request.finalDocument || request.finalDocument.basePlanId !== plan.id) {
+      throw new Error('FinalStitchDocument 与当前原始机器针迹计划不匹配。');
+    }
+    if (request.finalDocument.edited || request.finalDocument.operationCount > 0) {
+      throw new Error('当前针迹存在手工编辑；原始文件直出会丢失编辑，请使用重新编码导出。');
+    }
+    const document = request.project.machineDocuments?.[plan.source.documentId];
+    if (!document) throw new Error('找不到原始机器文档，无法执行原始文件直出。');
+    if (
+      document.sourceContentHash !== plan.source.sourceContentHash ||
+      document.format !== plan.source.format ||
+      document.sourceAssetId !== plan.source.sourceAssetId
+    ) {
+      throw new Error('原始机器文档内容已变化，当前计划已过期；请重新导入或更新计划。');
+    }
+    const asset = request.project.design.assets[document.sourceAssetId];
+    if (!asset?.dataBase64) throw new Error('项目缺少原始机器文件数据，无法执行原始文件直出。');
+    const bytes = base64ToBytes(asset.dataBase64);
+    if (bytes.length !== document.sourceByteLength || fnv1a64(bytes) !== document.sourceContentHash) {
+      throw new Error('原始机器文件内容与其导入记录不一致，已阻止原始文件直出。');
+    }
+    return { plan, document, bytes };
+  }
+
+  private rawMachineVerification(document: ImportedMachineDocument, bytes: Uint8Array): string[] {
+    return [
+      `原始文件直出：${bytes.length} 字节；内容哈希 ${document.sourceContentHash} 与导入原件一致`,
+      `格式 ${document.format.toUpperCase()}；针迹记录 ${document.statistics.totalStitches} 条 / 普通针 ${document.statistics.normalStitches} 针；未重新编码、未经过制版引擎`,
+    ];
+  }
+
+  private rawMachineOutcome(input: {
+    source: RawMachineExportSource;
+    saved: boolean;
+    filePath: string | null;
+    record: ExportRecord | null;
+  }): ExportOutcome {
+    const { source, saved, filePath, record } = input;
+    return {
+      saved,
+      filePath,
+      bytes: source.bytes.length,
+      stitchCount: source.document.statistics.normalStitches,
+      verified: saved,
+      verification: saved ? this.rawMachineVerification(source.document, source.bytes) : [],
+      warnings: [],
+      record,
+      readiness: {
+        ready: true,
+        reason: 'ready',
+        blockers: [],
+        warnings: [],
+        currentPlan: source.plan,
+        currentExport: record,
+      },
+    };
+  }
+
+  /** Raw machine file, browser/in-memory path: byte-identical copy, no re-encode. */
+  async exportRawMachineInMemory(request: RawMachineExportRequest): Promise<ExportOutcome> {
+    const source = this.rawMachineSource(request);
+    if (!this.options.download) throw new Error('未提供下载端口，无法导出原始机器文件。');
+    const baseName = sanitizeName(
+      request.suggestedName ?? source.document.sourceFileName ?? request.project.manifest.name,
+      'embroidery',
+    );
+    const fileName = baseName.toLowerCase().endsWith(`.${source.document.format}`)
+      ? baseName
+      : `${baseName}.${source.document.format}`;
+    const filePath = await this.options.download.download(fileName, 'application/octet-stream', source.bytes);
+    const record = StitchPlanService.createExportRecord({
+      id: this.nextId(),
+      plan: source.plan,
+      filePath,
+      bytes: source.bytes.length,
+      stitchCount: source.document.statistics.normalStitches,
+      verified: true,
+      verification: this.rawMachineVerification(source.document, source.bytes),
+      exportedAt: this.now(),
+      format: source.document.format,
+      rawMachine: true,
+    });
+    return this.rawMachineOutcome({ source, saved: true, filePath, record });
+  }
+
+  /** Raw machine file, Electron/file host: byte-identical copy with temp/read-back/hash verify/atomic replace. */
+  async exportRawMachineFile(request: RawMachineExportRequest): Promise<ExportOutcome> {
+    const source = this.rawMachineSource(request);
+    const files = this.options.files;
+    if (!files) throw new Error('未提供文件端口，无法写入原始机器文件。');
+    let target = request.savePath ?? null;
+    if (!target) {
+      const suggested = sanitizeName(
+        request.suggestedName ?? source.document.sourceFileName ?? request.project.manifest.name,
+        'embroidery',
+      );
+      target = await files.chooseSavePath(
+        suggested.toLowerCase().endsWith(`.${source.document.format}`)
+          ? suggested
+          : `${suggested}.${source.document.format}`,
+      );
+    }
+    if (!target) return this.rawMachineOutcome({ source, saved: false, filePath: null, record: null });
+    const suffix = `.${source.document.format}`;
+    target = target.toLowerCase().endsWith(suffix) ? target : `${target}${suffix}`;
+    this.sequence += 1;
+    const tempPath = `${target}.${Date.now()}.${this.sequence}.tmp`;
+    try {
+      await files.writeFile(tempPath, source.bytes);
+      const readBack = await files.readBytes(tempPath);
+      const verified = readBack.length === source.bytes.length && fnv1a64(readBack) === source.document.sourceContentHash;
+      if (!verified) {
+        await files.remove(tempPath).catch(() => undefined);
+        const error = new Error('原始机器文件回读校验失败：字节或内容哈希与导入原件不一致。');
+        error.name = 'ExportVerificationError';
+        throw error;
+      }
+      if (await files.exists(target)) await files.copyFile(target, `${target}.bak`);
+      try {
+        await files.rename(tempPath, target);
+      } catch (error) {
+        await files.remove(tempPath).catch(() => undefined);
+        throw error;
+      }
+      const record = StitchPlanService.createExportRecord({
+        id: this.nextId(),
+        plan: source.plan,
+        filePath: target,
+        bytes: source.bytes.length,
+        stitchCount: source.document.statistics.normalStitches,
+        verified: true,
+        verification: this.rawMachineVerification(source.document, source.bytes),
+        exportedAt: this.now(),
+        format: source.document.format,
+        rawMachine: true,
+      });
+      return this.rawMachineOutcome({ source, saved: true, filePath: target, record });
+    } catch (error) {
+      await files.remove(tempPath).catch(() => undefined);
+      throw error;
+    }
+  }
+
   /** Browser/in-memory path: encode then verify fully before any download is triggered. */
   prepareDst(stitches: readonly Stitch[], name: string): {
     bytes: Uint8Array;
@@ -134,7 +310,7 @@ export class ExportService {
     const readiness = evaluateExportReadiness(request);
     assertExportReady(readiness);
     const plan = readiness.currentPlan!;
-    const stitches = StitchPlanService.effectiveStitches(request.project);
+    const stitches = this.finalStitches(request);
     const prepared = this.prepareDst(stitches, request.project.manifest.name || 'embroidery');
     if (!prepared.verified) {
       const error = new Error(`DST 回读校验失败：${prepared.problems.join('；') || '未知差异'}`);
@@ -178,7 +354,7 @@ export class ExportService {
     const files = this.options.files;
     if (!files) throw new Error('未提供文件端口，无法写入 DST 文件。');
     const plan = readiness.currentPlan!;
-    const stitches = StitchPlanService.effectiveStitches(request.project);
+    const stitches = this.finalStitches(request);
     // 1) encode before touching the target directory
     const encoded = this.encodeDstBytes(stitches, request.project.manifest.name || 'embroidery');
     let target = request.savePath ?? null;

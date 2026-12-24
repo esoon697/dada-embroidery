@@ -114,4 +114,35 @@ describe('Phase 3 controller architecture boundaries', () => {
     expect(shell).toContain('WorkspaceArea');
     expect(shell).toContain('set-workspace');
   });
+
+  it('routes production digitize/quality/simplify/export through the Rust engine and FinalStitchDocument', () => {
+    const main = readFileSync(resolve(process.cwd(), 'apps/desktop/electron/main.ts'), 'utf8');
+    expect(main).not.toContain('BuiltinDigitizerAdapter');
+    expect(main).not.toContain('digitize-worker');
+    expect(main).not.toContain('runDigitizeInWorker');
+    expect(main).toContain('engineSidecar.generate');
+    expect(main).toContain('determinismRerun');
+    expect(main).toContain('buildSimplifyPreview(payload, measureSimplifyWithSidecar)');
+    expect(main).toContain('StitchPlanService.finalDocument');
+    expect(main).toContain('finalDocument,');
+
+    const quality = readFileSync(resolve(process.cwd(), 'packages/core/src/quality.ts'), 'utf8');
+    expect(quality).not.toMatch(/from\s+['"]\.\/digitize(?:\.js)?['"]/);
+    expect(quality).not.toMatch(/\bdigitize\s*\(/);
+    expect(quality).toContain('determinismRerun');
+    expect(quality).toContain('engine: input.engine');
+
+    const simplify = readFileSync(join(SRC_ROOT, 'application', 'SimplifyService.ts'), 'utf8');
+    expect(simplify).not.toMatch(/\bdigitize\s*\(/);
+    expect(simplify).toContain('SimplifyMeasure');
+
+    const exporter = readFileSync(join(SRC_ROOT, 'application', 'ExportService.ts'), 'utf8');
+    expect(exporter).toContain('finalDocument: FinalStitchDocument');
+    expect(exporter).not.toContain('StitchPlanService.effectiveStitches(request.project)');
+
+    const workspace = readFileSync(join(SRC_ROOT, 'views', 'StudioWorkspace.tsx'), 'utf8');
+    expect(workspace).toContain('StitchPlanService.finalDocument(project)');
+    expect(workspace).toContain('finalDocument?.stitches');
+    expect(workspace).toContain('finalDocument?.colorBlocks');
+  });
 });

@@ -233,6 +233,15 @@ export class StitchBuilder {
     this.closeBlock();
   }
 
+  get stitchCount(): number {
+    return this.stitches.length;
+  }
+
+  /** Cache entries must not share mutable rows with the returned document. */
+  copySince(start: number): Stitch[] {
+    return this.stitches.slice(start).map(row => ({ ...row }));
+  }
+
   get currentPoint(): Vec2 {
     return { ...this.point };
   }

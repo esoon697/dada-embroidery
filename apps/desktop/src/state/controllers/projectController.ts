@@ -1,5 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import {
+  createAsset,
+  decodeProject,
   createEmptyArtworkCatalog,
   upsertArtworkSourceRecord,
   type ArtworkSourceRecord,
@@ -12,6 +14,7 @@ import {
   restoreProjectVersion,
 } from '../../application/index';
 import { createInitialAiDraft } from '../aiDraftSlice';
+import { createInitialImportDraft } from '../importDraftSlice';
 import { buildStarterObjects } from '../../lib/starter';
 import { artworkSourceRecordOf, type ArtworkSource } from '../artworkTypes';
 import { hydrateSourcesFromCatalog } from '../artworkState';
@@ -50,7 +53,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
   );
 
   const applyOpenedProject = useCallback(
-    (opened: { project: ProjectSnapshot; filePath: string; warnings: { message: string }[] }) => {
+    (opened: { project: ProjectSnapshot; filePath: string | null; warnings: { message: string }[] }) => {
       const hydrated = StitchEditingService.hydrateProject(ensureInitialVersion(opened.project, '打开项目'));
       AiSessionService.hydrateProject(hydrated);
       const project = hydrated;
@@ -76,6 +79,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           workspace: project.embroidery.objects.length > 0 ? 'embroidery' : 'artwork',
           embroideryPanel: 'properties',
           overlay: null,
+          creationOpen: false,
         },
         busy: null,
         jobs: { active: null, progress: 0 },
@@ -83,6 +87,10 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         aiActiveCandidateId: activeSession?.activeCandidateId ?? null,
         aiReferenceAssetIds: [],
         aiDraft: createInitialAiDraft(),
+        aiLocalPreview: null,
+        aiLocalBusy: false,
+        importDraft: createInitialImportDraft(),
+        pendingAdoptSource: null,
         artworkSources: hydrateSourcesFromCatalog(project),
         activeSourceId: null,
         pendingImageImport: null,
@@ -96,7 +104,12 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
   );
 
   const createProject = useCallback(
-    async (options: { name: string; widthMm: number; heightMm: number }, withStarter: boolean) => {
+    async (
+      options: { name: string; widthMm: number; heightMm: number },
+      withStarter: boolean,
+      startMode: 'blank' | 'ai' | 'import' = 'blank',
+      launch?: WorkspaceInternalState['launch'],
+    ) => {
       if (!confirmDiscardIfDirty('新建项目')) return;
       try {
         await lifecycleRef.current!.runExclusive('new', async () => {
@@ -107,12 +120,21 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
               withStarter ? applyStarter(created) : created,
               withStarter ? '示例图案' : '空白画布',
             );
+            const aiDraft = createInitialAiDraft();
+            if (launch?.reference) {
+              const asset = createAsset({ ...launch.reference, kind: 'import-image', provenance: { role: 'ai-base' } });
+              project.design.assets[asset.id] = asset;
+              aiDraft.baseAssetId = asset.id;
+              aiDraft.instruction = launch.prompt ?? '';
+            } else aiDraft.prompt = launch?.prompt ?? '';
             await clearRecovery();
             setState((prev) => ({
               ...prev,
+              launch,
+              notice: null,
               project,
               filePath: null,
-              dirty: withStarter,
+              dirty: withStarter || !!launch?.reference,
               past: [],
               future: [],
               quality: null,
@@ -128,13 +150,19 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
                 workspace: withStarter ? 'embroidery' : 'artwork',
                 embroideryPanel: 'properties',
                 overlay: null,
+                creationOpen: startMode !== 'blank',
+                creationModule: startMode === 'import' ? 'import' : 'ai',
               },
               busy: null,
               jobs: { active: null, progress: 0 },
               aiJobs: [],
               aiActiveCandidateId: null,
               aiReferenceAssetIds: [],
-              aiDraft: createInitialAiDraft(),
+              aiDraft,
+        aiLocalPreview: null,
+        aiLocalBusy: false,
+        importDraft: createInitialImportDraft(),
+        pendingAdoptSource: null,
               artworkSources: [],
               activeSourceId: null,
               pendingImageImport: null,
@@ -143,7 +171,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
               recoveryOffer: null,
               focusedStitchIndex: null,
             }));
-            notify('success', withStarter ? '已创建示例设计，可直接制版。' : '已创建空白项目。');
+
           } catch (error) {
             setState((prev) => ({ ...prev, busy: null }));
             notify('error', `新建项目失败：${errorText(error)}`);
@@ -169,19 +197,22 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
     notify('success', `已加入示例图形（当前共 ${total} 个对象）。`);
   }, [commit, notify]);
 
-  const openProject = useCallback(async () => {
+  const openProject = useCallback(async (dropped?: File) => {
     if (!confirmDiscardIfDirty('打开其他项目')) return;
     try {
       await lifecycleRef.current!.runExclusive('open', async () => {
         setState((prev) => ({ ...prev, busy: 'open' }));
         try {
-          const opened = await ports.project.open();
+          const opened = dropped
+            ? { ...decodeProject(new Uint8Array(await dropped.arrayBuffer())), filePath: null }
+            : await ports.project.open();
           if (!opened) {
             setState((prev) => ({ ...prev, busy: null }));
             return;
           }
           await clearRecovery();
           applyOpenedProject(opened);
+          if (dropped) setState(prev => ({ ...prev, dirty: true }));
           notify(
             opened.warnings.length > 0 ? 'warn' : 'success',
             opened.warnings.length > 0
@@ -230,6 +261,15 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
     }
   }, []);
 
+  const renameProject = useCallback((input: string) => {
+    const name = input.trim().slice(0, 80);
+    if (!name || name === stateRef.current.project.design.metadata.name) return;
+    commit(draft => {
+      draft.design.metadata.name = name;
+      draft.manifest.name = name;
+    }, { label: '重命名项目' });
+  }, [commit, stateRef]);
+
   const saveProject = useCallback(
     async (saveAs = false): Promise<boolean> => {
       const current = stateRef.current;
@@ -252,20 +292,22 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           notify('info', '已取消保存。');
           return false;
         }
-        await clearRecovery();
-        setState((prev) => ({
-          ...prev,
-          // Preserve edits made while the async save was in flight; only the
-          // persisted source metadata catalog is merged into current state.
-          project: { ...prev.project, design: { ...prev.project.design, artworkCatalog: catalog } },
-          busy: null,
-          filePath: result.filePath,
-          dirty: false,
-        }));
-        notify('success', `项目已保存到 ${result.filePath ?? ''}`);
+        if (stateRef.current.project.manifest.id !== current.project.manifest.id) return false;
+        const unchanged = (value: WorkspaceInternalState) =>
+          value.project === current.project && value.artworkSources === current.artworkSources;
+        if (unchanged(stateRef.current)) await clearRecovery();
+        const clean = unchanged(stateRef.current);
+        setState(prev => {
+          if (prev.project.manifest.id !== current.project.manifest.id) return prev;
+          return {
+            ...prev, busy: null, filePath: result.filePath, dirty: !unchanged(prev),
+            project: unchanged(prev) ? projectToSave : prev.project,
+          };
+        });
+        notify('success', clean ? '项目已保存。' : '已保存之前的版本，新的修改仍待保存。');
         const recent = await ports.project.recent();
         setState((prev) => ({ ...prev, recent }));
-        return true;
+        return clean;
       } catch (error) {
         setState((prev) => ({ ...prev, busy: null }));
         notify('error', `保存失败（原文件未被覆盖）：${errorText(error)}`);
@@ -304,13 +346,17 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           selectedId: null,
           selectedIds: [],
           selectedStitchIds: [],
-          shell: { screen: 'launcher', workspace: 'artwork', embroideryPanel: 'properties', overlay: null },
+          shell: { screen: 'launcher', workspace: 'artwork', embroideryPanel: 'properties', overlay: null, creationOpen: false, creationModule: 'ai' },
           busy: null,
           jobs: { active: null, progress: 0 },
           aiJobs: [],
           aiActiveCandidateId: null,
           aiReferenceAssetIds: [],
           aiDraft: createInitialAiDraft(),
+        aiLocalPreview: null,
+        aiLocalBusy: false,
+        importDraft: createInitialImportDraft(),
+        pendingAdoptSource: null,
           artworkSources: [],
           activeSourceId: null,
           pendingImageImport: null,
@@ -320,7 +366,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           focusedStitchIndex: null,
           closePromptOpen: false,
         }));
-        notify('success', '当前项目已关闭，未保存的自动恢复草稿已清理。');
+        notify('success', '已关闭项目。');
       });
     } catch (error) {
       setState((prev) => ({ ...prev, busy: null }));
@@ -460,6 +506,8 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         workspace: entry.project.embroidery.objects.length > 0 ? 'embroidery' : 'artwork',
         embroideryPanel: 'properties',
         overlay: null,
+        creationOpen: false,
+        creationModule: 'ai',
       },
       busy: null,
       jobs: { active: null, progress: 0 },
@@ -467,6 +515,8 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
       aiActiveCandidateId: activeSession?.activeCandidateId ?? null,
       aiReferenceAssetIds: [],
       aiDraft: createInitialAiDraft(),
+      importDraft: createInitialImportDraft(),
+      pendingAdoptSource: null,
       artworkSources: hydrateSourcesFromCatalog(entry.project),
       activeSourceId: null,
       lastAdoption: null,
@@ -588,6 +638,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
     openProject,
     openRecent,
     removeRecent,
+    renameProject,
     saveProject,
     refreshRecent,
     closeProject,

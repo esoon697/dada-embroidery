@@ -40,8 +40,9 @@ export function useQualityController(ctx: WorkspaceControllerContext) {
           embroidery: captured.embroidery,
           stitches: finalStitches,
           colorBlocks: finalColorBlocks,
-          // Re-digitized determinism does not apply to manual stitch edits.
-          checkDeterminism: checkDeterminism && !hasManualStitchEdits,
+          engine: plan.engine,
+          // Re-digitized determinism does not apply to manual stitch edits or raw imported machine stitches.
+          checkDeterminism: checkDeterminism && !hasManualStitchEdits && !StitchPlanService.isRawMachinePlan(plan),
           expectedFingerprint: plan.fingerprint,
           ...(hoop ? { hoop } : {}),
           planId: plan.id,

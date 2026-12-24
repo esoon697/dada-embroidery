@@ -13,9 +13,8 @@ export function checkEditable(
   action = '编辑',
 ): EditableCheck {
   const unique = [...new Set(ids)];
-  const lockedIds = unique.filter(
-    (id) => project.design.objects.find((object) => object.id === id)?.locked === true,
-  );
+  const locked = new Set(project.design.objects.filter(item => item.locked).map(item => item.id));
+  const lockedIds = unique.filter(id => locked.has(id));
   return {
     allowed: lockedIds.length === 0,
     lockedIds,

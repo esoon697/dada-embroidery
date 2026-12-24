@@ -1,0 +1,72 @@
+{
+  "protocolVersion": 1,
+  "type": "generate",
+  "requestId": "golden_F13-bean-closed",
+  "input": {
+    "inputDigest": "6633fe0f1c0dd960",
+    "snapshot": {
+      "hashVersion": 2,
+      "engine": {
+        "id": "aemb-engine",
+        "version": "0.1.0"
+      },
+      "canvas": {
+        "widthMm": 120,
+        "heightMm": 120
+      },
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      },
+      "objects": [
+        {
+          "embroideryObjectId": "emb_bean_closed",
+          "designObjectId": "obj_bean_closed",
+          "sequence": 0,
+          "zOrder": 0,
+          "stitchType": "bean",
+          "threadColorId": "th_blue",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "rings": [
+            [
+              [
+                20,
+                20
+              ],
+              [
+                40,
+                20
+              ],
+              [
+                40,
+                40
+              ],
+              [
+                20,
+                40
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        }
+      ]
+    }
+  }
+}

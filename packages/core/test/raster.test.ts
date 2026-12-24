@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOfRings, fitImageToCanvas, rasterToObjects, type RgbaImage } from '../src/index.js';
+import { boundsOfRings, fitImageToCanvas, rasterToObjects, rgbToHex, type RgbaImage } from '../src/index.js';
 
 function blank(width: number, height: number): RgbaImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
@@ -50,6 +50,33 @@ describe('raster trace', () => {
       expect(bounds.maxY).toBeLessThanOrEqual(120);
       expect(object.sourceRef.kind === 'raster-trace' ? object.sourceRef.assetId : undefined).toBe('ast_test');
     }
+  });
+
+  it('keeps traced region colors aligned after palette coverage sorting', () => {
+    // Regression for the quantization label/palette permutation bug: all four
+    // k-means centers are used and the palette is sorted by coverage, so a
+    // white background region must still be white (not the blue cluster).
+    const image = blank(60, 40);
+    fillRect(image, 2, 2, 15, 15, [220, 30, 30]);
+    fillRect(image, 25, 5, 25, 25, [30, 60, 220]);
+    fillRect(image, 5, 25, 10, 10, [30, 180, 80]);
+    const result = rasterToObjects(image, {
+      assetId: 'ast_colors',
+      canvasWidthMm: 100,
+      canvasHeightMm: 100,
+      maxColors: 4,
+      minAreaPx: 20,
+      quantize: { removeBackground: false, sampleStride: 1, seed: 3 },
+    });
+    expect(result.quantized.palette.map(rgbToHex)).toEqual(['#ffffff', '#1e3cdc', '#dc1e1e', '#1eb450']);
+    const byColor = new Map(result.objects.map((object) => [object.fillColor, object]));
+    expect(byColor.has('#ffffff')).toBe(true);
+    expect(byColor.has('#1e3cdc')).toBe(true);
+    expect(byColor.has('#dc1e1e')).toBe(true);
+    const background = boundsOfRings(byColor.get('#ffffff')!.rings);
+    expect(background.maxX - background.minX).toBeGreaterThan(80);
+    const blue = boundsOfRings(byColor.get('#1e3cdc')!.rings);
+    expect(blue.maxX - blue.minX).toBeLessThan(50);
   });
 
   it('is deterministic for the same pixels', () => {

@@ -4,23 +4,20 @@ import { useWorkspace } from '../state/workspace';
 import { Badge, Button } from './Controls';
 import { Icon } from './Icons';
 import { formatNumber } from '../lib/format';
+import { DST_STATUS, type WorkbenchWorkflow } from '../application/WorkbenchWorkflow';
 
-const REASON_LABEL: Record<string, string> = {
-  ready: '已就绪',
-  'no-plan': '尚未制版',
-  'stale-plan': '计划已过期',
-  'not-verified': '尚未验证',
-  'blocking-checks': '存在阻断项',
-};
-
-export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
+export function ExportModal({ onClose, workflow, onFix }: {
+  onClose: () => void;
+  workflow: WorkbenchWorkflow;
+  onFix: () => void;
+}): JSX.Element {
   const state = useWorkspace();
   const { project, planStatus, exportReadiness, activeJob } = state;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<Element | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'dst' | 'raw' | null>(null);
   const [savingReport, setSavingReport] = useState(false);
-  const [result, setResult] = useState(state.lastExport);
+  const [result, setResult] = useState<typeof state.lastExport>(null);
   const [showAllBlockers, setShowAllBlockers] = useState(false);
   const [showWarnings, setShowWarnings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -30,13 +27,19 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
     [project.stitches, project.colorBlocks],
   );
   const plan = exportReadiness.currentPlan;
+  const { source: rawMachinePlan, original: rawDocument, canCopyOriginal: rawExportAvailable } = workflow;
   const exports = project.runtime?.exports ?? [];
   const currentRecord = exportReadiness.currentExport;
   const historyRecords = exports.filter((record) => !currentRecord || record.id !== currentRecord.id);
   const blockers = exportReadiness.blockers;
   const visibleBlockers = showAllBlockers ? blockers : blockers.slice(0, 4);
-  const exportingBlocked = exporting || savingReport || activeJob?.kind === 'digitize';
-  const estimatedBytes = project.stitches.length > 0 ? 512 + project.stitches.length * 3 : 0;
+  const saving = !!exporting || savingReport;
+  const exportingBlocked = saving || workflow.digitizing || workflow.verifying;
+  const estimatedBytes = rawExportAvailable && rawDocument
+    ? rawDocument.sourceByteLength
+    : project.stitches.length > 0
+      ? 512 + project.stitches.length * 3
+      : 0;
 
   useEffect(() => {
     restoreFocusRef.current = document.activeElement;
@@ -59,7 +62,7 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
   const handleKeyDown = (event: React.KeyboardEvent): void => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (!exportingBlocked) onClose();
+      if (!saving) onClose();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -79,20 +82,25 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
     }
   };
 
-  const viewAndFix = (): void => {
-    if (exportingBlocked) return;
-    const panel = exportReadiness.reason === 'no-plan' || exportReadiness.reason === 'stale-plan' ? 'craft' : 'issues';
-    state.actions.focusEmbroidery(panel);
-  };
-
   const handleExport = async (): Promise<void> => {
     if (!exportReadiness.ready || exportingBlocked) return;
-    setExporting(true);
+    setExporting('dst');
     try {
       const outcome = await state.actions.exportDst();
       if (outcome) setResult(outcome);
     } finally {
-      setExporting(false);
+      setExporting(null);
+    }
+  };
+
+  const handleRawExport = async (): Promise<void> => {
+    if (!rawExportAvailable || exportingBlocked) return;
+    setExporting('raw');
+    try {
+      const outcome = await state.actions.exportRawMachine();
+      if (outcome) setResult(outcome);
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -111,7 +119,7 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
       className="modal-backdrop export-modal-backdrop"
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !exportingBlocked) onClose();
+        if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
       <div
@@ -126,15 +134,15 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
         <header className="modal-head export-modal-head">
           <div>
             <h3 id="export-modal-title">
-              导出 DST {plan ? `· 计划 ${plan.id.slice(0, 12)} · 设计 r${plan.revision}` : ''}
+              {rawMachinePlan ? '导出刺绣文件' : '导出 DST'}
             </h3>
-            <p>模态弹窗锁定背景编辑；关闭后回到原工作区、原选区和缩放上下文；“查看并修复”会在制版工作区打开对应面板。</p>
+            <p>{project.design.metadata.name || project.manifest.name} · {project.design.canvas.widthMm} × {project.design.canvas.heightMm} mm</p>
           </div>
           <button
             type="button"
             className="icon-btn"
             onClick={onClose}
-            disabled={exportingBlocked}
+            disabled={saving}
             aria-label="关闭导出弹窗"
           >
             <Icon name="cross" />
@@ -143,26 +151,30 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
 
         <div className="export-modal-status">
           <div className="button-row">
-            <span className="muted small">就绪状态</span>
+            <span className="muted small">{rawMachinePlan ? '重新编码 DST' : '生产检查'}</span>
             <Badge tone={exportReadiness.ready ? 'ok' : exportReadiness.reason === 'not-verified' ? 'neutral' : exportReadiness.reason === 'blocking-checks' ? 'fail' : 'warn'}>
-              {REASON_LABEL[exportReadiness.reason] ?? exportReadiness.reason}
+              {DST_STATUS[exportReadiness.reason]}
             </Badge>
-            {plan ? <span className="muted small">指纹 {plan.fingerprint.slice(0, 10)} · inputDigest {plan.inputDigest.slice(0, 10)}</span> : null}
-            {activeJob?.kind === 'digitize' ? <Badge tone="warn">制版中</Badge> : null}
+            {workflow.digitizing || workflow.verifying ? <Badge tone="warn">{workflow.status.label}</Badge> : null}
+            {rawExportAvailable && <Badge tone="ok">可直出原文件</Badge>}
           </div>
           {blockers.length > 0 ? (
             <div className="export-blockers">
               <div className="export-blockers-head">
-                <strong>阻断项：{blockers.length}</strong>
-                <Button size="sm" variant="secondary" onClick={viewAndFix} disabled={exportingBlocked}>
-                  查看并修复
+                <strong>{exportReadiness.reason === 'blocking-checks' ? `${blockers.length} 项问题需要修复` : '导出 DST 前还需完成'}</strong>
+                <Button size="sm" variant="secondary" onClick={onFix} data-testid="export-fix" disabled={exportingBlocked}>
+                  {workflow.fixLabel}
                 </Button>
               </div>
               <ul>
                 {visibleBlockers.map((blocker, index) => (
                   <li key={`${blocker.checkId}-${index}`}>
-                    <code>{blocker.checkId}</code>
-                    <span>{blocker.detail}</span>
+                    <span title={blocker.checkId}>
+                      {blocker.stitchIndex !== undefined ? `第 ${blocker.stitchIndex + 1} 针 · ` : ''}
+                      {exportReadiness.reason === 'no-plan' && !workflow.canDigitize ? '请先加入图案并生成针迹。'
+                        : exportReadiness.reason === 'stale-plan' && rawMachinePlan ? workflow.status.detail
+                        : blocker.detail.replace(/^stitch \d+ · /, '')}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -176,7 +188,7 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
           {exportReadiness.warnings.length > 0 ? (
             <div className="export-warnings">
               <button type="button" className="link-btn" onClick={() => setShowWarnings((value) => !value)}>
-                警告 {exportReadiness.warnings.length} 条（不阻断导出）{showWarnings ? '▾' : '▸'}
+                {exportReadiness.warnings.length} 类警告（可继续导出）{showWarnings ? '▾' : '▸'}
               </button>
               {showWarnings ? (
                 <ul>
@@ -193,22 +205,49 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
           <section className="export-summary-card">
             <h4>导出摘要</h4>
             <div className="stat-grid">
-              <div className="stat"><span className="stat-label">格式</span><strong className="stat-value">Tajima DST</strong></div>
-              <div className="stat"><span className="stat-label">总针迹记录</span><strong className="stat-value">{formatNumber(project.stitches.length)}</strong></div>
+              <div className="stat"><span className="stat-label">格式</span><strong className="stat-value">{rawExportAvailable && rawMachinePlan ? `${rawMachinePlan.format.toUpperCase()} 原文件 / DST` : 'Tajima DST'}</strong></div>
+              <div className="stat"><span className="stat-label">绣线颜色</span><strong className="stat-value">{new Set(project.colorBlocks.map(b => b.threadColorId)).size} 色</strong></div>
               <div className="stat"><span className="stat-label">普通针</span><strong className="stat-value">{formatNumber(metrics.normal)}</strong></div>
-              <div className="stat"><span className="stat-label">同色连续段</span><strong className="stat-value">{formatNumber(metrics.colorBlocks)}</strong><span className="stat-hint">换色 {formatNumber(metrics.colorChanges)} 次</span></div>
-              <div className="stat"><span className="stat-label">估计文件大小</span><strong className="stat-value">{estimatedBytes > 0 ? `${formatNumber(estimatedBytes)} B` : '—'}</strong></div>
+              <div className="stat"><span className="stat-label">换色次数</span><strong className="stat-value">{formatNumber(metrics.colorChanges)} 次</strong><span className="stat-hint">{formatNumber(metrics.colorBlocks)} 个同色连续段</span></div>
+              <div className="stat"><span className="stat-label">{result?.saved ? '本次导出大小' : rawExportAvailable ? '原文件大小' : '预计 DST 大小'}</span><strong className="stat-value">{result?.saved ? `${formatNumber(result.bytes)} B` : estimatedBytes > 0 ? `${formatNumber(estimatedBytes)} B` : '—'}</strong></div>
               <div className="stat"><span className="stat-label">估计线长</span><strong className="stat-value">{metrics.estimatedThreadMm > 0 ? `${(metrics.estimatedThreadMm / 1000).toFixed(2)} m` : '—'}</strong></div>
             </div>
+            {rawMachinePlan ? (
+              <div className={rawExportAvailable ? 'inline-note' : 'inline-warning'}>
+                <Icon name={rawExportAvailable ? 'check' : 'alert'} />
+                <span>
+                  {rawExportAvailable
+                    ? '原文件将按导入时的内容直接复制。重新编码为 DST 需通过质检。'
+                    : !planStatus.fresh
+                      ? '原始机器文件已变化，请重新导入。'
+                      : project.stitchEditing?.finalDocument.edited
+                        ? '针迹已手修。请重新编码为 DST 以保留修改，或撤销编辑后直出原文件。'
+                        : '无法匹配完整原文件，请重新导入或在质检通过后导出 DST。'}
+                </span>
+              </div>
+            ) : null}
             <div className="button-row export-primary-actions">
+              {rawMachinePlan ? (
+                <Button
+                  variant={rawExportAvailable ? 'gold' : 'secondary'}
+                  size="lg"
+                  onClick={() => void handleRawExport()}
+                  disabled={!rawExportAvailable || exportingBlocked}
+                  data-autofocus={rawExportAvailable ? true : undefined}
+                  data-testid="export-raw-machine-button"
+                >
+                  <Icon name="download" /> {exporting === 'raw' ? '正在校验原文件…' : '导出原始文件（不重新编码）'}
+                </Button>
+              ) : null}
               <Button
-                variant="gold"
-                size="lg"
+                variant={rawExportAvailable ? 'secondary' : 'gold'}
+                size={rawExportAvailable ? 'md' : 'lg'}
+                data-testid="export-dst-button"
                 onClick={() => void handleExport()}
                 disabled={!exportReadiness.ready || exportingBlocked}
-                data-autofocus={exportReadiness.ready ? true : undefined}
+                data-autofocus={!rawExportAvailable && exportReadiness.ready ? true : undefined}
               >
-                <Icon name="download" /> {exporting ? '编码 / 回读校验 / 替换中…' : activeJob?.kind === 'digitize' ? '制版中，暂不可导出' : '导出 DST'}
+                <Icon name="download" /> {exporting === 'dst' ? '正在编码与校验…' : activeJob?.kind === 'digitize' ? '制版中，暂不可导出' : rawMachinePlan ? '重新编码导出 DST' : '导出 DST'}
               </Button>
               <Button
                 variant="secondary"
@@ -218,23 +257,15 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
                 <Icon name="file" /> {savingReport ? '保存报告中…' : '保存报告 JSON'}
               </Button>
             </div>
-            {planStatus.stale ? (
-              <div className="inline-warning">
-                <Icon name="alert" />
-                <span>{planStatus.legacy ? '旧版计划需重新制版后导出。' : '当前计划已过期，请先重新制版。'}</span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => state.actions.focusEmbroidery('craft')}
-                  disabled={exportingBlocked}
-                >
-                  去更新针迹
-                </Button>
-              </div>
-            ) : null}
-            <p className="muted small">
-              导出顺序：门禁判定 → DST 编码 → 目标目录临时文件 → 完整回读 → verifyDstRoundTrip → 通过后保留 .bak 并原子替换；任何校验失败都清理临时文件并保留原目标。
-            </p>
+            <p className="muted small">导出 DST 时会回读文件，核对普通针数及剪线、换色、停机次数。</p>
+            {plan && (
+              <details className="export-technical">
+                <summary>查看制版信息</summary>
+                <div className="kv"><span>计划</span><code>{plan.id}</code></div>
+                <div className="kv"><span>指纹</span><code>{plan.fingerprint}</code></div>
+                <div className="kv"><span>输入摘要</span><code>{plan.inputDigest}</code></div>
+              </details>
+            )}
           </section>
 
           {result ? (
@@ -242,7 +273,7 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
               <header>
                 <h4>本次导出结果</h4>
                 <Badge tone={result.saved ? (result.verified ? 'ok' : 'warn') : 'neutral'}>
-                  {result.saved ? (result.verified ? '回读一致' : '回读待确认') : '已取消'}
+                  {result.saved ? (result.verified ? '校验通过' : '校验待确认') : '已取消'}
                 </Badge>
               </header>
               {result.saved ? (
@@ -258,11 +289,11 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
                     </ul>
                   ) : null}
                   <div className="button-row">
-                    <Button size="sm" variant="secondary" onClick={onClose} disabled={exporting}>完成</Button>
+                    <Button size="sm" variant="secondary" onClick={onClose} disabled={saving}>完成</Button>
                   </div>
                 </>
               ) : (
-                <p className="muted small">系统保存对话框已取消；导出弹窗保持打开，可调整后重试。</p>
+                <p className="muted small">已取消保存，可以重新选择导出位置。</p>
               )}
               {result.warnings.length > 0 ? (
                 <ul className="note-list note-list--warn">
@@ -272,17 +303,17 @@ export function ExportModal({ onClose }: { onClose: () => void }): JSX.Element {
             </section>
           ) : null}
 
-          {currentRecord ? (
+          {result?.saved ? null : currentRecord ? (
             <section className="export-record-card">
               <h4>当前计划导出记录</h4>
-              <div className="kv"><span>时间 / 计划</span><strong>{new Date(currentRecord.exportedAt).toLocaleString('zh-CN')} · {currentRecord.planId.slice(0, 12)}</strong></div>
-              <div className="kv"><span>路径 / 校验</span><strong className="ellipsis">{currentRecord.filePath} · {currentRecord.verified ? 'verified' : 'unverified'}</strong></div>
-              <p className="muted small">当前记录属于当前计划；再次导出会生成一条新记录。</p>
+              <div className="kv"><span>导出时间</span><strong>{new Date(currentRecord.exportedAt).toLocaleString('zh-CN')}</strong></div>
+              <div className="kv"><span>路径 / 校验</span><strong className="ellipsis">{currentRecord.filePath} · {currentRecord.verified ? '已验证' : '未验证'}</strong></div>
+              <p className="muted small">再次导出会新增一条记录。</p>
             </section>
           ) : (
             <section className="export-record-card is-empty">
               <h4>当前计划导出记录</h4>
-              <p className="muted small">当前计划还没有导出记录。历史计划的记录只作历史展示。</p>
+              <p className="muted small">当前针迹还没有导出记录。</p>
             </section>
           )}
 

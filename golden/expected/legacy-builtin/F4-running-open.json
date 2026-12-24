@@ -1,0 +1,345 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F4-running-open",
+  "engine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "valid": true,
+  "validation": {
+    "ok": true,
+    "issues": []
+  },
+  "inputDigest": "9eed86e33fecdcb7",
+  "fingerprint": "9eed86e33fecdcb7",
+  "paramsHash": "84717622fc63a48a",
+  "stats": {
+    "total": 42,
+    "normal": 40,
+    "jump": 1,
+    "trim": 0,
+    "colorChanges": 0,
+    "stops": 0,
+    "colorBlocks": 1,
+    "normalLength": {
+      "min": 2.33,
+      "max": 2.48,
+      "average": 2.38
+    },
+    "travelMm": 92.84,
+    "bounds": {
+      "minX": 19.46,
+      "minY": 19.81,
+      "maxX": 100.46,
+      "maxY": 50.34
+    }
+  },
+  "colorBlocks": [
+    {
+      "index": 0,
+      "threadColorId": "th_purple",
+      "startStitch": 0,
+      "endStitch": 41,
+      "stitchCount": 40
+    }
+  ],
+  "warnings": [],
+  "stitchDigest": "4a8a37660b1aabd2",
+  "stitchCount": 42,
+  "stitches": [
+    {
+      "x": 19.46,
+      "y": 19.81,
+      "kind": "jump",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 21.81,
+      "y": 20.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 24.16,
+      "y": 21.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 26.51,
+      "y": 22.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 28.86,
+      "y": 22.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 31.21,
+      "y": 23.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 33.56,
+      "y": 24.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 35.91,
+      "y": 25.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 38.26,
+      "y": 25.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 40.61,
+      "y": 26.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 42.97,
+      "y": 27.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 45.32,
+      "y": 28.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 47.67,
+      "y": 29.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 50.02,
+      "y": 29.79,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 52.33,
+      "y": 29.41,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 54.64,
+      "y": 29.02,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 56.95,
+      "y": 28.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 59.27,
+      "y": 28.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 61.58,
+      "y": 27.87,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 63.89,
+      "y": 27.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 66.21,
+      "y": 27.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 68.52,
+      "y": 26.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 70.83,
+      "y": 26.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 73.14,
+      "y": 25.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 75.46,
+      "y": 25.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 77.77,
+      "y": 25.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 80.08,
+      "y": 24.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 81.54,
+      "y": 26.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 82.99,
+      "y": 28.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 84.45,
+      "y": 30.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 85.91,
+      "y": 32.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 87.36,
+      "y": 33.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 88.82,
+      "y": 35.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 90.27,
+      "y": 37.56,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 91.73,
+      "y": 39.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 93.18,
+      "y": 41.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 94.64,
+      "y": 43.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 96.1,
+      "y": 44.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 97.55,
+      "y": 46.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 99.01,
+      "y": 48.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 100.46,
+      "y": 50.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    },
+    {
+      "x": 100.46,
+      "y": 50.34,
+      "kind": "end",
+      "sourceObjectId": "obj_f4_line",
+      "role": "top"
+    }
+  ]
+}

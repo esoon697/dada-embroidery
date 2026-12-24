@@ -2,6 +2,8 @@ import type { DesignDocument, PathObject } from './design.js';
 import type { EmbroideryDocument, EmbroideryParameters } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { fnv1a64, newId } from './ids.js';
+import type { ImportedMachineDocument } from './machineTypes.js';
+import { MACHINE_SOURCE_ENGINE_ID } from './machineTypes.js';
 
 /** Version of the canonical stitch-input hash. Older plans are treated as legacy. */
 export const CURRENT_HASH_VERSION = 2;
@@ -14,6 +16,8 @@ export type StitchInputSource = {
   manifest?: { id?: string };
   projectId?: string;
   engine?: Partial<StitchEngineRef>;
+  /** Present on ProjectSnapshot; used by raw machine-document plan freshness. */
+  machineDocuments?: Record<string, ImportedMachineDocument>;
 };
 
 export type StitchInputObjectSnapshot = {
@@ -43,6 +47,20 @@ export type StitchInputSnapshot = {
   objects: StitchInputObjectSnapshot[];
 };
 
+/**
+ * Plan provenance for a raw imported machine file. Such a plan is not produced
+ * by a digitizing engine: its stitches are the parsed original machine stream.
+ */
+export type MachinePlanSource = {
+  kind: 'machine-document';
+  documentId: string;
+  sourceAssetId: string;
+  sourceContentHash: string;
+  format: string;
+  parserId: string;
+  parserVersion: string;
+};
+
 export type StitchPlanMeta = {
   id: string;
   projectId: string;
@@ -62,8 +80,70 @@ export type StitchPlanMeta = {
   durationMs?: number;
   /** Canonical input snapshot from which inputDigest can be recomputed. */
   parameterSnapshot?: StitchInputSnapshot;
+  /** Raw machine-document plans carry their source identity here (no vector snapshot). */
+  source?: MachinePlanSource;
   legacy?: boolean;
 };
+
+/** Stable digest of a raw machine-document plan identity (raw bytes + parser + document). */
+export function machinePlanDigest(source: MachinePlanSource): string {
+  return fnv1a64(
+    canonicalJson({
+      kind: 'machine-document-plan',
+      documentId: source.documentId,
+      sourceAssetId: source.sourceAssetId,
+      sourceContentHash: source.sourceContentHash,
+      format: source.format,
+      parserId: source.parserId,
+      parserVersion: source.parserVersion,
+    }),
+  );
+}
+
+/**
+ * Build plan metadata for an imported machine file that is used directly as
+ * the current stitch source, without vector conversion or engine digitizing.
+ */
+export function createMachineStitchPlanMeta(input: {
+  projectId: string;
+  revision?: number;
+  document: ImportedMachineDocument;
+  stitches?: readonly Stitch[];
+  colorBlocks?: readonly ColorBlock[];
+  id?: string;
+  createdAt?: string;
+}): StitchPlanMeta {
+  const document = input.document;
+  const source: MachinePlanSource = {
+    kind: 'machine-document',
+    documentId: document.id,
+    sourceAssetId: document.sourceAssetId,
+    sourceContentHash: document.sourceContentHash,
+    format: document.format,
+    parserId: document.parser.id,
+    parserVersion: document.parser.version,
+  };
+  const digest = machinePlanDigest(source);
+  const stitches = input.stitches ?? [];
+  const colorBlocks = input.colorBlocks ?? [];
+  return {
+    id: input.id ?? newId('plan'),
+    projectId: input.projectId,
+    revision: input.revision ?? 0,
+    hashVersion: CURRENT_HASH_VERSION,
+    inputDigest: digest,
+    fingerprint: digest,
+    engine: { id: MACHINE_SOURCE_ENGINE_ID, version: document.parser.version },
+    createdAt: input.createdAt ?? new Date().toISOString(),
+    counts: {
+      total: stitches.length,
+      normal: stitches.filter((stitch) => stitch.kind === 'normal').length,
+      colorBlocks: colorBlocks.length,
+      colorChanges: stitches.filter((stitch) => stitch.kind === 'color-change').length,
+    },
+    source,
+  };
+}
 
 export type PlanState = 'missing' | 'fresh' | 'stale' | 'legacy';
 
@@ -93,7 +173,9 @@ export type ExportRecord = {
   id: string;
   planId: string;
   inputDigest: string;
-  format: 'dst';
+  format: 'dst' | 'pes' | 'pec' | 'exp' | 'jef';
+  /** True when the exported file was a byte-identical copy of an imported machine file. */
+  rawMachine?: boolean;
   filePath: string;
   bytes: number;
   stitchCount: number;
@@ -239,14 +321,30 @@ export function projectIdOf(source: StitchInputSource): string {
 /**
  * The one authoritative freshness formula:
  * fresh(plan, project) := plan exists && hashVersion current &&
- * plan.projectId === project id && plan.inputDigest === digest(project).
+ * plan.projectId === project id &&
+ * plan.inputDigest === digest(project, plan.engine).
+ *
+ * The plan's own engine id/version is part of the digest input. Recomputing
+ * with the default engine made every non-default plan permanently stale.
  */
 export function fresh(plan: StitchPlanMeta | null | undefined, project: StitchInputSource): boolean {
   if (!plan) return false;
   if (plan.hashVersion !== CURRENT_HASH_VERSION) return false;
   const projectId = projectIdOf(project);
   if (!projectId || plan.projectId !== projectId) return false;
-  return plan.inputDigest === computeStitchInputDigest(project);
+  if (plan.source?.kind === 'machine-document') {
+    const document = project.machineDocuments?.[plan.source.documentId];
+    if (!document) return false;
+    return (
+      document.sourceAssetId === plan.source.sourceAssetId &&
+      document.sourceContentHash === plan.source.sourceContentHash &&
+      document.format === plan.source.format &&
+      document.parser.id === plan.source.parserId &&
+      document.parser.version === plan.source.parserVersion &&
+      machinePlanDigest(plan.source) === plan.inputDigest
+    );
+  }
+  return plan.inputDigest === computeStitchInputDigest({ ...project, engine: plan.engine });
 }
 
 export const isPlanFresh = fresh;
@@ -308,7 +406,11 @@ export function evaluatePlanStatus(
 ): PlanStatus {
   const plan = explicitPlan !== undefined ? explicitPlan : project.runtime?.plan ?? null;
   const projectId = projectIdOf(project);
-  const currentDigest = computeStitchInputDigest(project);
+  const currentDigest = plan
+    ? plan.source?.kind === 'machine-document'
+      ? machinePlanDigest(plan.source)
+      : computeStitchInputDigest({ ...project, engine: plan.engine })
+    : computeStitchInputDigest(project);
   if (!plan) {
     return {
       state: 'missing',

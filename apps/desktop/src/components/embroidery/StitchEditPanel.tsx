@@ -3,6 +3,8 @@ import type { StitchKind } from '@aemb/core';
 import { useWorkspace } from '../../state/workspace';
 import { Badge, Button } from '../Controls';
 import { Icon } from '../Icons';
+import { stitchIndex } from '../../lib/stitchIndex';
+import { PrecisionEditor, StitchLocator } from './PrecisionEditor';
 import { formatNumber } from '../../lib/format';
 
 const KIND_ORDER: StitchKind[] = ['normal', 'jump', 'trim', 'color-change', 'stop', 'end'];
@@ -21,15 +23,17 @@ const KIND_LABELS: Record<StitchKind, string> = {
  * workspace actions backed by StitchEditingService; the panel holds no project
  * state of its own.
  */
-export function StitchEditPanel(): JSX.Element {
+export function StitchEditPanel({ enabled, onInspect }: { enabled: boolean; onInspect(index: number): void }): JSX.Element {
   const state = useWorkspace();
   const { project, selectedStitchIds, actions } = state;
   const final = project.stitchEditing?.finalDocument ?? null;
   const layer = project.stitchEditing?.editLayer ?? null;
   const allStitches = final?.stitches ?? [];
-  const selected = useMemo(() => {
-    const selectedSet = new Set(selectedStitchIds);
-    return allStitches.filter((stitch) => selectedSet.has(stitch.id));
+  const { selected, anchorIndex } = useMemo(() => {
+    if (!selectedStitchIds.length) return { selected: [], anchorIndex: -1 };
+    const { byId } = stitchIndex(allStitches);
+    const indices = selectedStitchIds.map(id => byId.get(id) ?? -1).filter(i => i >= 0).sort((a, b) => a - b);
+    return { selected: indices.map(i => allStitches[i]!), anchorIndex: indices.at(-1) ?? -1 };
   }, [allStitches, selectedStitchIds]);
   const selectedByKind = useMemo(() => {
     const counts = new Map<StitchKind, number>();
@@ -37,20 +41,12 @@ export function StitchEditPanel(): JSX.Element {
     return counts;
   }, [selected]);
   const single = selected.length === 1 ? selected[0]! : null;
-  const selectedAnchor = useMemo(() => {
-    const selectedSet = new Set(selectedStitchIds);
-    let anchorIndex = -1;
-    for (let index = 0; index < allStitches.length; index += 1) {
-      if (selectedSet.has(allStitches[index]!.id)) anchorIndex = index;
-    }
-    const anchor = allStitches[anchorIndex];
-    return anchor && anchor.kind !== 'end' ? anchor : null;
-  }, [allStitches, selectedStitchIds]);
+  const anchor = selected.at(-1);
+  const selectedAnchor = anchor?.kind === 'end' ? null : anchor;
+  const source = single?.sourceObjectId && project.design.objects.find(obj => obj.id === single.sourceObjectId);
 
   const insertAfterSelection = (): void => {
     if (!final || !selectedAnchor) return;
-    const anchorIndex = allStitches.findIndex((stitch) => stitch.id === selectedAnchor.id);
-    if (anchorIndex < 0) return;
     const next = allStitches[anchorIndex + 1];
     const x = next ? Math.round(((selectedAnchor.x + next.x) / 2) * 100) / 100 : selectedAnchor.x;
     const y = next ? Math.round(((selectedAnchor.y + next.y) / 2) * 100) / 100 : selectedAnchor.y;
@@ -68,7 +64,7 @@ export function StitchEditPanel(): JSX.Element {
               : '尚未生成针迹'}
           </h3>
           <p className="muted small">
-            原始机器文件与基础制版计划保持不变；手工修改只记录在 StitchEditLayer，可逐条撤销/重做。
+            手修会单独保存，可逐步撤销和重做。原始机器文件和基础针迹保持不变。
           </p>
         </div>
       </header>
@@ -79,9 +75,16 @@ export function StitchEditPanel(): JSX.Element {
           <p>请先生成针迹，再在“针迹线”视图中选择和编辑针迹点。</p>
         </div>
       ) : (
-        <>
+        <fieldset className="stitch-edit-fields" disabled={!enabled}>
+          {!enabled && <p className="muted small">请在针迹同步后返回完整针迹，再进行精修。</p>}
           <section className="studio-inspector-section">
-            <h4>最终针迹文档</h4>
+            <h4>按序号精修</h4>
+            <StitchLocator key={anchorIndex} index={anchorIndex} total={allStitches.length} onInspect={onInspect} />
+            {single && <PrecisionEditor key={single.id + '/' + single.x + '/' + single.y} rows={allStitches}
+              index={anchorIndex} move={(x, y) => actions.moveStitches([{ stitchId: single.id, x, y }])} />}
+          </section>
+          <section className="studio-inspector-section">
+            <h4>当前针迹</h4>
             <div className="studio-kv">
               <span>状态</span>
               <strong>
@@ -91,7 +94,7 @@ export function StitchEditPanel(): JSX.Element {
             <div className="studio-kv"><span>普通针 / 跳针 / 剪线</span><strong>{formatNumber(final.statistics.normal)} / {formatNumber(final.statistics.jump)} / {formatNumber(final.statistics.trim)}</strong></div>
             <div className="studio-kv"><span>换色 / 停机</span><strong>{formatNumber(final.statistics.colorChanges)} / {formatNumber(final.statistics.stops)}</strong></div>
             <div className="studio-kv"><span>颜色段</span><strong>{formatNumber(final.colorBlocks.length)}</strong></div>
-            <div className="studio-kv"><span>修订 / 摘要</span><strong>r{final.revision} · <code>{final.digest.slice(0, 12)}</code></strong></div>
+            <div className="studio-kv"><span>针迹版本</span><strong title={final.digest}>第 {final.revision} 版</strong></div>
             <div className="button-row">
               <Button size="sm" variant="secondary" onClick={() => actions.undoStitchEdit()} disabled={layer.operations.length === 0}>
                 <Icon name="undo" size={13} /> 撤销针迹编辑
@@ -107,16 +110,15 @@ export function StitchEditPanel(): JSX.Element {
             {selected.length === 0 ? (
               <div className="studio-note-card">
                 <Icon name="info" size={15} />
-                <p>在画布上单击针迹点选择；Shift/Ctrl 多选；拖动空白框选；拖动选中点移动；双击针迹线段插入；Del 删除。Esc 取消选择。</p>
+                <p>单击选针，按住 Shift 或 Ctrl 多选，也可从空白处拖动框选。拖动选中点移动，双击线段插针。按 Del 删除，Esc 取消选择。</p>
               </div>
             ) : (
               <>
                 <div className="studio-kv"><span>已选针迹</span><strong>{formatNumber(selected.length)} 条</strong></div>
                 {single ? (
                   <>
-                    <div className="studio-kv"><span>针迹 ID</span><code>{single.id}</code></div>
-                    <div className="studio-kv"><span>坐标</span><strong>X {single.x.toFixed(2)} mm · Y {single.y.toFixed(2)} mm</strong></div>
-                    {single.sourceObjectId ? <div className="studio-kv"><span>来源对象</span><code>{single.sourceObjectId}</code></div> : null}
+                    <div className="studio-kv"><span>针迹序号</span><strong title={single.id}>第 {formatNumber(anchorIndex + 1)} 条</strong></div>
+                    {single.sourceObjectId ? <div className="studio-kv"><span>来源对象</span><strong title={single.sourceObjectId}>{source ? source.name : '原对象不可用'}</strong></div> : null}
                     {single.role ? <div className="studio-kv"><span>角色</span><strong>{single.role === 'underlay' ? '打底' : '面线'}</strong></div> : null}
                   </>
                 ) : (
@@ -165,30 +167,29 @@ export function StitchEditPanel(): JSX.Element {
           <section className="studio-inspector-section">
             <h4>编辑操作记录</h4>
             {layer.operations.length === 0 ? (
-              <p className="muted small">尚无手工针迹编辑。针迹编辑不会修改对象的针法参数，也不会写入 EmbroideryObject.manuallyEdited。</p>
+              <p className="muted small">还没有手修记录。修针时，对象的针法参数保持不变。</p>
             ) : (
               <ol className="stitch-edit-op-list">
                 {layer.operations.slice(-8).reverse().map((operation, index) => (
-                  <li key={operation.id}>
+                  <li key={operation.id} title={operation.id}>
                     <span>#{layer.operations.length - index}</span>
                     <strong>
                       {operation.type === 'move'
                         ? `移动 ${operation.targets.length} 点`
                         : operation.type === 'insert'
-                          ? `插入 ${operation.stitch.id}`
+                          ? `插入 1 针 · ${KIND_LABELS[operation.stitch.kind]}`
                           : operation.type === 'delete'
                             ? `删除 ${operation.stitchIds.length} 点`
                             : `改类型 ${operation.targets.length} 点`}
                     </strong>
-                    <code>{operation.id}</code>
                   </li>
                 ))}
               </ol>
             )}
             {layer.redo.length > 0 ? <p className="muted small">可重做 {layer.redo.length} 步。</p> : null}
-            <p className="muted small">针迹编辑会清除已绑定的质检/导出就绪状态；重新运行质检后，播放、质量检查与 DST 导出均使用当前 FinalStitchDocument。手工编辑状态下会跳过“重新制版一致性”确定性复检。</p>
+            <p className="muted small">播放、质检和 DST 导出均使用当前针迹。手修后请重新质检再导出。质检会跳过与自动制版结果的一致性比对。</p>
           </section>
-        </>
+        </fieldset>
       )}
     </div>
   );

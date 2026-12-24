@@ -114,6 +114,82 @@ function makeReadyProject(): { project: ProjectSnapshot; plan: StitchPlanMeta; r
 }
 
 describe('StitchEditingService', () => {
+  it('shares sealed plan rows but isolates edits, design geometry and restored history', () => {
+    const { project } = makeReadyProject();
+    const original = project.stitchEditing!;
+    const target = original.finalDocument.stitches.find(row => row.kind === 'normal')!;
+    const before = createLightweightSnapshot(project);
+    const draft = cloneProjectLight(project);
+    const snapshot = createLightweightSnapshot(draft);
+    expect(snapshot.stitches).toBe(before.stitches);
+    expect(snapshot.stitches).toBe(snapshot.stitchEditing!.finalDocument.stitches);
+    expect(snapshot.colorBlocks).toBe(before.colorBlocks);
+    expect(snapshot.stitchEditing!.basePlan.stitches).toBe(original.basePlan.stitches);
+    expect(() => { draft.stitches[0].x += 10; }).toThrow();
+    expect(() => { draft.colorBlocks.pop(); }).toThrow();
+    expect(() => { draft.stitchEditing!.basePlan.colorBlocks[0].stitchCount++; }).toThrow();
+    const moved = StitchEditingService.move(draft.stitchEditing!, [
+      { stitchId: target.id, x: target.x + 1, y: target.y },
+    ]);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const edited = StitchEditingService.applyToProject(draft, moved.editing);
+    const after = createLightweightSnapshot(edited);
+    expect(after.stitches).not.toBe(before.stitches);
+    expect(after.stitchEditing!.basePlan.stitches).toBe(before.stitchEditing!.basePlan.stitches);
+    const restored = restoreLightweightSnapshot(after, project.design.assets).project;
+    expect(restored.stitches).toBe(after.stitches);
+    const undone = StitchEditingService.undo(restored.stitchEditing!);
+    expect(undone.ok && undone.finalDocument.digest).toBe(original.finalDocument.digest);
+    if (!undone.ok) return;
+    const redone = StitchEditingService.redo(undone.editing);
+    expect(redone.ok && redone.finalDocument.digest).toBe(after.stitchEditing!.finalDocument.digest);
+    restored.stitchEditing!.editLayer.operations.length = 0;
+    restored.design.objects.length = 0;
+    expect(after.stitchEditing!.editLayer.operations).toHaveLength(1);
+    expect(before.stitchEditing!.editLayer.operations).toHaveLength(0);
+    expect(after.design.objects).toHaveLength(1);
+    expect(decodeProject(encodeProject(edited)).project.stitchEditing!.finalDocument.digest)
+      .toBe(moved.finalDocument.digest);
+  });
+
+  it('preserves independent mutable stitch data in older and unlinked projects', () => {
+    const { project } = makeReadyProject();
+    project.stitches = structuredClone(project.stitches);
+    project.stitches[0].x = 7;
+    const snapshot = createLightweightSnapshot(project);
+    project.stitches[0].x = 8;
+    expect(snapshot.stitches[0].x).toBe(7);
+    delete project.stitchEditing;
+    const legacy = createLightweightSnapshot(project);
+    project.stitches[0].x = 9;
+    expect(legacy.stitches[0].x).toBe(8);
+  });
+
+  it('blocks background digitizing even if a manual edit arrived after scheduling', () => {
+    const { project } = makeReadyProject();
+    expect(StitchPlanService.canAutoDigitize(project)).toBe(true);
+    const editing = project.stitchEditing!;
+    const first = editing.basePlan.stitches.find(s => s.kind === 'normal')!;
+    const moved = StitchEditingService.move(editing, [{ stitchId: first.id, x: first.x + 1, y: first.y }]);
+    if (!moved.ok) throw new Error('manual edit failed');
+    const changed = StitchEditingService.applyToProject(project, moved.editing);
+    expect(StitchPlanService.canAutoDigitize(changed)).toBe(false);
+    expect(StitchEditingService.redigitizeConflict(changed).hasConflict).toBe(true);
+    const replacement = createPathObject({
+      name: 'new', zOrder: 0, fillColor: '#226622', sourceRef: { kind: 'manual', tool: 'test' },
+      rings: [[{ x: 1, y: 1 }, { x: 10, y: 1 }, { x: 10, y: 10 }]],
+    });
+    const replaced = applyArtworkCommit(changed, {
+      sourceId: 'new', sourceName: 'new', objects: [replacement], mode: 'replace',
+      candidateRevisionId: 'new_r1', confirmManual: true,
+    }).project;
+    expect(StitchPlanService.canAutoDigitize(replaced)).toBe(false);
+    expect(replaced.stitchEditing?.finalDocument.digest).toBe(moved.finalDocument.digest);
+    expect(replaced.stitches).toEqual(moved.finalDocument.stitches);
+    expect(StitchPlanService.status(replaced).fresh).toBe(false);
+  });
+
   it('performs move / insert / delete / change-kind with undo/redo and rejects invalid edits', () => {
     const { project } = makeReadyProject();
     const editing = project.stitchEditing!;
@@ -248,7 +324,15 @@ describe('StitchEditingService', () => {
         },
       },
     });
-    return service.exportDstInMemory({ project: verified, plan, quality: report, suggestedName: 'stitch-edit' }).then((outcome) => {
+    return service
+      .exportDstInMemory({
+        project: verified,
+        plan,
+        quality: report,
+        finalDocument: verified.stitchEditing!.finalDocument,
+        suggestedName: 'stitch-edit',
+      })
+      .then((outcome) => {
       expect(outcome.saved).toBe(true);
       expect(outcome.record?.stitchCount).toBe(finalNormalCount);
       expect(downloaded).not.toBeNull();

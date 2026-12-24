@@ -9,7 +9,7 @@
     "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"npm:dev:renderer\" \"npm:dev:electron\"",
     "dev:renderer": "vite",
     "dev:electron": "wait-on tcp:5173 && npm run build:electron && cross-env AEMB_DEV_URL=http://127.0.0.1:5173 node ../../scripts/run-electron.mjs",
-    "build:electron": "esbuild electron/main.ts electron/preload.ts electron/digitize-worker.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.js --log-level=warning",
+    "build:electron": "esbuild electron/main.ts electron/preload.ts electron/engine-poc.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.js --log-level=warning",
     "build:renderer": "vite build",
     "build": "npm run build:electron && npm run build:renderer",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -40,8 +40,11 @@
     "productName": "AI Embroidery",
     "copyright": "Copyright © 2026 AI Embroidery",
     "asar": true,
-    "asarUnpack": [
-      "dist-electron/digitize-worker.js"
+    "extraResources": [
+      {
+        "from": "../../engines/target/release/aemb-engine.exe",
+        "to": "engine/aemb-engine.exe"
+      }
     ],
     "electronVersion": "31.7.7",
     "electronDist": "../../node_modules/electron/dist",

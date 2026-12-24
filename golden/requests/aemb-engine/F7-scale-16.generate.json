@@ -1,0 +1,732 @@
+{
+  "protocolVersion": 1,
+  "type": "generate",
+  "requestId": "golden_F7-scale-16",
+  "input": {
+    "inputDigest": "df292c127b481fe5",
+    "snapshot": {
+      "hashVersion": 2,
+      "engine": {
+        "id": "aemb-engine",
+        "version": "0.1.0"
+      },
+      "canvas": {
+        "widthMm": 48,
+        "heightMm": 48
+      },
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      },
+      "objects": [
+        {
+          "embroideryObjectId": "emb_f7_0",
+          "designObjectId": "obj_f7_0",
+          "sequence": 0,
+          "zOrder": 0,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                6,
+                6
+              ],
+              [
+                12,
+                6
+              ],
+              [
+                12,
+                12
+              ],
+              [
+                6,
+                12
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_1",
+          "designObjectId": "obj_f7_1",
+          "sequence": 1,
+          "zOrder": 1,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                15,
+                6
+              ],
+              [
+                21,
+                6
+              ],
+              [
+                21,
+                12
+              ],
+              [
+                15,
+                12
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_2",
+          "designObjectId": "obj_f7_2",
+          "sequence": 2,
+          "zOrder": 2,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                24,
+                6
+              ],
+              [
+                30,
+                6
+              ],
+              [
+                30,
+                12
+              ],
+              [
+                24,
+                12
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_3",
+          "designObjectId": "obj_f7_3",
+          "sequence": 3,
+          "zOrder": 3,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                33,
+                6
+              ],
+              [
+                39,
+                6
+              ],
+              [
+                39,
+                12
+              ],
+              [
+                33,
+                12
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_4",
+          "designObjectId": "obj_f7_4",
+          "sequence": 4,
+          "zOrder": 4,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                6,
+                15
+              ],
+              [
+                12,
+                15
+              ],
+              [
+                12,
+                21
+              ],
+              [
+                6,
+                21
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_5",
+          "designObjectId": "obj_f7_5",
+          "sequence": 5,
+          "zOrder": 5,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                15,
+                15
+              ],
+              [
+                21,
+                15
+              ],
+              [
+                21,
+                21
+              ],
+              [
+                15,
+                21
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_6",
+          "designObjectId": "obj_f7_6",
+          "sequence": 6,
+          "zOrder": 6,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                24,
+                15
+              ],
+              [
+                30,
+                15
+              ],
+              [
+                30,
+                21
+              ],
+              [
+                24,
+                21
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_7",
+          "designObjectId": "obj_f7_7",
+          "sequence": 7,
+          "zOrder": 7,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                33,
+                15
+              ],
+              [
+                39,
+                15
+              ],
+              [
+                39,
+                21
+              ],
+              [
+                33,
+                21
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_8",
+          "designObjectId": "obj_f7_8",
+          "sequence": 8,
+          "zOrder": 8,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                6,
+                24
+              ],
+              [
+                12,
+                24
+              ],
+              [
+                12,
+                30
+              ],
+              [
+                6,
+                30
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_9",
+          "designObjectId": "obj_f7_9",
+          "sequence": 9,
+          "zOrder": 9,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                15,
+                24
+              ],
+              [
+                21,
+                24
+              ],
+              [
+                21,
+                30
+              ],
+              [
+                15,
+                30
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_10",
+          "designObjectId": "obj_f7_10",
+          "sequence": 10,
+          "zOrder": 10,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                24,
+                24
+              ],
+              [
+                30,
+                24
+              ],
+              [
+                30,
+                30
+              ],
+              [
+                24,
+                30
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_11",
+          "designObjectId": "obj_f7_11",
+          "sequence": 11,
+          "zOrder": 11,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                33,
+                24
+              ],
+              [
+                39,
+                24
+              ],
+              [
+                39,
+                30
+              ],
+              [
+                33,
+                30
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_12",
+          "designObjectId": "obj_f7_12",
+          "sequence": 12,
+          "zOrder": 12,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                6,
+                33
+              ],
+              [
+                12,
+                33
+              ],
+              [
+                12,
+                39
+              ],
+              [
+                6,
+                39
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_13",
+          "designObjectId": "obj_f7_13",
+          "sequence": 13,
+          "zOrder": 13,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                15,
+                33
+              ],
+              [
+                21,
+                33
+              ],
+              [
+                21,
+                39
+              ],
+              [
+                15,
+                39
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_14",
+          "designObjectId": "obj_f7_14",
+          "sequence": 14,
+          "zOrder": 14,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                24,
+                33
+              ],
+              [
+                30,
+                33
+              ],
+              [
+                30,
+                39
+              ],
+              [
+                24,
+                39
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f7_15",
+          "designObjectId": "obj_f7_15",
+          "sequence": 15,
+          "zOrder": 15,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                33,
+                33
+              ],
+              [
+                39,
+                33
+              ],
+              [
+                39,
+                39
+              ],
+              [
+                33,
+                39
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+.home { min-height: 100%; background: var(--bg); color: var(--text); }
+.home-header, .home-links, .home-brand, .home-compose-actions, .home-shortcuts, .home-reference,
+.home-shortcuts button, .example-open, .home-hint, .home-resume { display:flex; align-items:center; }
+.home-header { justify-content:space-between; height:76px; padding:0 clamp(28px,4vw,86px); }
+.home-brand { font-size:19px; font-weight:650; letter-spacing:-.6px; gap:10px; color:var(--gold-strong); }
+.home-links { gap:16px; }
+.home-links .btn, .home-compose-actions .btn { font-size:14px; }
+.home-content { max-width:1136px; padding:0 40px 56px; margin:auto; }
+.home-resume { margin:8px auto; background:var(--gold-soft); color:var(--gold-strong); border:0; border-radius:8px; padding:8px 16px; }
+.home-create { width:min(100%,760px); margin:clamp(24px,6.6vh,92px) auto 0; text-align:center; }
+.home-create h1 { margin:0 0 30px; font:600 clamp(31px,3vw,42px)/1.35 'STSong','Songti SC','SimSun',serif; letter-spacing:2px; }
+.home-composer { padding:18px 18px 16px 24px; background:var(--bg-panel); border:1px solid #dcdad1; border-radius:20px; box-shadow:0 6px 24px #453c2909, 0 1px 3px #453c2906; }
+.home-composer:focus-within { border-color:#81988c; box-shadow:0 0 0 3px #526c600e; }
+.home-composer textarea { display:block; font-size:16px; line-height:1.75; width:100%; padding:0; height:76px; resize:none; color:var(--text); border:none; outline:0; background:transparent; }
+.home-composer textarea::placeholder { color:#86847c; }
+.home-compose-actions { gap:16px; }
+.home-compose-actions .btn-ghost { margin-left:-8px; color:var(--text-dim); }
+.home-compose-actions .btn-lg { min-width:138px; border-radius:11px; }
+.home-model { margin-left:auto; color:var(--text-faint); font-size:12px; }
+.home-reference { min-width:0; gap:8px; border:0; background:var(--bg); padding:4px 8px; border-radius:7px; max-width:45%; }
+.home-reference img { width:32px; height:32px; border-radius:4px; object-fit:cover; }
+.home-shortcuts { justify-content:center; gap:15px; margin-top:14px; }
+.home-shortcuts i { height:14px; width:1px; background:var(--border-strong); }
+.home-shortcuts button,.example-open { border:none; background:none; padding:7px 10px; gap:8px; font-size:14px; color:var(--text-dim); border-radius:8px; }
+.home-shortcuts button:hover,.example-open:hover { background:var(--gold-soft); color:var(--gold-strong); }
+.home-examples { margin-top:clamp(24px,4.6vh,64px); }
+.home .prompt-badges { display:flex; justify-content:center; gap:clamp(36px,6vw,84px); }
+.home .prompt-badges button { display:flex; flex-direction:column; align-items:center; gap:10px; padding:0; font-size:14px; background:none; border:none; color:var(--text-dim); }
+.home .prompt-badges svg { width:clamp(104px,15vh,152px); height:auto; transition:transform .18s; filter:drop-shadow(0 3px 3px #4937211c); }
+.home .prompt-badges button:hover svg { transform:translateY(-3px) rotate(-3deg); }
+.home .prompt-badges button span { border:0; }
+.example-open { font-size:12px; margin:14px auto 0; gap:3px; color:var(--gold); }
+.home-recent { margin-top:clamp(26px,5vh,72px); }
+.home-recent h2 { display:flex; align-items:center; gap:22px; font-size:18px; font-weight:600; margin:0 0 18px; }
+.home-recent h2:after { content:''; flex:1; height:1px; background:var(--border); }
+.home-hint { gap:10px; font-size:13px; color:var(--text-faint); }
+.home-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:24px; }
+.home-gallery article { position:relative; min-width:0; }
+.home-gallery button { display:block; border:none; background:none; padding:0; width:100%; text-align:left; }
+.home-thumb { display:grid; place-items:center; height:150px; background:var(--linen); border-radius:12px; overflow:hidden; margin-bottom:10px; }
+.home-thumb img { height:142px; width:100%; object-fit:contain; }
+.home-gallery strong { display:block; margin-bottom:3px; }
+.home-gallery small { color:var(--text-faint); font-size:12px; }
+.home-gallery .home-remove { position:absolute; right:8px; top:8px; padding:5px; background:var(--bg-panel); border-radius:50%; width:26px; height:26px; text-align:center; opacity:0; }
+.home-gallery article:hover .home-remove,.home-remove:focus-visible { opacity:1; }
+.home-drop { display:grid; place-items:center; position:fixed; inset:24px; pointer-events:none; background:#f7f6f2f0; border:2px dashed var(--gold); border-radius:20px; font-size:24px; z-index:15; }
+.home-help-list { display:grid; gap:18px; }
+.home-help-list span { display:block; margin-top:5px; color:var(--text-dim); }
+@media (max-height:800px) {
+  .home-header {height:60px}
+  .home-create {margin-top:24px}
+  .home-create h1 {font-size:32px; margin-bottom:20px}
+  .home-examples {margin-top:22px}
+  .home-recent {margin-top:28px}
+}

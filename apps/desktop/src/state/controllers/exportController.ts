@@ -27,6 +27,11 @@ export function useExportController(ctx: WorkspaceControllerContext) {
       return null;
     }
     const status = StitchPlanService.status(current.project);
+    const finalDocument = StitchPlanService.finalDocument(current.project);
+    if (!finalDocument) {
+      notify('warn', '当前项目缺少可用的针迹，请重新制版后再导出。');
+      return null;
+    }
     try {
       const result = await ports.exporter.dst({
         project: current.project,
@@ -75,6 +80,65 @@ export function useExportController(ctx: WorkspaceControllerContext) {
     }
   }, [notify, ports, setState, stateRef]);
 
+  const exportRawMachine = useCallback(async (): Promise<ExportResultDto | null> => {
+    const current = stateRef.current;
+    const status = StitchPlanService.status(current.project);
+    const plan = status.plan ?? current.project.runtime?.plan ?? null;
+    if (!plan || plan.source?.kind !== 'machine-document') {
+      notify('warn', '当前计划不是原始机器针迹计划，无法执行原始文件直出。');
+      return null;
+    }
+    const finalDocument = StitchPlanService.finalDocument(current.project);
+    if (!finalDocument) {
+      notify('warn', '当前项目缺少可用的针迹。');
+      return null;
+    }
+    if (finalDocument.edited || finalDocument.operationCount > 0) {
+      notify('warn', '当前针迹存在手工编辑；原始文件直出会丢失编辑，请使用重新编码导出或先撤销编辑。');
+      return null;
+    }
+    try {
+      const result = await ports.exporter.rawMachine({
+        project: current.project,
+        plan,
+        name: current.project.manifest.name,
+      });
+      if (result.saved && result.record) {
+        const record: ExportRecord = result.record;
+        setState((prev) => {
+          if (prev.project.manifest.id !== current.project.manifest.id) return prev;
+          const project = cloneProjectLight(prev.project);
+          project.runtime = {
+            ...(project.runtime ?? {
+              schemaVersion: 2,
+              run: null,
+              quality: null,
+              validation: [],
+              warnings: [],
+              plan: null,
+            }),
+            exports: [
+              ...(project.runtime?.exports ?? []).filter((entry) => entry.id !== record.id),
+              record,
+            ],
+          };
+          return { ...prev, project, lastExport: result, dirty: true };
+        });
+      } else {
+        setState((prev) => ({ ...prev, lastExport: result }));
+      }
+      if (result.saved) {
+        notify('success', `原始文件已直出并校验与导入原件一致（${result.stitchCount} 针，未重新编码）。`);
+      } else {
+        notify('info', '已取消原始文件导出。');
+      }
+      return result;
+    } catch (error) {
+      notify('error', `导出原始文件失败：${errorText(error)}`);
+      return null;
+    }
+  }, [notify, ports, setState, stateRef]);
+
   const saveReport = useCallback(
     async (json: string, suggestedName: string) => {
       try {
@@ -105,5 +169,5 @@ export function useExportController(ctx: WorkspaceControllerContext) {
     await saveReport(json, `${base}-report`);
   }, [saveReport, stateRef]);
 
-  return { exportDst, saveReport, saveAuditReport };
+  return { exportDst, exportRawMachine, saveReport, saveAuditReport };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hexToRgb,
   colorDistance,
+  detectBorderBackground,
   mixRgb,
   nearestPaletteIndex,
   quantizeImage,
@@ -75,6 +76,75 @@ describe('color', () => {
     expect(blueLabel).toBeGreaterThanOrEqual(0);
     expect(redLabel).not.toBe(blueLabel);
     expect(first.labels[6 * 60 + 6]).toBe(redLabel);
+  });
+
+  it('remaps labels after palette entries are sorted by coverage', () => {
+    // Regression: when every k-means center is used, labels were left pointing
+    // at pre-sort center indices while the palette was sorted by coverage, so a
+    // white background could be rendered with the blue palette entry.
+    const image = paint(60, 40, { r: 255, g: 255, b: 255 }, [
+      { x: 2, y: 2, w: 15, h: 15, color: { r: 220, g: 30, b: 30 } },
+      { x: 25, y: 5, w: 25, h: 25, color: { r: 30, g: 60, b: 220 } },
+      { x: 5, y: 25, w: 10, h: 10, color: { r: 30, g: 180, b: 80 } },
+    ]);
+    const quantized = quantizeImage(image, {
+      maxColors: 4,
+      removeBackground: false,
+      sampleStride: 1,
+      seed: 3,
+    });
+    expect(quantized.palette).toHaveLength(4);
+    const background = quantized.palette[quantized.labels[0]!]!;
+    expect(background.r).toBeGreaterThan(240);
+    expect(background.g).toBeGreaterThan(240);
+    expect(background.b).toBeGreaterThan(240);
+    const blue = quantized.palette[quantized.labels[10 * 60 + 35]!]!;
+    expect(blue.b).toBeGreaterThan(180);
+    expect(blue.r).toBeLessThan(80);
+    const red = quantized.palette[quantized.labels[5 * 60 + 5]!]!;
+    expect(red.r).toBeGreaterThan(180);
+    expect(red.b).toBeLessThan(80);
+  });
+
+  it('removes only border-connected background while preserving same-colour interior regions', () => {
+    const image = paint(60, 60, { r: 255, g: 255, b: 255 }, [
+      // Inner white region is painted first, then the blue ring around it.
+      { x: 20, y: 20, w: 20, h: 20, color: { r: 255, g: 255, b: 255 } },
+      { x: 15, y: 15, w: 30, h: 30, color: { r: 30, g: 90, b: 220 } },
+    ]);
+    const quantized = quantizeImage(image, { maxColors: 3, removeBackground: true, sampleStride: 1 });
+    expect(quantized.labels[0]).toBe(-1);
+    expect(quantized.labels[16 * 60 + 16]).toBeGreaterThanOrEqual(0);
+    const centerLabel = quantized.labels[30 * 60 + 30]!;
+    expect(centerLabel).toBeGreaterThanOrEqual(0);
+    const centerColor = quantized.palette[centerLabel]!;
+    expect(centerColor.r).toBeGreaterThan(240);
+    expect(centerColor.g).toBeGreaterThan(240);
+    expect(centerColor.b).toBeGreaterThan(240);
+  });
+
+  it('detects a dominant solid border colour even when artwork touches part of the frame', () => {
+    // Bottom half is blue and touches the bottom/right/left border; the white
+    // background still owns the majority of border samples.
+    const image = paint(60, 40, { r: 255, g: 255, b: 255 }, [
+      { x: 0, y: 20, w: 60, h: 20, color: { r: 20, g: 100, b: 220 } },
+    ]);
+    const background = detectBorderBackground(image, 8, 18);
+    expect(background).not.toBeNull();
+    expect(background!.r).toBeGreaterThan(240);
+    expect(background!.g).toBeGreaterThan(240);
+    expect(background!.b).toBeGreaterThan(240);
+    const quantized = quantizeImage(image, { maxColors: 3, removeBackground: true, sampleStride: 1 });
+    expect(quantized.labels[0]).toBe(-1);
+    expect(quantized.labels[30 * 60 + 30]).toBeGreaterThanOrEqual(0);
+  });
+
+  it('keeps the background when background removal is disabled', () => {
+    const image = paint(20, 20, { r: 255, g: 255, b: 255 }, []);
+    const quantized = quantizeImage(image, { maxColors: 2, removeBackground: false, sampleStride: 1 });
+    expect(quantized.labels[0]).toBeGreaterThanOrEqual(0);
+    expect(quantized.skippedPixels).toBe(0);
+    expect(quantized.palette.length).toBe(1);
   });
 
   it('treats fully transparent pixels as background', () => {

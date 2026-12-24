@@ -1,0 +1,6512 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F5-custom-color",
+  "engine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "valid": true,
+  "validation": {
+    "ok": true,
+    "issues": []
+  },
+  "inputDigest": "82d30e0a43344ce1",
+  "fingerprint": "82d30e0a43344ce1",
+  "paramsHash": "aef29871d1c262f8",
+  "stats": {
+    "total": 923,
+    "normal": 920,
+    "jump": 2,
+    "trim": 0,
+    "colorChanges": 0,
+    "stops": 0,
+    "colorBlocks": 1,
+    "normalLength": {
+      "min": 0.29,
+      "max": 3.2,
+      "average": 2.7
+    },
+    "travelMm": 2483.02,
+    "bounds": {
+      "minX": 24.8,
+      "minY": 24.8,
+      "maxX": 55.2,
+      "maxY": 55.2
+    }
+  },
+  "colorBlocks": [
+    {
+      "index": 0,
+      "threadColorId": "th_custom_teal",
+      "startStitch": 0,
+      "endStitch": 922,
+      "stitchCount": 920
+    }
+  ],
+  "warnings": [],
+  "stitchDigest": "8501f9b97fa4af57",
+  "stitchCount": 923,
+  "stitches": [
+    {
+      "x": 25.6,
+      "y": 25.6,
+      "kind": "jump",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 27.66,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 29.71,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 31.77,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 33.83,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 35.89,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 37.94,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 40,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 42.06,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 44.11,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 46.17,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 48.23,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 50.29,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 52.34,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 27.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 29.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 31.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 33.83,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 35.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 37.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 40,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 42.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 44.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 46.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 48.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 50.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 52.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.4,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 52.34,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 50.29,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 48.23,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 46.17,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 44.11,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 42.06,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 40,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 37.94,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 35.89,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 33.83,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 31.77,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 29.71,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 27.66,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 54.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 52.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 50.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 48.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 46.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 44.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 42.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 40,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 37.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 35.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 33.83,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 31.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 29.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 27.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 25.6,
+      "y": 25.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "underlay"
+    },
+    {
+      "x": 54.8,
+      "y": 24.8,
+      "kind": "jump",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 25.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 25.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 54,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 25.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 26.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.8,
+      "y": 25.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.4,
+      "y": 25.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 26.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 27.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53,
+      "y": 26.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.6,
+      "y": 26.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 27.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 28.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.2,
+      "y": 27.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51.2,
+      "y": 25.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.67,
+      "y": 26.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.93,
+      "y": 27.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 28.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 29.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.67,
+      "y": 27.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.13,
+      "y": 26.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.9,
+      "y": 26.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51,
+      "y": 27.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.1,
+      "y": 28.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 29.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 30.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.9,
+      "y": 28.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.6,
+      "y": 27.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.3,
+      "y": 26.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.7,
+      "y": 26.24,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.2,
+      "y": 27.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.7,
+      "y": 29.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 30.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 31.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.5,
+      "y": 29.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.8,
+      "y": 27.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.1,
+      "y": 26.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.92,
+      "y": 26.14,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.24,
+      "y": 27.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.56,
+      "y": 28.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.88,
+      "y": 30.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 31.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 31.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.72,
+      "y": 30.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.24,
+      "y": 29.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.76,
+      "y": 27.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.28,
+      "y": 26.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.64,
+      "y": 26.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.28,
+      "y": 27.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.92,
+      "y": 29.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.56,
+      "y": 30.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 32.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 32.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.87,
+      "y": 31.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.53,
+      "y": 30.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.2,
+      "y": 28.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.87,
+      "y": 27.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.53,
+      "y": 26.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.87,
+      "y": 26.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.33,
+      "y": 27.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.8,
+      "y": 29.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.27,
+      "y": 30.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.73,
+      "y": 31.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 33.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 33.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.6,
+      "y": 32.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50,
+      "y": 30.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.4,
+      "y": 29.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.8,
+      "y": 27.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.2,
+      "y": 26.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.53,
+      "y": 26.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.27,
+      "y": 27.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47,
+      "y": 29.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.73,
+      "y": 31.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.47,
+      "y": 32.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 34.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 34.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.74,
+      "y": 33.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.29,
+      "y": 31.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.83,
+      "y": 30.47,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.37,
+      "y": 29.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.91,
+      "y": 27.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.46,
+      "y": 26.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.77,
+      "y": 26.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.34,
+      "y": 27.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.91,
+      "y": 29.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.49,
+      "y": 30.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.06,
+      "y": 32.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.63,
+      "y": 33.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 35.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 35.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.51,
+      "y": 34.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.83,
+      "y": 32.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.14,
+      "y": 31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.46,
+      "y": 29.45,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.77,
+      "y": 27.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.09,
+      "y": 26.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.05,
+      "y": 26.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.5,
+      "y": 27.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.95,
+      "y": 29.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.4,
+      "y": 30.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.85,
+      "y": 31.87,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.3,
+      "y": 33.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.75,
+      "y": 34.7,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 36.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 36.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.65,
+      "y": 35.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.1,
+      "y": 33.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.55,
+      "y": 32.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45,
+      "y": 30.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.45,
+      "y": 29.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.9,
+      "y": 27.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.35,
+      "y": 26.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.65,
+      "y": 26.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.3,
+      "y": 27.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.95,
+      "y": 29.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.6,
+      "y": 30.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.25,
+      "y": 32.45,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.9,
+      "y": 33.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.55,
+      "y": 35.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 37.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 37.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.45,
+      "y": 35.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.7,
+      "y": 34.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.95,
+      "y": 32.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.2,
+      "y": 31.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.45,
+      "y": 29.56,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.7,
+      "y": 27.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.95,
+      "y": 26.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.93,
+      "y": 26.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.47,
+      "y": 27.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40,
+      "y": 29.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.53,
+      "y": 30.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.07,
+      "y": 32.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.6,
+      "y": 33.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.13,
+      "y": 35.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.67,
+      "y": 36.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 37.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 38.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.58,
+      "y": 36.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.96,
+      "y": 35.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.33,
+      "y": 33.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.71,
+      "y": 32.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.09,
+      "y": 30.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.47,
+      "y": 29.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.84,
+      "y": 27.83,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.22,
+      "y": 26.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.51,
+      "y": 26.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.22,
+      "y": 27.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.93,
+      "y": 29.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.64,
+      "y": 31.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.36,
+      "y": 32.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.07,
+      "y": 34.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.78,
+      "y": 35.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.49,
+      "y": 37.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 38.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 39.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.68,
+      "y": 37.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.16,
+      "y": 36.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.64,
+      "y": 34.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.12,
+      "y": 33.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.6,
+      "y": 32.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.08,
+      "y": 30.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.56,
+      "y": 29.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.04,
+      "y": 27.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.52,
+      "y": 26.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.8,
+      "y": 26.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.4,
+      "y": 27.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37,
+      "y": 29.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.6,
+      "y": 30.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.2,
+      "y": 32.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.8,
+      "y": 33.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.4,
+      "y": 35.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50,
+      "y": 36.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.6,
+      "y": 38.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 39.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 40.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.52,
+      "y": 38.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.84,
+      "y": 37.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.16,
+      "y": 35.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.48,
+      "y": 34.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.8,
+      "y": 32.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.12,
+      "y": 30.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.44,
+      "y": 29.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.76,
+      "y": 27.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.08,
+      "y": 26.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 28.4,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.6,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.36,
+      "y": 26.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.12,
+      "y": 27.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.88,
+      "y": 29.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.64,
+      "y": 31.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.4,
+      "y": 32.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.16,
+      "y": 34.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.92,
+      "y": 35.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.68,
+      "y": 37.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 39.14,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 40.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 41.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.62,
+      "y": 39.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.04,
+      "y": 38.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.45,
+      "y": 36.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.87,
+      "y": 35.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.29,
+      "y": 33.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.71,
+      "y": 32.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.13,
+      "y": 30.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.55,
+      "y": 29.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.96,
+      "y": 27.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.38,
+      "y": 26.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26.8,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 28.65,
+      "y": 26.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.31,
+      "y": 27.87,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.96,
+      "y": 29.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.62,
+      "y": 30.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.27,
+      "y": 32.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.93,
+      "y": 34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.58,
+      "y": 35.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.24,
+      "y": 37.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.89,
+      "y": 38.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.55,
+      "y": 40.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 41.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 42.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.47,
+      "y": 40.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.75,
+      "y": 38.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.02,
+      "y": 37.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.29,
+      "y": 35.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.56,
+      "y": 34.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.84,
+      "y": 32.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.11,
+      "y": 31.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.38,
+      "y": 29.52,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.65,
+      "y": 27.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.93,
+      "y": 26.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 25.2,
+      "y": 24.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 25.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 26.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 28.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 29.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 31.41,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 33.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 34.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 36.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 37.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 39.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 40.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 42.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 43.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 41.45,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 39.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 38.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 36.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 35.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 33.47,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 31.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 30.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 28.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 27.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 25.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 25.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 27.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 29.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 30.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 32.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 33.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 35.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 37.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 38.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 40.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 41.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 43.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 43.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 42.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 40.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 39.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 37.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 35.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 34.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 32.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 31.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 29.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 28.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 26.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 26.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 28.47,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 30.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 31.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 33.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 34.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 36.45,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 38.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 39.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 41.24,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 42.83,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 44.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 44.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 43.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 41.7,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 40.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 38.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 36.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 35.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 33.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 32.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 30.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 28.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 27.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 27.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 29.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 30.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 32.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 34.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 35.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 37.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 38.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 40.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 42.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 43.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 45.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 45.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 44.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 42.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 41.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 39.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 37.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 36.24,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 34.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 33.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 31.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 29.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 28.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 28.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 30.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 31.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 33.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 35.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 36.7,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 38.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 39.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 41.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 43.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 44.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 46.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 46.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 45.14,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 43.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 41.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 40.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 38.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 37.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 35.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 33.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 32.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 30.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 29.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 29.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 31.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 32.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 34.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 36.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 37.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 39.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 40.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 42.41,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 44.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 45.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 47.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 47.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 46.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 44.47,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 42.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 41.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 39.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 38.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 36.49,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 34.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 33.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 31.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 30.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 30.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 32.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 33.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 35.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 36.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 38.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 40.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 41.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 43.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 44.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 46.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 48.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 48.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 46.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 45.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 43.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 42.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 40.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 39.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 37.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 35.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 34.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 32.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 31.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 31.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 33.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 34.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 36.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 37.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 39.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 41.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 42.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 44.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 45.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 47.45,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 49.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 49.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 47.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 46.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 44.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 43.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 41.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 39.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 38.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 36.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 35.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 33.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 31.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 32.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 34.02,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 35.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 37.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 38.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 40.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 41.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 43.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 45.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 46.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 48.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 49.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 50.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 48.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 47.24,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 45.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 44.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 42.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 40.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 39.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 37.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 36.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 34.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 32.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 33.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 34.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 36.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 38.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 39.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 41.32,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 42.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 44.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 46.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 47.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 49.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 50.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 51.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 49.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 48.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 46.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 44.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 43.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 41.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 40.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 38.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 35.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 33.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 34.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 35.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 37.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 39.06,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 40.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 42.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 43.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 45.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 47.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 48.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 50.22,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 51.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 52.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 50.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 49.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 47.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 45.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 44.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 42.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 41.11,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 39.52,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 37.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 36.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 34.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 35.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 36.79,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 38.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 39.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 41.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 43.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 44.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 46.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 47.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 49.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 51.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 52.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 53.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 51.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 50.01,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 48.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 46.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 45.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 43.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 42.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 40.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 38.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 37.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 35.65,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 36.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 37.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 39.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 40.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 42.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 44.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 45.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 47.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 48.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 50.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 52.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 53.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 54.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 52.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 50.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 49.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 47.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 46.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 44.56,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 42.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 41.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 39.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 38.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 36.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 37.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 38.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 40.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 41.83,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 43.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 45.02,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 46.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 48.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 49.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 51.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 54.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 55.2,
+      "y": 55.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.44,
+      "y": 53.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.67,
+      "y": 51.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.91,
+      "y": 50.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.15,
+      "y": 48.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.38,
+      "y": 47.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.62,
+      "y": 45.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.85,
+      "y": 43.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.09,
+      "y": 42.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.33,
+      "y": 40.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.56,
+      "y": 39.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 37.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 37.96,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.51,
+      "y": 39.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.23,
+      "y": 41.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.94,
+      "y": 42.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.66,
+      "y": 44.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.37,
+      "y": 45.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.08,
+      "y": 47.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.8,
+      "y": 48.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.51,
+      "y": 50.5,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.23,
+      "y": 52.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51.94,
+      "y": 53.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 54.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51.21,
+      "y": 53.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.57,
+      "y": 52.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.93,
+      "y": 50.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.29,
+      "y": 49.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.65,
+      "y": 47.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.01,
+      "y": 46.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.37,
+      "y": 44.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.72,
+      "y": 43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.08,
+      "y": 41.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.44,
+      "y": 39.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 38.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 38.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.37,
+      "y": 40.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.94,
+      "y": 41.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.51,
+      "y": 43.34,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.07,
+      "y": 44.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.64,
+      "y": 46.3,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.21,
+      "y": 47.79,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.78,
+      "y": 49.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.35,
+      "y": 50.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.92,
+      "y": 52.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.49,
+      "y": 53.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 53.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 52.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.51,
+      "y": 53.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.76,
+      "y": 52.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.02,
+      "y": 50.44,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.27,
+      "y": 48.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.53,
+      "y": 47.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.78,
+      "y": 45.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.04,
+      "y": 44.1,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.29,
+      "y": 42.52,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.55,
+      "y": 40.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 39.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 39.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.47,
+      "y": 41.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.13,
+      "y": 42.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.8,
+      "y": 44.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.46,
+      "y": 45.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.13,
+      "y": 47.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.79,
+      "y": 49.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.46,
+      "y": 50.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.12,
+      "y": 52.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.79,
+      "y": 53.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 51.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 50.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.07,
+      "y": 53.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.48,
+      "y": 52.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.9,
+      "y": 50.72,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.31,
+      "y": 49.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.73,
+      "y": 47.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.14,
+      "y": 46.24,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.56,
+      "y": 44.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.97,
+      "y": 43.26,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.39,
+      "y": 41.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 40.27,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 40.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.31,
+      "y": 42.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.81,
+      "y": 43.63,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.32,
+      "y": 45.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.82,
+      "y": 46.52,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.33,
+      "y": 47.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.83,
+      "y": 49.41,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.34,
+      "y": 50.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.84,
+      "y": 52.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.35,
+      "y": 53.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 49.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.36,
+      "y": 53.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.66,
+      "y": 52.09,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.97,
+      "y": 50.53,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.27,
+      "y": 48.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.58,
+      "y": 47.42,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.88,
+      "y": 45.86,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.19,
+      "y": 44.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.49,
+      "y": 42.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 41.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 41.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.41,
+      "y": 43.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.01,
+      "y": 44.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.62,
+      "y": 46.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.22,
+      "y": 47.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.83,
+      "y": 49.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.44,
+      "y": 50.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.04,
+      "y": 52.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.65,
+      "y": 53.7,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 48.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 47.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.94,
+      "y": 53.75,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.42,
+      "y": 52.29,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.9,
+      "y": 50.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.39,
+      "y": 49.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.87,
+      "y": 47.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.35,
+      "y": 46.48,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.83,
+      "y": 45.03,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.32,
+      "y": 43.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 42.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 42.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.53,
+      "y": 44.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.26,
+      "y": 45.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33,
+      "y": 47.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.73,
+      "y": 48.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.46,
+      "y": 50.47,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.19,
+      "y": 52.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.92,
+      "y": 53.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 46.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.22,
+      "y": 53.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.59,
+      "y": 52.16,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.96,
+      "y": 50.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.33,
+      "y": 49.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.7,
+      "y": 47.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.06,
+      "y": 46.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.43,
+      "y": 44.56,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 43.04,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 43.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.33,
+      "y": 44.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.86,
+      "y": 46.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.4,
+      "y": 47.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.93,
+      "y": 49.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.46,
+      "y": 50.81,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.99,
+      "y": 52.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.52,
+      "y": 53.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 45.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 44.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.82,
+      "y": 53.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.39,
+      "y": 52.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.96,
+      "y": 50.99,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.53,
+      "y": 49.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.1,
+      "y": 48.18,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.66,
+      "y": 46.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.23,
+      "y": 45.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 43.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 44.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.46,
+      "y": 45.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.13,
+      "y": 47.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.79,
+      "y": 49.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.46,
+      "y": 50.58,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.12,
+      "y": 52.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.79,
+      "y": 53.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 43.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 42.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.1,
+      "y": 53.73,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.55,
+      "y": 52.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35,
+      "y": 50.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.45,
+      "y": 49.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.9,
+      "y": 47.84,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.35,
+      "y": 46.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 44.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 45.35,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.24,
+      "y": 46.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.67,
+      "y": 48.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.11,
+      "y": 49.57,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.55,
+      "y": 50.98,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.98,
+      "y": 52.39,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.42,
+      "y": 53.79,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 41.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.35,
+      "y": 53.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.64,
+      "y": 52.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.93,
+      "y": 50.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.22,
+      "y": 48.94,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.51,
+      "y": 47.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 45.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 46.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.38,
+      "y": 47.76,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.95,
+      "y": 49.25,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.53,
+      "y": 50.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.1,
+      "y": 52.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.68,
+      "y": 53.71,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 40.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 39.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.01,
+      "y": 53.79,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.57,
+      "y": 52.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.13,
+      "y": 50.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.68,
+      "y": 49.56,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.24,
+      "y": 48.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 46.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 47.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.57,
+      "y": 48.8,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.34,
+      "y": 50.4,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.11,
+      "y": 52,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.88,
+      "y": 53.6,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 38.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.24,
+      "y": 53.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.63,
+      "y": 52.19,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.02,
+      "y": 50.68,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.41,
+      "y": 49.17,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 47.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 48.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.25,
+      "y": 49.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.7,
+      "y": 50.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.15,
+      "y": 52.37,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.6,
+      "y": 53.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 37.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 36.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.96,
+      "y": 53.88,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.67,
+      "y": 52.55,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.38,
+      "y": 51.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.09,
+      "y": 49.91,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 48.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 49.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.46,
+      "y": 50.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.13,
+      "y": 52.12,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.79,
+      "y": 53.66,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 35.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 34.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.19,
+      "y": 53.78,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.73,
+      "y": 52.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.26,
+      "y": 50.93,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 49.51,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 49.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.06,
+      "y": 51.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.33,
+      "y": 52.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.59,
+      "y": 53.89,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 33.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.3,
+      "y": 53.61,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.55,
+      "y": 52.02,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 50.43,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 50.9,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.28,
+      "y": 52.33,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.77,
+      "y": 53.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 32.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 31.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.24,
+      "y": 53.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.02,
+      "y": 52.64,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 51.36,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 51.82,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26.75,
+      "y": 52.95,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 28.7,
+      "y": 54.07,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 30.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.33,
+      "y": 53.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 52.28,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 52.74,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26.93,
+      "y": 53.97,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 29.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 28.25,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26.53,
+      "y": 54.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 53.21,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 53.67,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 27.45,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 26.65,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 54.13,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 54.59,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 25.85,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 25.05,
+      "y": 55.2,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 55.05,
+      "kind": "normal",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    },
+    {
+      "x": 24.8,
+      "y": 55.05,
+      "kind": "end",
+      "sourceObjectId": "obj_f5_square",
+      "role": "top"
+    }
+  ]
+}

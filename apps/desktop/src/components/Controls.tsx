@@ -344,10 +344,12 @@ export function SwatchRow({
   value,
   onChange,
   paletteNames,
+  selectedColorId,
 }: {
+  selectedColorId?: string;
   colors: Array<{ id: string; hex: string; name?: string }>;
   value: string;
-  onChange: (hex: string) => void;
+  onChange: (hex: string, id: string) => void;
   paletteNames?: boolean;
 }): JSX.Element {
   return (
@@ -356,11 +358,11 @@ export function SwatchRow({
         <button
           key={color.id}
           type="button"
-          className={cn('swatch', value.toLowerCase() === color.hex.toLowerCase() && 'is-active')}
+          className={cn('swatch', (selectedColorId ? selectedColorId === color.id : value.toLowerCase() === color.hex.toLowerCase()) && 'is-active')}
           style={{ background: color.hex }}
           title={paletteNames && color.name ? `${color.name} ${color.hex}` : color.hex}
           aria-label={color.name ?? color.hex}
-          onClick={() => onChange(color.hex)}
+          onClick={() => onChange(color.hex, color.id)}
         />
       ))}
     </div>

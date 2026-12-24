@@ -1,0 +1,122 @@
+{
+  "protocolVersion": 1,
+  "type": "generate",
+  "requestId": "golden_F8-trim-stop",
+  "input": {
+    "inputDigest": "6a94dd0ac327edeb",
+    "snapshot": {
+      "hashVersion": 2,
+      "engine": {
+        "id": "aemb-engine",
+        "version": "0.1.0"
+      },
+      "canvas": {
+        "widthMm": 120,
+        "heightMm": 120
+      },
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      },
+      "objects": [
+        {
+          "embroideryObjectId": "emb_f8_a",
+          "designObjectId": "obj_f8_a",
+          "sequence": 0,
+          "zOrder": 0,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.6,
+            "angleDeg": 0,
+            "underlay": "edge",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                15,
+                15
+              ],
+              [
+                35,
+                15
+              ],
+              [
+                35,
+                35
+              ],
+              [
+                15,
+                35
+              ]
+            ]
+          ],
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": true,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_f8_b",
+          "designObjectId": "obj_f8_b",
+          "sequence": 1,
+          "zOrder": 0,
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.6,
+            "angleDeg": 0,
+            "underlay": "edge",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "rings": [
+            [
+              [
+                45,
+                15
+              ],
+              [
+                65,
+                15
+              ],
+              [
+                65,
+                35
+              ],
+              [
+                45,
+                35
+              ]
+            ]
+          ],
+          "startPoint": {
+            "x": 40,
+            "y": 40
+          },
+          "endPoint": {
+            "x": 100,
+            "y": 100
+          },
+          "trimBefore": false,
+          "trimAfter": false,
+          "stopAfter": true
+        }
+      ]
+    }
+  }
+}

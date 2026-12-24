@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "description": "P5.3 golden corpus: deterministic project inputs, frozen legacy TypeScript Builtin baselines and aemb-engine production plans.",
+  "legacyEngine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "targetEngine": {
+    "id": "aemb-engine",
+    "version": "0.1.0"
+  },
+  "fixtures": [
+    {
+      "id": "F1-fill-square",
+      "title": "Single red fill square",
+      "purpose": "Minimal fill loop, underlay and source mapping",
+      "tags": [
+        "fill",
+        "single-color",
+        "basic"
+      ],
+      "valid": true,
+      "input": "inputs/F1-fill-square.json",
+      "legacyBaseline": "expected/legacy-builtin/F1-fill-square.json",
+      "request": "requests/aemb-engine/F1-fill-square.generate.json",
+      "stubPlan": "expected/aemb-engine/F1-fill-square.plan.json"
+    },
+    {
+      "id": "F2-two-colors-hole",
+      "title": "Two colors, overlap, z-order differs from sequence",
+      "purpose": "Color blocks, color changes, holes, sequence vs zOrder",
+      "tags": [
+        "fill",
+        "tatami",
+        "multi-color",
+        "hole",
+        "overlap"
+      ],
+      "valid": true,
+      "input": "inputs/F2-two-colors-hole.json",
+      "legacyBaseline": "expected/legacy-builtin/F2-two-colors-hole.json",
+      "request": "requests/aemb-engine/F2-two-colors-hole.generate.json",
+      "stubPlan": "expected/aemb-engine/F2-two-colors-hole.plan.json"
+    },
+    {
+      "id": "F3-satin-band",
+      "title": "Narrow satin band",
+      "purpose": "Satin station/column capability and lean/pull mapping",
+      "tags": [
+        "satin",
+        "narrow"
+      ],
+      "valid": true,
+      "input": "inputs/F3-satin-band.json",
+      "legacyBaseline": "expected/legacy-builtin/F3-satin-band.json",
+      "request": "requests/aemb-engine/F3-satin-band.generate.json",
+      "stubPlan": "expected/aemb-engine/F3-satin-band.plan.json"
+    },
+    {
+      "id": "F4-running-open",
+      "title": "Open running polyline",
+      "purpose": "Open contour must not be closed automatically",
+      "tags": [
+        "running",
+        "open-contour"
+      ],
+      "valid": true,
+      "input": "inputs/F4-running-open.json",
+      "legacyBaseline": "expected/legacy-builtin/F4-running-open.json",
+      "request": "requests/aemb-engine/F4-running-open.generate.json",
+      "stubPlan": "expected/aemb-engine/F4-running-open.plan.json"
+    },
+    {
+      "id": "F5-custom-color",
+      "title": "Custom thread outside the built-in palette",
+      "purpose": "Custom threadColorId must be preserved without rewriting the palette",
+      "tags": [
+        "fill",
+        "custom-color"
+      ],
+      "valid": true,
+      "input": "inputs/F5-custom-color.json",
+      "legacyBaseline": "expected/legacy-builtin/F5-custom-color.json",
+      "request": "requests/aemb-engine/F5-custom-color.generate.json",
+      "stubPlan": "expected/aemb-engine/F5-custom-color.plan.json"
+    },
+    {
+      "id": "F6-unsupported-density",
+      "title": "Unsupported density value",
+      "purpose": "Validation must reject out-of-range parameters explicitly",
+      "tags": [
+        "invalid",
+        "capability"
+      ],
+      "valid": false,
+      "input": "inputs/F6-unsupported-density.json",
+      "legacyBaseline": "expected/legacy-builtin/F6-unsupported-density.json"
+    },
+    {
+      "id": "F7-scale-16",
+      "title": "Scale corpus: 16 fill squares",
+      "purpose": "Performance and envelope-size scaling",
+      "tags": [
+        "scale",
+        "fill"
+      ],
+      "valid": true,
+      "input": "inputs/F7-scale-16.json",
+      "legacyBaseline": "expected/legacy-builtin/F7-scale-16.json",
+      "request": "requests/aemb-engine/F7-scale-16.generate.json",
+      "stubPlan": "expected/aemb-engine/F7-scale-16.plan.json"
+    },
+    {
+      "id": "F7-scale-64",
+      "title": "Scale corpus: 64 fill squares",
+      "purpose": "Performance and envelope-size scaling",
+      "tags": [
+        "scale",
+        "fill"
+      ],
+      "valid": true,
+      "input": "inputs/F7-scale-64.json",
+      "legacyBaseline": "expected/legacy-builtin/F7-scale-64.json",
+      "request": "requests/aemb-engine/F7-scale-64.generate.json",
+      "stubPlan": "expected/aemb-engine/F7-scale-64.plan.json"
+    },
+    {
+      "id": "F7-scale-144",
+      "title": "Scale corpus: 144 fill squares",
+      "purpose": "Performance and envelope-size scaling",
+      "tags": [
+        "scale",
+        "fill"
+      ],
+      "valid": true,
+      "input": "inputs/F7-scale-144.json",
+      "legacyBaseline": "expected/legacy-builtin/F7-scale-144.json",
+      "request": "requests/aemb-engine/F7-scale-144.generate.json",
+      "stubPlan": "expected/aemb-engine/F7-scale-144.plan.json"
+    },
+    {
+      "id": "F8-trim-stop",
+      "title": "Same-thread trim/stop and anchors",
+      "purpose": "trim / stop / jump event mapping and same-thread block splitting",
+      "tags": [
+        "fill",
+        "trim",
+        "stop",
+        "events"
+      ],
+      "valid": true,
+      "input": "inputs/F8-trim-stop.json",
+      "legacyBaseline": "expected/legacy-builtin/F8-trim-stop.json",
+      "request": "requests/aemb-engine/F8-trim-stop.generate.json",
+      "stubPlan": "expected/aemb-engine/F8-trim-stop.plan.json"
+    }
+  ]
+}

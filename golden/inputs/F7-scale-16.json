@@ -1,0 +1,1003 @@
+{
+  "schemaVersion": 1,
+  "id": "F7-scale-16",
+  "title": "Scale corpus: 16 fill squares",
+  "purpose": "Performance and envelope-size scaling",
+  "input": {
+    "design": {
+      "schemaVersion": 1,
+      "revision": 0,
+      "canvas": {
+        "widthMm": 48,
+        "heightMm": 48
+      },
+      "objects": [
+        {
+          "id": "obj_f7_0",
+          "type": "path",
+          "name": "Square 0",
+          "rings": [
+            [
+              {
+                "x": 6,
+                "y": 6
+              },
+              {
+                "x": 12,
+                "y": 6
+              },
+              {
+                "x": 12,
+                "y": 12
+              },
+              {
+                "x": 6,
+                "y": 12
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 0,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_1",
+          "type": "path",
+          "name": "Square 1",
+          "rings": [
+            [
+              {
+                "x": 15,
+                "y": 6
+              },
+              {
+                "x": 21,
+                "y": 6
+              },
+              {
+                "x": 21,
+                "y": 12
+              },
+              {
+                "x": 15,
+                "y": 12
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 1,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_2",
+          "type": "path",
+          "name": "Square 2",
+          "rings": [
+            [
+              {
+                "x": 24,
+                "y": 6
+              },
+              {
+                "x": 30,
+                "y": 6
+              },
+              {
+                "x": 30,
+                "y": 12
+              },
+              {
+                "x": 24,
+                "y": 12
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 2,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_3",
+          "type": "path",
+          "name": "Square 3",
+          "rings": [
+            [
+              {
+                "x": 33,
+                "y": 6
+              },
+              {
+                "x": 39,
+                "y": 6
+              },
+              {
+                "x": 39,
+                "y": 12
+              },
+              {
+                "x": 33,
+                "y": 12
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 3,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_4",
+          "type": "path",
+          "name": "Square 4",
+          "rings": [
+            [
+              {
+                "x": 6,
+                "y": 15
+              },
+              {
+                "x": 12,
+                "y": 15
+              },
+              {
+                "x": 12,
+                "y": 21
+              },
+              {
+                "x": 6,
+                "y": 21
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 4,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_5",
+          "type": "path",
+          "name": "Square 5",
+          "rings": [
+            [
+              {
+                "x": 15,
+                "y": 15
+              },
+              {
+                "x": 21,
+                "y": 15
+              },
+              {
+                "x": 21,
+                "y": 21
+              },
+              {
+                "x": 15,
+                "y": 21
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 5,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_6",
+          "type": "path",
+          "name": "Square 6",
+          "rings": [
+            [
+              {
+                "x": 24,
+                "y": 15
+              },
+              {
+                "x": 30,
+                "y": 15
+              },
+              {
+                "x": 30,
+                "y": 21
+              },
+              {
+                "x": 24,
+                "y": 21
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 6,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_7",
+          "type": "path",
+          "name": "Square 7",
+          "rings": [
+            [
+              {
+                "x": 33,
+                "y": 15
+              },
+              {
+                "x": 39,
+                "y": 15
+              },
+              {
+                "x": 39,
+                "y": 21
+              },
+              {
+                "x": 33,
+                "y": 21
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 7,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_8",
+          "type": "path",
+          "name": "Square 8",
+          "rings": [
+            [
+              {
+                "x": 6,
+                "y": 24
+              },
+              {
+                "x": 12,
+                "y": 24
+              },
+              {
+                "x": 12,
+                "y": 30
+              },
+              {
+                "x": 6,
+                "y": 30
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 8,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_9",
+          "type": "path",
+          "name": "Square 9",
+          "rings": [
+            [
+              {
+                "x": 15,
+                "y": 24
+              },
+              {
+                "x": 21,
+                "y": 24
+              },
+              {
+                "x": 21,
+                "y": 30
+              },
+              {
+                "x": 15,
+                "y": 30
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 9,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_10",
+          "type": "path",
+          "name": "Square 10",
+          "rings": [
+            [
+              {
+                "x": 24,
+                "y": 24
+              },
+              {
+                "x": 30,
+                "y": 24
+              },
+              {
+                "x": 30,
+                "y": 30
+              },
+              {
+                "x": 24,
+                "y": 30
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 10,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_11",
+          "type": "path",
+          "name": "Square 11",
+          "rings": [
+            [
+              {
+                "x": 33,
+                "y": 24
+              },
+              {
+                "x": 39,
+                "y": 24
+              },
+              {
+                "x": 39,
+                "y": 30
+              },
+              {
+                "x": 33,
+                "y": 30
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 11,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_12",
+          "type": "path",
+          "name": "Square 12",
+          "rings": [
+            [
+              {
+                "x": 6,
+                "y": 33
+              },
+              {
+                "x": 12,
+                "y": 33
+              },
+              {
+                "x": 12,
+                "y": 39
+              },
+              {
+                "x": 6,
+                "y": 39
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 12,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_13",
+          "type": "path",
+          "name": "Square 13",
+          "rings": [
+            [
+              {
+                "x": 15,
+                "y": 33
+              },
+              {
+                "x": 21,
+                "y": 33
+              },
+              {
+                "x": 21,
+                "y": 39
+              },
+              {
+                "x": 15,
+                "y": 39
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 13,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_14",
+          "type": "path",
+          "name": "Square 14",
+          "rings": [
+            [
+              {
+                "x": 24,
+                "y": 33
+              },
+              {
+                "x": 30,
+                "y": 33
+              },
+              {
+                "x": 30,
+                "y": 39
+              },
+              {
+                "x": 24,
+                "y": 39
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 14,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_f7_15",
+          "type": "path",
+          "name": "Square 15",
+          "rings": [
+            [
+              {
+                "x": 33,
+                "y": 33
+              },
+              {
+                "x": 39,
+                "y": 33
+              },
+              {
+                "x": 39,
+                "y": 39
+              },
+              {
+                "x": 33,
+                "y": 39
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 15,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "assets": {},
+      "metadata": {
+        "name": "F7 scale 16",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "modifiedAt": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    "embroidery": {
+      "schemaVersion": 1,
+      "objects": [
+        {
+          "id": "emb_f7_0",
+          "designObjectId": "obj_f7_0",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 0,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_1",
+          "designObjectId": "obj_f7_1",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 1,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_2",
+          "designObjectId": "obj_f7_2",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 2,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_3",
+          "designObjectId": "obj_f7_3",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 3,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_4",
+          "designObjectId": "obj_f7_4",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 4,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_5",
+          "designObjectId": "obj_f7_5",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 5,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_6",
+          "designObjectId": "obj_f7_6",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 6,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_7",
+          "designObjectId": "obj_f7_7",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 7,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_8",
+          "designObjectId": "obj_f7_8",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 8,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_9",
+          "designObjectId": "obj_f7_9",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 9,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_10",
+          "designObjectId": "obj_f7_10",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 10,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_11",
+          "designObjectId": "obj_f7_11",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 11,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_12",
+          "designObjectId": "obj_f7_12",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 12,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_13",
+          "designObjectId": "obj_f7_13",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 13,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_14",
+          "designObjectId": "obj_f7_14",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 14,
+          "status": "ready"
+        },
+        {
+          "id": "emb_f7_15",
+          "designObjectId": "obj_f7_15",
+          "stitchType": "fill",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.5,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0.2,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2.5
+          },
+          "sequence": 15,
+          "status": "ready"
+        }
+      ],
+      "threadPalette": [
+        {
+          "id": "th_black",
+          "name": "Black",
+          "hex": "#111111",
+          "catalog": "1800"
+        },
+        {
+          "id": "th_white",
+          "name": "White",
+          "hex": "#f7f7f2",
+          "catalog": "1801"
+        },
+        {
+          "id": "th_red",
+          "name": "Red",
+          "hex": "#c62828",
+          "catalog": "1147"
+        },
+        {
+          "id": "th_orange",
+          "name": "Orange",
+          "hex": "#ef6c00",
+          "catalog": "1058"
+        },
+        {
+          "id": "th_yellow",
+          "name": "Golden Yellow",
+          "hex": "#f2c200",
+          "catalog": "1122"
+        },
+        {
+          "id": "th_green",
+          "name": "Emerald Green",
+          "hex": "#2e7d32",
+          "catalog": "1362"
+        },
+        {
+          "id": "th_teal",
+          "name": "Teal",
+          "hex": "#00796b",
+          "catalog": "1378"
+        },
+        {
+          "id": "th_blue",
+          "name": "Royal Blue",
+          "hex": "#1565c0",
+          "catalog": "1270"
+        },
+        {
+          "id": "th_navy",
+          "name": "Navy",
+          "hex": "#1a237e",
+          "catalog": "1243"
+        },
+        {
+          "id": "th_purple",
+          "name": "Purple",
+          "hex": "#6a1b9a",
+          "catalog": "1177"
+        },
+        {
+          "id": "th_pink",
+          "name": "Pink",
+          "hex": "#ec407a",
+          "catalog": "1039"
+        },
+        {
+          "id": "th_brown",
+          "name": "Brown",
+          "hex": "#6d4c41",
+          "catalog": "1062"
+        },
+        {
+          "id": "th_beige",
+          "name": "Beige",
+          "hex": "#d7c4a3",
+          "catalog": "1072"
+        },
+        {
+          "id": "th_grey",
+          "name": "Grey",
+          "hex": "#757575",
+          "catalog": "1811"
+        },
+        {
+          "id": "th_skin",
+          "name": "Skin",
+          "hex": "#e0ac8b",
+          "catalog": "1006"
+        },
+        {
+          "id": "th_gold",
+          "name": "Gold",
+          "hex": "#b8860b",
+          "catalog": "1028"
+        }
+      ],
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      }
+    }
+  },
+  "tags": [
+    "scale",
+    "fill"
+  ],
+  "summaryOnlyBaseline": true
+}

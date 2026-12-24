@@ -4,18 +4,26 @@ import type {
   AiGenerationRequest,
   AiGenerationResult,
   AiProviderCapabilities,
+  CanonicalStitchPlan,
   ColorBlock,
   DesignDocument,
   EmbroideryDocument,
   EmbroideryFileFormat,
   EngineCapabilities,
+  EngineDescriptor,
+  EngineErrorPayload,
+  EngineRef,
+  EngineRunInfo,
   EngineRunMeta,
   ExportReadiness,
   ExportRecord,
+  FinalStitchDocument,
   HoopProfile,
+  ImageTraceOptions,
   PathObject,
   ProjectSnapshot,
   ProjectWarning,
+  QualityDeterminismRerun,
   QualityReport,
   SimplifyOptions,
   SimplifySummary,
@@ -47,6 +55,13 @@ export type RecentEntry = {
   filePath: string;
   name: string;
   modifiedAt: string;
+  widthMm?: number;
+  heightMm?: number;
+  objectCount?: number;
+  sourceLabel?: 'ai' | 'import' | 'blank';
+  hasPlan?: boolean;
+  thumbnailDataUrl?: string;
+  missing?: boolean;
 };
 
 export type AppInfo = {
@@ -81,29 +96,7 @@ export type ImageSourcePayload = {
   heightPx: number;
 };
 
-export type ImageCrop = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-export type ImageTraceOptions = {
-  maxColors: number;
-  removeBackground: boolean;
-  backgroundTolerance: number;
-  crop: ImageCrop;
-  marginMm: number;
-  scalePercent: number;
-  /** 0 = coarsest, 100 = keeps the most outline points. */
-  detail?: number;
-  /** Drop traced regions whose longest side is below this many millimetres. */
-  ignoreSpecksMm?: number;
-  /** Snap traced fills to the Brother PEC palette. */
-  useBrotherColors?: boolean;
-  /** Keep thin low-area regions (with a low tracing threshold and running stitch suggestion). */
-  thinLinesToStitches?: boolean;
-};
+export type { ImageCrop, ImageTraceOptions } from '@aemb/core';
 
 export type PickedDesignFile =
   | ({ kind: 'image' } & ImageSourcePayload)
@@ -115,6 +108,22 @@ export type TraceImagePayload = {
   canvasWidthMm: number;
   canvasHeightMm: number;
   options: ImageTraceOptions;
+};
+
+export type RemoveBackgroundPayload = {
+  mime: string;
+  dataBase64: string;
+  widthPx?: number;
+  heightPx?: number;
+  tolerance?: number;
+};
+
+export type RemoveBackgroundResult = {
+  mime: string;
+  dataBase64: string;
+  widthPx: number;
+  heightPx: number;
+  stats: import('@aemb/core').RemoveBackgroundStats;
 };
 
 export type ImportImageResult = {
@@ -177,6 +186,46 @@ export type AiCancelResult = {
   reason?: string;
 };
 
+/** Engine sidecar PoC IPC payloads (P5.3). Not yet used by the main digitizing UI. */
+export type EngineSidecarGeneratePayload = {
+  design: DesignDocument;
+  embroidery: EmbroideryDocument;
+  requestId?: string;
+};
+
+export type EngineSidecarHealthData = {
+  engine: EngineRef;
+  protocolVersion: number;
+  implementation: EngineDescriptor['implementation'];
+  capabilities: EngineDescriptor;
+  pid: number | null;
+};
+
+export type EngineSidecarHealthResult =
+  | { ok: true; data: EngineSidecarHealthData }
+  | { ok: false; error: EngineErrorPayload };
+
+export type EngineSidecarGenerateResult =
+  | { ok: true; requestId: string; plan: CanonicalStitchPlan; run: EngineRunInfo }
+  | { ok: false; requestId: string | null; error: EngineErrorPayload };
+
+export type EngineSidecarCancelResult = { cancelled: boolean; cancelledRequestId?: string };
+
+export type EngineSidecarProgressEvent = {
+  requestId: string;
+  progress: number;
+  stage?: string;
+};
+
+export type EngineSidecarApi = {
+  health(): Promise<EngineSidecarHealthResult>;
+  generate(payload: EngineSidecarGeneratePayload): Promise<EngineSidecarGenerateResult>;
+  /** P5.4 explicit non-production minimal running-stitch demo. */
+  demo(payload: EngineSidecarGeneratePayload): Promise<EngineSidecarGenerateResult>;
+  cancel(): Promise<EngineSidecarCancelResult>;
+  onProgress(listener: (event: EngineSidecarProgressEvent) => void): () => void;
+};
+
 export type DigitizePayload = {
   design: DesignDocument;
   embroidery: EmbroideryDocument;
@@ -227,6 +276,16 @@ export type ExportDstPayload = {
   plan?: StitchPlanMeta | null;
   quality?: QualityReport | null;
   name: string;
+  /** Authoritative FinalStitchDocument sent by the renderer; host validates it before export. */
+  finalDocument?: FinalStitchDocument;
+  /** Optional pre-selected target path (mostly for tests/host adapters). */
+  savePath?: string | null;
+};
+
+export type RawMachineExportPayload = {
+  project: ProjectSnapshot;
+  plan?: StitchPlanMeta | null;
+  name: string;
   /** Optional pre-selected target path (mostly for tests/host adapters). */
   savePath?: string | null;
 };
@@ -259,6 +318,7 @@ export type RecoveryEntry = {
 };
 
 export type MenuAction =
+  | 'help'
   | 'new'
   | 'open'
   | 'save'
@@ -288,7 +348,7 @@ export type AembApi = {
     pickSvg(): Promise<ImportSvgPayload | null>;
     importSvg(payload: ImportSvgPayload): Promise<ImportSvgResult>;
     pickImageSource(): Promise<ImageSourcePayload | null>;
-    traceImage(payload: TraceImagePayload): Promise<ImportImageResult>;
+    traceImage(payload: TraceImagePayload, signal?: AbortSignal): Promise<ImportImageResult>;
   };
   ai: {
     /** Legacy SVG candidate API kept for compatibility; new UI uses generate/configure/config. */
@@ -297,6 +357,10 @@ export type AembApi = {
     configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
     generate(payload: AiGeneratePayload): Promise<AiGenerationResult>;
     cancel(requestId?: string): Promise<AiCancelResult>;
+  };
+  imageEdit: {
+    /** Local deterministic background removal; returns a transparent PNG. */
+    removeBackground(payload: RemoveBackgroundPayload, signal?: AbortSignal): Promise<RemoveBackgroundResult>;
   };
   engine: {
     capabilities(): Promise<EngineCapabilities>;
@@ -308,16 +372,21 @@ export type AembApi = {
       embroidery: EmbroideryDocument;
       stitches: Stitch[];
       colorBlocks: ColorBlock[];
+      engine?: { id: string; version: string };
       checkDeterminism: boolean;
+      determinismRerun?: QualityDeterminismRerun;
       expectedFingerprint?: string;
       machineAreaMm?: { width: number; height: number };
       hoop?: HoopProfile;
       planId?: string;
       inputDigest?: string;
     }): Promise<QualityReport>;
+    /** P5.3 single-engine sidecar PoC; absent in the browser preview host. */
+    sidecar?: EngineSidecarApi;
   };
   exporter: {
     dst(payload: ExportDstPayload): Promise<ExportResultDto>;
+    rawMachine(payload: RawMachineExportPayload): Promise<ExportResultDto>;
     report(payload: ExportReportPayload): Promise<SaveReportResult>;
   };
   recovery: {
@@ -332,8 +401,18 @@ export type AembApi = {
   };
 };
 
+// File pickers return encoded bytes only. Pixel work belongs to the renderer's worker.
+export type EncodedImage = Omit<ImageSourcePayload, 'widthPx' | 'heightPx'>;
+export type PickedFile = Exclude<PickedDesignFile, { kind: 'image' }> | (EncodedImage & { kind: 'image' });
+export type HostBridge = Omit<AembApi, 'design' | 'imageEdit'> & {
+  design: Pick<AembApi['design'], 'pickSvg' | 'importSvg'> & {
+    pickDesignFile(): Promise<PickedFile | null>;
+    pickImageSource(): Promise<EncodedImage | null>;
+  };
+};
+
 declare global {
   interface Window {
-    aemb: AembApi;
+    aemb: HostBridge;
   }
 }

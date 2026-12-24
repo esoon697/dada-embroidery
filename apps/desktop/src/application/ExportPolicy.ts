@@ -3,6 +3,7 @@ import type {
   ExportReadiness,
   ExportRecord,
   ExportWarning,
+  PlanStatus,
   ProjectSnapshot,
   QualityReport,
   StitchPlanMeta,
@@ -32,6 +33,11 @@ function resolveCurrentExport(
  * Hard-blocks every failed quality check; warnings/info are non-blocking.
  */
 export function evaluateExportReadiness(input: ExportPolicyInput | ProjectSnapshot): ExportReadiness {
+  return evaluatePlanAndExport(input).exportReadiness;
+}
+
+/** One snapshot for both displays. Actual export always evaluates the input again. */
+export function evaluatePlanAndExport(input: ExportPolicyInput | ProjectSnapshot) {
   const project = 'project' in input ? input.project : input;
   const plan =
     'project' in input
@@ -52,18 +58,23 @@ export function evaluateExportReadiness(input: ExportPolicyInput | ProjectSnapsh
         : project.runtime?.exports ?? []
       : project.runtime?.exports ?? [];
 
+  const planStatus = StitchPlanService.status(project, plan);
+  return { planStatus, exportReadiness: readinessForStatus(planStatus, quality, exports) };
+}
+
+function readinessForStatus(status: PlanStatus, quality: QualityReport | null, exports: ExportRecord[]): ExportReadiness {
+  const plan = status.plan;
   if (!plan) {
     return {
       ready: false,
       reason: 'no-plan',
-      blockers: [{ checkId: 'no-plan', detail: '尚未制版；请先生成针迹计划。' }],
+      blockers: [{ checkId: 'no-plan', detail: '请先生成针迹，再进行质检。' }],
       warnings: [],
       currentPlan: null,
       currentExport: null,
     };
   }
 
-  const status = StitchPlanService.status(project, plan);
   if (!status.fresh) {
     const detail = status.legacy
       ? '旧版计划，需重新制版后导出。'
@@ -79,21 +90,19 @@ export function evaluateExportReadiness(input: ExportPolicyInput | ProjectSnapsh
   }
 
   const warnings: ExportWarning[] = [];
-  let boundQuality: QualityReport | null = null;
-  if (!quality || !StitchPlanService.qualityBelongsToPlan(quality, plan)) {
+  if (!quality || !StitchPlanService.qualityBelongsToPlan(quality, plan) ||
+      !Array.isArray(quality.checks) || !quality.checks.length) {
     return {
       ready: false,
       reason: 'not-verified',
-      blockers: [{ checkId: 'not-verified', detail: '当前计划还没有匹配的质量报告，请先运行验证。' }],
+      blockers: [{ checkId: 'not-verified', detail: '当前针迹缺少有效的质检报告，请运行质检。' }],
       warnings,
       currentPlan: plan,
       currentExport: null,
     };
   }
-  boundQuality = quality;
-
   const blockers: ExportBlocker[] = [];
-  for (const check of boundQuality.checks) {
+  for (const check of quality.checks) {
     if (check.status === 'fail') {
       const location = check.locations?.[0];
       blockers.push({
@@ -115,6 +124,17 @@ export function evaluateExportReadiness(input: ExportPolicyInput | ProjectSnapsh
       warnings,
       currentPlan: plan,
       currentExport,
+    };
+  }
+  // A failed summary without corresponding failed checks cannot be used for production.
+  if (quality.passed !== true) {
+    return {
+      ready: false,
+      reason: 'not-verified',
+      blockers: [{ checkId: 'not-verified', detail: '质检结论与检查明细不一致，请重新运行质检。' }],
+      warnings: [],
+      currentPlan: plan,
+      currentExport: null,
     };
   }
   return {

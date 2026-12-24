@@ -7,6 +7,8 @@
 export const MACHINE_DOCUMENT_SCHEMA_VERSION = 1;
 export const MACHINE_PARSER_ID = 'aemb-machine-parser';
 export const MACHINE_PARSER_VERSION = 'phase1@1';
+/** Plan engine identity for plans whose stitches come directly from an imported machine document. */
+export const MACHINE_SOURCE_ENGINE_ID = 'machine-import';
 
 export type EmbroideryFileFormat = 'dst' | 'pes' | 'pec' | 'exp' | 'jef';
 

@@ -1,14 +1,23 @@
 import {
   aiRequestDigest,
   createAiCandidateRecord,
+  createAiTurnRecord,
   createEmptyArtworkCatalog,
+  intentRequiresBase,
+  intentToMode,
   newId,
+  normalizeAiRequestSnapshot,
   upsertArtworkSourceRecord,
   type AiCandidate,
+  type AiCandidateEditSpec,
+  type AiCandidateExecution,
   type AiGenerationMode,
   type AiGenerationResult,
+  type AiIntent,
+  type AiOutputSize,
   type AiProvenance,
   type AiSession,
+  type AiTurn,
   type ArtworkSourceRecord,
   type Asset,
   type ProjectSnapshot,
@@ -20,8 +29,15 @@ export type CreateAiCandidatesInput = {
   title?: string;
   prompt: string;
   negativePrompt?: string;
-  mode: AiGenerationMode;
+  /** Legacy transport mode; new callers should pass `intent`. */
+  mode?: AiGenerationMode;
+  intent?: AiIntent;
+  instruction?: string;
+  baseAssetId?: string;
+  baseCandidateId?: string;
   referenceAssetIds?: string[];
+  maskAssetId?: string;
+  outputSize?: AiOutputSize;
   width?: number;
   height?: number;
   style?: string;
@@ -33,7 +49,32 @@ export type CreateAiCandidatesInput = {
   modelId: string;
   providerParameters?: Record<string, unknown>;
   parentCandidateId?: string;
+  execution?: AiCandidateExecution;
+  editSpec?: AiCandidateEditSpec;
 };
+
+export function refreshTurnStatus(project: ProjectSnapshot, turnId: string | undefined): void {
+  if (!turnId) return;
+  const workspace = project.aiWorkspace;
+  const turn = workspace?.turns?.find((item) => item.id === turnId);
+  if (!turn || !workspace) return;
+  const candidates = turn.candidateIds
+    .map((id) => workspace.candidates.find((candidate) => candidate.id === id))
+    .filter((candidate): candidate is AiCandidate => Boolean(candidate));
+  if (candidates.length === 0) return;
+  if (candidates.some((candidate) => candidate.status === 'queued')) turn.status = 'queued';
+  else if (candidates.some((candidate) => candidate.status === 'generating')) turn.status = 'running';
+  else if (candidates.some((candidate) => candidate.status === 'completed' || candidate.status === 'adopted')) {
+    turn.status = 'completed';
+    turn.completedAt = new Date().toISOString();
+  } else if (candidates.every((candidate) => candidate.status === 'cancelled')) {
+    turn.status = 'cancelled';
+    turn.completedAt = new Date().toISOString();
+  } else {
+    turn.status = 'failed';
+    turn.completedAt = new Date().toISOString();
+  }
+}
 
 export class AiCandidateService {
   static getCandidate(project: ProjectSnapshot, candidateId: string): AiCandidate | undefined {
@@ -44,94 +85,144 @@ export class AiCandidateService {
     return AiSessionService.deleteCandidate(project, candidateId);
   }
 
-  /** Mutate a project draft: create a session (if needed) and N queued child candidates. */
+  /** Mutate a project draft: create a session (if needed), one turn, and N queued candidate versions. */
   static createCandidates(
     project: ProjectSnapshot,
     input: CreateAiCandidatesInput,
-  ): { session: AiSession; candidates: AiCandidate[] } {
-    const prompt = input.prompt.trim();
-    if (!prompt) throw new Error('请输入生成或修改要求。');
+  ): { session: AiSession; turn: AiTurn; candidates: AiCandidate[] } {
+    const intent: AiIntent = input.intent ?? input.mode ?? 'text-to-image';
+    const rawText = (input.instruction ?? input.prompt ?? '').trim();
+    const fallbackText = intent === 'remove-background' ? '去除背景' : intent === 'cutout' ? '抠图，只保留主体' : '';
+    const prompt = (input.prompt ?? '').trim() || fallbackText || rawText;
+    if (!prompt && !rawText) throw new Error('请输入生成或修改要求。');
     const count = Math.max(1, Math.min(4, Math.round(input.count || 1)));
+    const parentId = input.parentCandidateId ?? input.baseCandidateId;
     let parent: AiCandidate | undefined;
-    if (input.parentCandidateId) {
-      parent = AiCandidateService.getCandidate(project, input.parentCandidateId);
-      if (!parent) throw new Error('父候选不存在，可能已被删除。');
+    if (parentId) {
+      parent = AiCandidateService.getCandidate(project, parentId);
+      if (!parent) throw new Error('父版本不存在，可能已被删除。');
     }
     let session: AiSession | undefined;
     if (input.sessionId) session = AiSessionService.getSession(project, input.sessionId);
     if (!session && parent) session = AiSessionService.getSession(project, parent.sessionId);
     if (!session) {
-      session = AiSessionService.createSession(project, input.title ?? `AI · ${prompt.slice(0, 18)}`);
+      session = AiSessionService.createSession(project, input.title ?? `AI · ${(rawText || prompt).slice(0, 18)}`);
     } else {
       AiSessionService.setActiveSession(project, session.id);
     }
     if (parent && parent.sessionId !== session.id) {
-      throw new Error('父候选不属于当前 AI 会话。');
+      throw new Error('父版本不属于当前 AI 会话。');
     }
     const workspace = AiSessionService.ensureWorkspace(project);
+    const baseAssetId = input.baseAssetId ?? (parent && intentRequiresBase(intent) ? parent.outputAssetIds[0] : undefined);
+    if (intentRequiresBase(intent) && !baseAssetId && !parent) {
+      throw new Error('当前操作需要一张底图。');
+    }
+    const turn = createAiTurnRecord({
+      sessionId: session.id,
+      projectId: project.manifest.id,
+      index: (workspace.turns ?? []).filter((item) => item.sessionId === session.id).length,
+      intent,
+      instruction: rawText || prompt,
+      baseCandidateId: parent?.id,
+      baseAssetId,
+      referenceAssetIds: input.referenceAssetIds ?? [],
+      maskAssetId: input.maskAssetId,
+      status: 'queued',
+    });
+    workspace.turns = [...(workspace.turns ?? []), turn];
     const baseVariation = input.variation ?? (typeof input.seed === 'number' ? input.seed : 0);
     const candidates: AiCandidate[] = [];
     for (let index = 0; index < count; index += 1) {
+      const snapshot = normalizeAiRequestSnapshot({
+        prompt,
+        negativePrompt: input.negativePrompt,
+        intent,
+        mode: intentToMode(intent),
+        instruction: rawText || undefined,
+        baseAssetId,
+        referenceAssetIds: input.referenceAssetIds ?? [],
+        maskAssetId: input.maskAssetId,
+        outputSize: input.outputSize,
+        width: input.width,
+        height: input.height,
+        style: input.style,
+        maxColors: input.maxColors,
+        seed: input.seed,
+        variation: baseVariation + index,
+        providerId: input.providerId,
+        modelId: input.modelId,
+        providerParameters: input.providerParameters ?? {},
+      });
       const candidate = createAiCandidateRecord({
         sessionId: session.id,
         projectId: project.manifest.id,
         parentCandidateId: parent?.id,
-        requestSnapshot: {
-          prompt,
-          negativePrompt: input.negativePrompt,
-          mode: input.mode,
-          referenceAssetIds: input.referenceAssetIds ?? [],
-          width: input.width,
-          height: input.height,
-          style: input.style,
-          maxColors: input.maxColors,
-          seed: input.seed,
-          variation: baseVariation + index,
-          providerId: input.providerId,
-          modelId: input.modelId,
-          providerParameters: input.providerParameters ?? {},
-        },
+        turnId: turn.id,
+        baseAssetId,
+        execution: input.execution ?? 'provider',
+        editSpec: input.editSpec,
+        requestSnapshot: snapshot,
       });
       workspace.candidates.push(candidate);
       session.candidateIds.push(candidate.id);
+      turn.candidateIds.push(candidate.id);
       candidates.push(candidate);
     }
     session.updatedAt = new Date().toISOString();
     if (!session.activeCandidateId) session.activeCandidateId = candidates[0]?.id;
     AiSessionService.appendMessage(project, session.id, {
       role: 'user',
-      text: parent
-        ? `基于候选 ${parent.id.slice(-6)} 继续修改：${prompt}`
-        : prompt,
+      text: rawText || prompt,
       candidateIds: candidates.map((candidate) => candidate.id),
     });
-    return { session, candidates };
+    return { session, turn, candidates };
   }
 
-  /** Create a new queued candidate reusing a failed/cancelled candidate's request snapshot. */
+  /** Create a new queued candidate in a new turn reusing a failed/cancelled version's snapshot. */
   static createRetryCandidate(project: ProjectSnapshot, candidateId: string): AiCandidate {
     const original = AiCandidateService.getCandidate(project, candidateId);
-    if (!original) throw new Error('找不到要重试的候选。');
+    if (!original) throw new Error('找不到要重试的版本。');
     const session = AiSessionService.getSession(project, original.sessionId);
-    if (!session) throw new Error('候选所属的 AI 会话不存在。');
+    if (!session) throw new Error('版本所属的 AI 会话不存在。');
     const workspace = AiSessionService.ensureWorkspace(project);
+    const intent = original.requestSnapshot.intent;
+    const baseAssetId = original.baseAssetId ?? original.requestSnapshot.baseAssetId;
+    const turn = createAiTurnRecord({
+      sessionId: original.sessionId,
+      projectId: project.manifest.id,
+      index: (workspace.turns ?? []).filter((item) => item.sessionId === original.sessionId).length,
+      intent,
+      instruction: original.requestSnapshot.instruction ?? original.prompt,
+      baseCandidateId: original.parentCandidateId,
+      baseAssetId,
+      referenceAssetIds: original.requestSnapshot.referenceAssetIds ?? [],
+      maskAssetId: original.requestSnapshot.maskAssetId,
+      status: 'queued',
+    });
     const candidate = createAiCandidateRecord({
       sessionId: original.sessionId,
       projectId: project.manifest.id,
       parentCandidateId: original.parentCandidateId,
+      turnId: turn.id,
+      baseAssetId,
+      execution: original.execution ?? 'provider',
+      editSpec: original.editSpec,
       requestSnapshot: {
         ...original.requestSnapshot,
         providerId: original.providerId,
         modelId: original.modelId,
       },
     });
+    turn.candidateIds = [candidate.id];
+    workspace.turns = [...(workspace.turns ?? []), turn];
     workspace.candidates.push(candidate);
     session.candidateIds.push(candidate.id);
     session.activeCandidateId = candidate.id;
     session.updatedAt = candidate.createdAt;
     AiSessionService.appendMessage(project, session.id, {
       role: 'system',
-      text: `重试候选 ${original.id.slice(-6)}：${original.prompt}`,
+      text: `重试：${original.requestSnapshot.instruction ?? original.prompt}`,
       candidateIds: [candidate.id],
     });
     return candidate;
@@ -142,6 +233,7 @@ export class AiCandidateService {
     if (!candidate || candidate.status === 'cancelled' || candidate.status === 'adopted') return;
     candidate.status = 'generating';
     candidate.error = undefined;
+    refreshTurnStatus(project, candidate.turnId);
   }
 
   static completeCandidate(
@@ -165,6 +257,7 @@ export class AiCandidateService {
       if (!session.activeCandidateId) session.activeCandidateId = candidate.id;
       session.updatedAt = candidate.completedAt;
     }
+    refreshTurnStatus(project, candidate.turnId);
     return candidate;
   }
 
@@ -176,6 +269,7 @@ export class AiCandidateService {
     candidate.completedAt = new Date().toISOString();
     const session = AiSessionService.getSession(project, candidate.sessionId);
     if (session) session.updatedAt = candidate.completedAt;
+    refreshTurnStatus(project, candidate.turnId);
     return candidate;
   }
 
@@ -188,6 +282,7 @@ export class AiCandidateService {
     candidate.completedAt = new Date().toISOString();
     const session = AiSessionService.getSession(project, candidate.sessionId);
     if (session) session.updatedAt = candidate.completedAt;
+    refreshTurnStatus(project, candidate.turnId);
     return candidate;
   }
 

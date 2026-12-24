@@ -139,30 +139,24 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
   const maxIterations = Math.max(1, Math.min(50, options.maxIterations ?? 12));
   const random = mulberry32(options.seed ?? 1);
   const totalPixels = width * height;
+  const edge = removeBackground
+    ? buildEdgeBackgroundMask(image, { alphaThreshold, tolerance: backgroundTolerance })
+    : null;
+  const background = edge?.background ?? null;
+  const backgroundMask = edge?.mask ?? null;
 
-  let background: Rgb | null = null;
-  if (removeBackground) {
-    background = detectBorderBackground(image, alphaThreshold, backgroundTolerance);
-  }
-
-  const isBackground = (offset: number): boolean => {
+  const isBackground = (offset: number, pixel: number): boolean => {
     const alpha = data[offset + 3] ?? 0;
     if (alpha <= alphaThreshold) return true;
-    if (background) {
-      const distanceToBg = colorDistance(
-        { r: data[offset] ?? 0, g: data[offset + 1] ?? 0, b: data[offset + 2] ?? 0 },
-        background,
-      );
-      if (distanceToBg <= backgroundTolerance) return true;
-    }
-    return false;
+    return backgroundMask?.[pixel] === 1;
   };
 
   const samples: Array<{ rgb: Rgb; lab: { l: number; a: number; b: number } }> = [];
   for (let y = 0; y < height; y += stride) {
     for (let x = 0; x < width; x += stride) {
-      const offset = (y * width + x) * 4;
-      if (isBackground(offset)) continue;
+      const pixel = y * width + x;
+      const offset = pixel * 4;
+      if (isBackground(offset, pixel)) continue;
       const rgb = { r: data[offset] ?? 0, g: data[offset + 1] ?? 0, b: data[offset + 2] ?? 0 };
       samples.push({ rgb, lab: rgbToLab(rgb) });
     }
@@ -241,7 +235,7 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
     for (let x = 0; x < width; x += 1) {
       const pixel = y * width + x;
       const offset = pixel * 4;
-      if (isBackground(offset)) {
+      if (isBackground(offset, pixel)) {
         skippedPixels += 1;
         continue;
       }
@@ -273,11 +267,13 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
     palette.push(labToRgb(entry.center));
     sortedCounts.push(entry.count);
   }
-  if (remap.some((value) => value === -1)) {
-    for (let pixel = 0; pixel < totalPixels; pixel += 1) {
-      const label = labels[pixel]!;
-      if (label >= 0) labels[pixel] = remap[label]!;
-    }
+  // Palette entries are reordered by descending coverage, so every pixel
+  // label must be remapped from its original k-means center index to the
+  // sorted palette index. Skipping this when all centers were used permutes
+  // colors (e.g. a white background region labeled with the blue entry).
+  for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+    const label = labels[pixel]!;
+    if (label >= 0) labels[pixel] = remap[label]!;
   }
   const opaque = totalPixels - skippedPixels;
   return {
@@ -329,21 +325,133 @@ export function detectBorderBackground(
     if (width > 1) collect(width - 1, y);
   }
   if (samples.length === 0) return { r: 255, g: 255, b: 255 };
-  const average = samples.reduce(
-    (acc, sample) => ({ r: acc.r + sample.r, g: acc.g + sample.g, b: acc.b + sample.b }),
-    { r: 0, g: 0, b: 0 },
-  );
-  const mean = {
-    r: average.r / samples.length,
-    g: average.g / samples.length,
-    b: average.b / samples.length,
+  // Use the dominant coarse border colour cluster instead of the arithmetic
+  // mean. A flat logo may touch part of the frame (e.g. blue limbs on the
+  // bottom/right edge); the white background is still the dominant cluster and
+  // must remain removable without treating the mean of white+blue as grey.
+  const bins = new Map<number, { count: number; r: number; g: number; b: number }>();
+  for (const sample of samples) {
+    const key = ((sample.r >> 4) << 8) | ((sample.g >> 4) << 4) | (sample.b >> 4);
+    const bucket = bins.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+    bucket.count += 1;
+    bucket.r += sample.r;
+    bucket.g += sample.g;
+    bucket.b += sample.b;
+    bins.set(key, bucket);
+  }
+  let dominant: { count: number; r: number; g: number; b: number } | null = null;
+  for (const bucket of bins.values()) {
+    if (!dominant || bucket.count > dominant.count) dominant = bucket;
+  }
+  if (!dominant || dominant.count / samples.length < 0.25) return null;
+  let candidate: Rgb = {
+    r: dominant.r / dominant.count,
+    g: dominant.g / dominant.count,
+    b: dominant.b / dominant.count,
   };
+  // Refine the cluster centre with all border samples within tolerance; this
+  // absorbs 16-level bin boundaries and small JPEG/camera noise.
+  for (let pass = 0; pass < 2; pass += 1) {
+    let count = 0;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    for (const sample of samples) {
+      if (colorDistance(sample, candidate) <= tolerance) {
+        count += 1;
+        r += sample.r;
+        g += sample.g;
+        b += sample.b;
+      }
+    }
+    if (count === 0) break;
+    candidate = { r: r / count, g: g / count, b: b / count };
+  }
   let within = 0;
   for (const sample of samples) {
-    if (colorDistance(sample, mean) <= tolerance) within += 1;
+    if (colorDistance(sample, candidate) <= tolerance) within += 1;
   }
-  if (within / samples.length < 0.75) return null;
-  return { r: Math.round(mean.r), g: Math.round(mean.g), b: Math.round(mean.b) };
+  // Require a reasonably solid border cluster; busy photographic borders stay
+  // untouched rather than risking removal of image content.
+  if (within / samples.length < 0.35) return null;
+  return { r: Math.round(candidate.r), g: Math.round(candidate.g), b: Math.round(candidate.b) };
+}
+
+export type EdgeBackgroundMask = {
+  /** 1 = border-connected background pixel (or transparent pixel). */
+  mask: Uint8Array;
+  background: Rgb | null;
+  tolerance: number;
+  removedPixels: number;
+  opaquePixels: number;
+  totalPixels: number;
+  transparentPixels: number;
+};
+
+/**
+ * Build a border-connected background mask. Transparent pixels are always part
+ * of the mask; same-coloured regions enclosed by the artwork stay foreground.
+ */
+export function buildEdgeBackgroundMask(
+  image: RgbaImage,
+  options: { alphaThreshold?: number; tolerance?: number; background?: Rgb | null } = {},
+): EdgeBackgroundMask {
+  const { width, height, data } = image;
+  const totalPixels = width * height;
+  const alphaThreshold = options.alphaThreshold ?? 8;
+  const tolerance = options.tolerance ?? 18;
+  const background =
+    options.background !== undefined ? options.background : detectBorderBackground(image, alphaThreshold, tolerance);
+  const mask = new Uint8Array(totalPixels);
+  let transparentPixels = 0;
+  for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+    if ((data[pixel * 4 + 3] ?? 0) <= alphaThreshold) {
+      mask[pixel] = 1;
+      transparentPixels += 1;
+    }
+  }
+  if (background) {
+    const stack: number[] = [];
+    const matchesBackground = (pixel: number): boolean => {
+      const offset = pixel * 4;
+      if ((data[offset + 3] ?? 0) <= alphaThreshold) return false;
+      return colorDistance({ r: data[offset] ?? 0, g: data[offset + 1] ?? 0, b: data[offset + 2] ?? 0 }, background) <= tolerance;
+    };
+    const seed = (pixel: number): void => {
+      if (pixel < 0 || pixel >= totalPixels || mask[pixel] === 1) return;
+      if (!matchesBackground(pixel)) return;
+      mask[pixel] = 1;
+      stack.push(pixel);
+    };
+    for (let x = 0; x < width; x += 1) {
+      seed(x);
+      seed((height - 1) * width + x);
+    }
+    for (let y = 1; y < height - 1; y += 1) {
+      seed(y * width);
+      seed(y * width + width - 1);
+    }
+    while (stack.length > 0) {
+      const pixel = stack.pop()!;
+      const x = pixel % width;
+      const y = (pixel / width) | 0;
+      if (x > 0) seed(pixel - 1);
+      if (x + 1 < width) seed(pixel + 1);
+      if (y > 0) seed(pixel - width);
+      if (y + 1 < height) seed(pixel + width);
+    }
+  }
+  let removedPixels = 0;
+  for (let pixel = 0; pixel < totalPixels; pixel += 1) if (mask[pixel] === 1) removedPixels += 1;
+  return {
+    mask,
+    background,
+    tolerance,
+    removedPixels,
+    opaquePixels: totalPixels - removedPixels,
+    totalPixels,
+    transparentPixels,
+  };
 }
 
 export function nearestPaletteIndex(color: Rgb, palette: readonly Rgb[]): number {

@@ -11,6 +11,13 @@ export type StitchOverlayBlock = {
   contrast: string;
   /** Shortened per-stitch thread segments (mm coordinates). */
   threadPath: string;
+  /** Extents of actual segments, before lighting and stroke width. */
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  /** True when the current 1,024-record range has completely played. */
+  complete: boolean;
   /** Connected thin polylines for the structural Stitch Lines view. */
   linePath: string;
 };
@@ -19,6 +26,7 @@ export type StitchOverlayModel = {
   style: StitchVisualStyle;
   blocks: StitchOverlayBlock[];
   jumpsPath: string;
+  underlayPath: string;
   needlePoints: Array<{ x: number; y: number }>;
   needleRadiusMm: number;
   /** 0-based stitch index of the current needle, when the player asks for one. */
@@ -27,7 +35,7 @@ export type StitchOverlayModel = {
 };
 
 const THREAD_WIDTH_MM = 0.42;
-const BACKGROUND = '#e9e2d4';
+const BACKGROUND = '#ede7db';
 
 function parseHex(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace(/^#/, '');
@@ -80,12 +88,16 @@ export function buildStitchOverlay(
   style: StitchVisualStyle,
   options: { limit?: number; zoom?: number; showNeedle?: boolean; threadWidthMm?: number } = {},
 ): StitchOverlayModel {
+  return createOverlayRenderer(project, style, options.threadWidthMm)(options);
+}
+
+const CHUNK = 1024;
+
+/** Cache completed ranges for this plan and style. Only the cursor range changes on playback. */
+export function createOverlayRenderer(project: ProjectSnapshot, style: StitchVisualStyle, width = THREAD_WIDTH_MM) {
   const stitches = project.stitches;
   const total = stitches.length;
-  const limit = Math.max(0, Math.min(total, Math.round(options.limit ?? total)));
-  const zoom = Math.max(0.25, options.zoom ?? 1);
-  const threadWidth = Math.max(0.12, options.threadWidthMm ?? THREAD_WIDTH_MM);
-  const blocks: StitchOverlayBlock[] = [];
+  const threadWidth = Math.max(0.12, width);
   const blockByStitch = new Int32Array(total);
   blockByStitch.fill(-1);
   for (let blockIndex = 0; blockIndex < project.colorBlocks.length; blockIndex += 1) {
@@ -95,78 +107,88 @@ export function buildStitchOverlay(
     for (let index = start; index <= end; index += 1) blockByStitch[index] = blockIndex;
   }
   const palette = project.embroidery.threadPalette;
-  const getBlock = (index: number): StitchOverlayBlock => {
-    const sourceBlock = project.colorBlocks[index];
-    const color = sourceBlock ? threadHex(palette, sourceBlock.threadColorId) : palette[0]?.hex ?? '#222222';
-    while (blocks.length <= index) {
-      const nextIndex = blocks.length;
-      const nextBlock = project.colorBlocks[nextIndex];
-      const nextColor = nextBlock ? threadHex(palette, nextBlock.threadColorId) : palette[0]?.hex ?? '#222222';
-      blocks.push({
-        key: `stitch-block-${nextIndex}-${nextColor}`,
-        color: nextColor,
-        shadow: mixHex(nextColor, '#000000', 0.48),
-        highlight: mixHex(nextColor, '#ffffff', 0.46),
-        contrast: lineContrastColor(nextColor),
-        threadPath: '',
-        linePath: '',
-      });
-    }
-    return blocks[index]!;
-  };
-
-  if (total > 0) getBlock(0);
-  const jumps: string[] = [];
-  const needleCandidates: Array<{ x: number; y: number }> = [];
-  let lastNormalIndex = -2;
-  let lastNormalBlock = -1;
-
-  for (let index = 1; index < limit; index += 1) {
-    const from = stitches[index - 1]!;
-    const to = stitches[index]!;
-    if (to.kind === 'jump') {
-      jumps.push(`M${fmt(from.x)} ${fmt(from.y)}L${fmt(to.x)} ${fmt(to.y)}`);
-      continue;
-    }
-    if (to.kind !== 'normal') continue;
-    if (to.role === 'underlay') continue;
-    const rawBlock = blockByStitch[index];
-    const blockIndex = rawBlock >= 0 ? rawBlock : Math.max(0, blocks.length - 1);
-    const block = getBlock(blockIndex);
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const length = Math.hypot(dx, dy);
-    if (style === 'thread') {
-      if (length > 0.02) {
-        const inset = Math.min(threadWidth * 0.28, length * 0.18);
-        const ux = dx / length;
-        const uy = dy / length;
-        block.threadPath += `M${fmt(from.x + ux * inset)} ${fmt(from.y + uy * inset)}L${fmt(to.x - ux * inset)} ${fmt(to.y - uy * inset)}`;
-      }
-    } else if (length > 0.02) {
-      if (lastNormalIndex === index - 1 && lastNormalBlock === blockIndex) {
-        block.linePath += `L${fmt(to.x)} ${fmt(to.y)}`;
-      } else {
-        block.linePath += `M${fmt(from.x)} ${fmt(from.y)}L${fmt(to.x)} ${fmt(to.y)}`;
-      }
-    }
-    lastNormalIndex = index;
-    lastNormalBlock = blockIndex;
-    needleCandidates.push({ x: to.x, y: to.y });
+  const colors = project.colorBlocks.map(block => threadHex(palette, block.threadColorId));
+  const fallbackColor = palette[0]?.hex ?? '#222222';
+  let previousBlock = 0;
+  for (let i = 0; i < total; i++) {
+    if (blockByStitch[i]! < 0) blockByStitch[i] = previousBlock;
+    else previousBlock = blockByStitch[i]!;
   }
-
-  const maxPoints = zoom >= 2 ? 3600 : zoom >= 1 ? 2200 : 650;
-  const stride = Math.max(1, Math.ceil(needleCandidates.length / maxPoints));
-  const needlePoints = needleCandidates.filter((_, index) => index % stride === 0);
-  const needleIndex = options.showNeedle && limit > 0 && limit <= total ? limit - 1 : null;
-  return {
-    style,
-    blocks: blocks.filter((block) => block.threadPath !== '' || block.linePath !== ''),
-    jumpsPath: jumps.join(''),
-    needlePoints,
-    needleRadiusMm: Math.max(0.09, 0.17 / Math.sqrt(Math.max(1, zoom))),
-    needleIndex,
-    drawnStitches: Math.max(0, limit - 1),
+  function range(start: number, end: number) {
+    const blocks: StitchOverlayBlock[] = [];
+    let jumps = '', underlay = '', lastNormal = -2, lastBlock = -1;
+    const points: number[] = [];
+    for (let i = Math.max(start, 1); i < end; i++) {
+      const from = stitches[i - 1]!, to = stitches[i]!;
+      if (to.kind === 'jump') {
+        jumps += `M${fmt(from.x)} ${fmt(from.y)}L${fmt(to.x)} ${fmt(to.y)}`;
+        continue;
+      }
+      if (to.kind !== 'normal') continue;
+      if (to.role === 'underlay') {
+        if (style === 'lines') underlay += `M${fmt(from.x)} ${fmt(from.y)}L${fmt(to.x)} ${fmt(to.y)}`;
+        continue;
+      }
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const length = Math.hypot(dx, dy);
+      if (length <= 0.02) continue;
+      const index = blockByStitch[i]!;
+      if (lastBlock !== index) {
+        const color = colors[index] ?? fallbackColor;
+        blocks.push({ minX: from.x, minY: from.y, maxX: from.x, maxY: from.y,
+          complete: end === total || end === start + CHUNK, key: 'stitch-' + start + '-' + i, color,
+          shadow: mixHex(color, '#1e1810', 0.52), highlight: mixHex(color, '#ffffff', 0.32 + (1 - luminance(color)) * 0.12),
+          contrast: lineContrastColor(color), threadPath: '', linePath: '' });
+      }
+      const block = blocks[blocks.length - 1]!;
+      if (style === 'thread') {
+        block.minX = Math.min(block.minX, from.x, to.x);
+        block.minY = Math.min(block.minY, from.y, to.y);
+        block.maxX = Math.max(block.maxX, from.x, to.x);
+        block.maxY = Math.max(block.maxY, from.y, to.y);
+        const ratio = Math.min(threadWidth * 0.28 / length, 0.18);
+        block.threadPath += `M${fmt(from.x + dx * ratio)} ${fmt(from.y + dy * ratio)}L${fmt(to.x - dx * ratio)} ${fmt(to.y - dy * ratio)}`;
+      } else {
+        if (lastNormal !== i - 1 || lastBlock !== index) block.linePath += `M${fmt(from.x)} ${fmt(from.y)}`;
+        block.linePath += `L${fmt(to.x)} ${fmt(to.y)}`;
+        points.push(i);
+      }
+      lastNormal = i;
+      lastBlock = index;
+    }
+    return { blocks, jumps, underlay, points };
+  }
+  const cache = new Map<number, ReturnType<typeof range>>();
+  return (options: { zoom?: number; limit?: number; showNeedle?: boolean; points?: boolean } = {}): StitchOverlayModel => {
+    const limit = Math.max(0, Math.min(total, Math.round(options.limit ?? total)));
+    const zoom = Math.max(0.25, options.zoom ?? 1);
+    const stride = Math.max(1, Math.ceil(limit / (zoom >= 2 ? 3600 : zoom >= 1 ? 2200 : 650)));
+    const blocks: StitchOverlayBlock[] = [];
+    const needlePoints: StitchOverlayModel['needlePoints'] = [];
+    let jumpsPath = '', underlayPath = '', offset = 0;
+    for (let start = 0; start < limit; start += CHUNK) {
+      const end = Math.min(start + CHUNK, limit);
+      const full = end === total || end === start + CHUNK;
+      let part = full ? cache.get(start) : undefined;
+      if (!part) {
+        part = range(start, end);
+        if (full) cache.set(start, part);
+      }
+      blocks.push(...part.blocks);
+      jumpsPath += part.jumps;
+      underlayPath += part.underlay;
+      if (options.points !== false) {
+        for (let i = (stride - offset % stride) % stride; i < part.points.length; i += stride) {
+          const s = stitches[part.points[i]!]!;
+          needlePoints.push({ x: s.x, y: s.y });
+        }
+        offset += part.points.length;
+      }
+    }
+    return { style, blocks, jumpsPath, underlayPath, needlePoints,
+      needleRadiusMm: Math.max(0.09, 0.17 / Math.sqrt(Math.max(1, zoom))),
+      needleIndex: options.showNeedle && limit > 0 ? limit - 1 : null,
+      drawnStitches: Math.max(0, limit - 1) };
   };
 }
 

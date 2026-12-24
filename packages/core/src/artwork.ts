@@ -17,6 +17,30 @@ export type ArtworkAdoptionRecord = {
   adoptedAt: string;
 };
 
+export type ImageCrop = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ImageTraceOptions = {
+  maxColors: number;
+  removeBackground: boolean;
+  backgroundTolerance: number;
+  crop: ImageCrop;
+  marginMm: number;
+  scalePercent: number;
+  /** 0 = coarsest, 100 = keeps the most outline points. */
+  detail?: number;
+  /** Drop traced regions whose longest side is below this many millimetres. */
+  ignoreSpecksMm?: number;
+  /** Snap traced fills to the Brother PEC palette. */
+  useBrotherColors?: boolean;
+  /** Keep thin low-area regions (with a low tracing threshold and running stitch suggestion). */
+  thinLinesToStitches?: boolean;
+};
+
 export type ArtworkSourceRecord = {
   id: string;
   name: string;
@@ -41,6 +65,7 @@ export type ArtworkSourceRecord = {
   /** Generated output asset id used as the artwork source payload/preview. */
   candidateAssetId?: string;
   candidateOutputType?: 'raster' | 'svg';
+  traceOptions?: ImageTraceOptions;
 };
 
 export type ConversionRecord = {

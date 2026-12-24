@@ -14,8 +14,17 @@
     "test:watch": "vitest",
     "typecheck": "npm run typecheck --workspace @aemb/core && npm run typecheck --workspace @aemb/desktop",
     "electron": "node scripts/run-electron.mjs",
+    "smoke:desktop": "node scripts/smoke-desktop.mjs",
     "smoke:ui": "node scripts/ui-smoke.mjs",
-    "dist": "npm run dist --workspace @aemb/desktop"
+    "build:engine": "node scripts/build-engine.mjs",
+    "test:engine": "node scripts/test-engine.mjs",
+    "test:sidecar": "node scripts/engine-sidecar-smoke.mjs",
+    "test:engine-poc": "node scripts/engine-poc-electron-smoke.mjs",
+    "test:golden": "vitest run packages/core/test/goldenCorpus.test.ts",
+    "bench:engine": "node scripts/bench-engine-sidecar.mjs",
+    "golden:update": "node scripts/golden-corpus.mjs",
+    "dist": "npm run build:engine && npm run build --workspace @aemb/core && npm run dist --workspace @aemb/desktop",
+    "verify:package": "node scripts/verify-windows-package.mjs"
   },
   "devDependencies": {
     "typescript": "^5.5.4",

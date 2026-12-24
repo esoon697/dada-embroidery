@@ -18,7 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const electronBinary = require('electron');
+const electronBinary = process.env.AEMB_ELECTRON_PATH || require('electron');
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
 const defaultApp = resolve(repoRoot, 'apps', 'desktop');

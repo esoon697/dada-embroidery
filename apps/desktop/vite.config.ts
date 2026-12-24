@@ -23,5 +23,9 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'chrome120',
     sourcemap: false,
+    // Keep the framework cache stable when shipping new editor code.
+    rollupOptions: {
+      output: { manualChunks: { react: ['react', 'react-dom'] } },
+    },
   },
 });

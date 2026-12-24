@@ -203,13 +203,13 @@ export class StitchEditingService {
 
   static redigitizeConflict(project: ProjectSnapshot): RedigitizeConflict {
     const editing = project.stitchEditing ?? StitchEditingService.ensureForProject(project);
-    const operationCount = editing?.editLayer.operations.length ?? 0;
+    const operationCount = (editing?.editLayer.operations.length ?? 0) + (editing?.editLayer.redo.length ?? 0);
     return {
       hasConflict: operationCount > 0,
       operationCount,
       message:
         operationCount > 0
-          ? `当前针迹包含 ${operationCount} 条手工针迹编辑；重新制版会丢弃这些编辑并生成新的基础计划。`
+          ? `当前针迹包含 ${operationCount} 条手工针迹编辑记录（含可重做记录）。`
           : '',
     };
   }

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "description": "P5.4 Builtin-vs-Rust parity corpus for the explicit non-production running-polyline demo. pullCompensationMm=0, underlay=none.",
+  "legacyEngine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "targetEngine": {
+    "id": "aemb-engine",
+    "version": "0.1.0"
+  },
+  "demoAlgorithm": "running-polyline",
+  "fixtures": [
+    {
+      "id": "F9-running-demo-open",
+      "title": "Open running polyline (demo parity)",
+      "purpose": "Minimal Rust running demo vs Builtin on an open polyline",
+      "tags": [
+        "p5.4",
+        "running",
+        "demo",
+        "open-contour"
+      ],
+      "input": "inputs/F9-running-demo-open.json",
+      "legacyBaseline": "expected-legacy/F9-running-demo-open.json",
+      "request": "requests/F9-running-demo-open.demo.json",
+      "rustPlan": "expected-rust/F9-running-demo-open.plan.json"
+    },
+    {
+      "id": "F10-running-demo-closed",
+      "title": "Closed running ring (demo parity)",
+      "purpose": "Closed ring resampling and return-to-start parity",
+      "tags": [
+        "p5.4",
+        "running",
+        "demo",
+        "closed-contour"
+      ],
+      "input": "inputs/F10-running-demo-closed.json",
+      "legacyBaseline": "expected-legacy/F10-running-demo-closed.json",
+      "request": "requests/F10-running-demo-closed.demo.json",
+      "rustPlan": "expected-rust/F10-running-demo-closed.plan.json"
+    },
+    {
+      "id": "F11-running-demo-multi",
+      "title": "Multi-object running (demo parity)",
+      "purpose": "Same-thread trim, color change, stop, anchors and multiple source objects",
+      "tags": [
+        "p5.4",
+        "running",
+        "demo",
+        "multi-object",
+        "events"
+      ],
+      "input": "inputs/F11-running-demo-multi.json",
+      "legacyBaseline": "expected-legacy/F11-running-demo-multi.json",
+      "request": "requests/F11-running-demo-multi.demo.json",
+      "rustPlan": "expected-rust/F11-running-demo-multi.plan.json"
+    }
+  ]
+}

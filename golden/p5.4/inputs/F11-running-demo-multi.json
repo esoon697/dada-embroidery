@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "id": "F11-running-demo-multi",
+  "title": "Multi-object running (demo parity)",
+  "purpose": "Same-thread trim, color change, stop, anchors and multiple source objects",
+  "input": {
+    "design": {
+      "schemaVersion": 1,
+      "revision": 0,
+      "canvas": {
+        "widthMm": 120,
+        "heightMm": 120
+      },
+      "objects": [
+        {
+          "id": "obj_demo_a",
+          "type": "path",
+          "name": "Open line A",
+          "rings": [
+            [
+              {
+                "x": 15,
+                "y": 15
+              },
+              {
+                "x": 35,
+                "y": 25
+              },
+              {
+                "x": 55,
+                "y": 15
+              }
+            ]
+          ],
+          "openContours": true,
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 0,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_demo_b",
+          "type": "path",
+          "name": "Closed square B",
+          "rings": [
+            [
+              {
+                "x": 60,
+                "y": 40
+              },
+              {
+                "x": 80,
+                "y": 40
+              },
+              {
+                "x": 80,
+                "y": 60
+              },
+              {
+                "x": 60,
+                "y": 60
+              }
+            ]
+          ],
+          "fillColor": "#c62828",
+          "visible": true,
+          "locked": false,
+          "zOrder": 1,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "obj_demo_c",
+          "type": "path",
+          "name": "Open line C",
+          "rings": [
+            [
+              {
+                "x": 20,
+                "y": 70
+              },
+              {
+                "x": 50,
+                "y": 80
+              },
+              {
+                "x": 90,
+                "y": 70
+              }
+            ]
+          ],
+          "openContours": true,
+          "fillColor": "#1565c0",
+          "visible": true,
+          "locked": false,
+          "zOrder": 2,
+          "sourceRef": {
+            "kind": "manual",
+            "tool": "golden-corpus"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "assets": {},
+      "metadata": {
+        "name": "P5.4 demo running multi",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "modifiedAt": "2026-01-01T00:00:00.000Z"
+      }
+    },
+    "embroidery": {
+      "schemaVersion": 1,
+      "objects": [
+        {
+          "id": "emb_demo_a",
+          "designObjectId": "obj_demo_a",
+          "stitchType": "running",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "sequence": 0,
+          "status": "ready"
+        },
+        {
+          "id": "emb_demo_b",
+          "designObjectId": "obj_demo_b",
+          "stitchType": "running",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "sequence": 1,
+          "status": "ready",
+          "trimBefore": true,
+          "stopAfter": true,
+          "startPoint": {
+            "x": 55,
+            "y": 40
+          },
+          "endPoint": {
+            "x": 110,
+            "y": 90
+          }
+        },
+        {
+          "id": "emb_demo_c",
+          "designObjectId": "obj_demo_c",
+          "stitchType": "running",
+          "threadColorId": "th_blue",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "sequence": 2,
+          "status": "ready",
+          "trimBefore": true
+        }
+      ],
+      "threadPalette": [
+        {
+          "id": "th_black",
+          "name": "Black",
+          "hex": "#111111",
+          "catalog": "1800"
+        },
+        {
+          "id": "th_white",
+          "name": "White",
+          "hex": "#f7f7f2",
+          "catalog": "1801"
+        },
+        {
+          "id": "th_red",
+          "name": "Red",
+          "hex": "#c62828",
+          "catalog": "1147"
+        },
+        {
+          "id": "th_orange",
+          "name": "Orange",
+          "hex": "#ef6c00",
+          "catalog": "1058"
+        },
+        {
+          "id": "th_yellow",
+          "name": "Golden Yellow",
+          "hex": "#f2c200",
+          "catalog": "1122"
+        },
+        {
+          "id": "th_green",
+          "name": "Emerald Green",
+          "hex": "#2e7d32",
+          "catalog": "1362"
+        },
+        {
+          "id": "th_teal",
+          "name": "Teal",
+          "hex": "#00796b",
+          "catalog": "1378"
+        },
+        {
+          "id": "th_blue",
+          "name": "Royal Blue",
+          "hex": "#1565c0",
+          "catalog": "1270"
+        },
+        {
+          "id": "th_navy",
+          "name": "Navy",
+          "hex": "#1a237e",
+          "catalog": "1243"
+        },
+        {
+          "id": "th_purple",
+          "name": "Purple",
+          "hex": "#6a1b9a",
+          "catalog": "1177"
+        },
+        {
+          "id": "th_pink",
+          "name": "Pink",
+          "hex": "#ec407a",
+          "catalog": "1039"
+        },
+        {
+          "id": "th_brown",
+          "name": "Brown",
+          "hex": "#6d4c41",
+          "catalog": "1062"
+        },
+        {
+          "id": "th_beige",
+          "name": "Beige",
+          "hex": "#d7c4a3",
+          "catalog": "1072"
+        },
+        {
+          "id": "th_grey",
+          "name": "Grey",
+          "hex": "#757575",
+          "catalog": "1811"
+        },
+        {
+          "id": "th_skin",
+          "name": "Skin",
+          "hex": "#e0ac8b",
+          "catalog": "1006"
+        },
+        {
+          "id": "th_gold",
+          "name": "Gold",
+          "hex": "#b8860b",
+          "catalog": "1028"
+        }
+      ],
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      }
+    }
+  },
+  "tags": [
+    "p5.4",
+    "running",
+    "demo",
+    "multi-object",
+    "events"
+  ]
+}

@@ -1,13 +1,58 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { WorkspaceProvider, useWorkspace } from './state/workspace';
-import { LauncherView } from './views/LauncherView';
-import { Workbench } from './views/Workbench';
+import { LauncherView, HelpDialog } from './views/LauncherView';
 import { Icon } from './components/Icons';
 import { Button } from './components/Controls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
+const Workbench = lazy(() => import('./views/Workbench').then(module => ({ default: module.Workbench })));
+
 function AppShell(): JSX.Element {
   const state = useWorkspace();
+  const [help, setHelp] = useState(false);
+  useEffect(() => {
+    const open = () => setHelp(true);
+    window.addEventListener('aemb:help', open);
+    return () => window.removeEventListener('aemb:help', open);
+  }, []);
+  useEffect(() => {
+    const focus = (dialog: HTMLElement) => {
+      const previous = document.activeElement;
+      const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), textarea, select, summary, [tabindex="0"]'
+      )).filter(el => el.getClientRects().length > 0);
+      if (!dialog.contains(previous)) controls()[0]?.focus({ preventScroll: true });
+      const cycle = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && dialog.matches('[data-testid="help-dialog"]')) setHelp(false);
+        if (event.key !== 'Tab') return;
+        const items = controls();
+        const index = items.indexOf(document.activeElement as HTMLElement);
+        if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
+          event.preventDefault();
+          items[event.shiftKey ? items.length - 1 : 0]?.focus();
+        }
+      };
+      window.addEventListener('keydown', cycle);
+      return () => {
+        window.removeEventListener('keydown', cycle);
+        if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll: true});
+      };
+    };
+    let active: HTMLElement | undefined;
+    let clean: (() => void) | undefined;
+    const update = () => {
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+      const current = dialogs[dialogs.length - 1];
+      if (current === active) return;
+      clean?.();
+      active = current;
+      clean = current ? focus(current) : undefined;
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { childList: true, subtree: true });
+    update();
+    return () => { observer.disconnect(); clean?.(); };
+  }, []);
   const {
     ready,
     shell,
@@ -38,6 +83,11 @@ function AppShell(): JSX.Element {
         return;
       }
       if (inField) return;
+      if (shell.creationOpen) {
+        // Keep image creation separate from shortcuts that mutate the underlying canvas.
+        if (mod && ['z', 'y', 'g', 'e', 'd', '0', '+', '-', '='].includes(key)) event.preventDefault();
+        if (!mod || !['s', 'o', 'n'].includes(key)) return;
+      }
 
       if (key === 'escape') {
         if (shell.overlay) {
@@ -122,8 +172,13 @@ function AppShell(): JSX.Element {
 
   return (
     <div className={`app-shell app-shell--${shell.screen}`}>
-      {shell.screen === 'launcher' ? <LauncherView /> : <Workbench />}
+      {shell.screen === 'launcher' ? <LauncherView /> : (
+        <Suspense fallback={<div className="boot-splash" role="status">正在打开工作台…</div>}>
+          <Workbench key={project.manifest.id} />
+        </Suspense>
+      )}
 
+      {help && <HelpDialog onClose={() => setHelp(false)} />}
       {notice ? (
         <div className={`toast toast--${notice.kind}`} role="status">
           <Icon
@@ -155,7 +210,7 @@ function AppShell(): JSX.Element {
             </header>
             <div className="modal-body">
               <p className="muted">
-                上次退出前存在未保存修改。草稿只保存当前项目结构与一份资产载荷，不含版本和撤销栈；恢复后请确认并保存到 `.aemb` 文件。
+                上次退出前有未保存的修改。草稿保留作品和素材，不包含版本历史和撤销记录。恢复后请另存为 .aemb 项目。
               </p>
               <div className="kv"><span>设计对象</span><strong>{recoveryOffer.project.design.objects.length}</strong></div>
               <div className="kv"><span>针迹</span><strong>{recoveryOffer.project.stitches.length}</strong></div>

@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F9-running-demo-open",
+  "engine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "valid": true,
+  "validation": {
+    "ok": true,
+    "issues": []
+  },
+  "inputDigest": "d663165f81636a01",
+  "fingerprint": "d663165f81636a01",
+  "paramsHash": "0aa354d765b782ea",
+  "stats": {
+    "total": 41,
+    "normal": 39,
+    "jump": 1,
+    "trim": 0,
+    "colorChanges": 0,
+    "stops": 0,
+    "colorBlocks": 1,
+    "normalLength": {
+      "min": 2.33,
+      "max": 2.47,
+      "average": 2.41
+    },
+    "travelMm": 91.62,
+    "bounds": {
+      "minX": 20,
+      "minY": 20,
+      "maxX": 100,
+      "maxY": 50
+    }
+  },
+  "colorBlocks": [
+    {
+      "index": 0,
+      "threadColorId": "th_red",
+      "startStitch": 0,
+      "endStitch": 40,
+      "stitchCount": 39
+    }
+  ],
+  "warnings": [],
+  "stitchDigest": "c8c7d14ee32a0c5e",
+  "stitchCount": 41,
+  "stitches": [
+    {
+      "x": 20,
+      "y": 20,
+      "kind": "jump",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 22.31,
+      "y": 20.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 24.62,
+      "y": 21.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 26.92,
+      "y": 22.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 29.23,
+      "y": 23.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 31.54,
+      "y": 23.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 33.85,
+      "y": 24.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 36.15,
+      "y": 25.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 38.46,
+      "y": 26.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 40.77,
+      "y": 26.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 43.08,
+      "y": 27.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 45.38,
+      "y": 28.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 47.69,
+      "y": 29.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 50,
+      "y": 30,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 52.31,
+      "y": 29.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 54.62,
+      "y": 29.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 56.92,
+      "y": 28.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 59.23,
+      "y": 28.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 61.54,
+      "y": 28.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 63.85,
+      "y": 27.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 66.15,
+      "y": 27.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 68.46,
+      "y": 26.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 70.77,
+      "y": 26.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 73.08,
+      "y": 26.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 75.38,
+      "y": 25.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 77.69,
+      "y": 25.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 80,
+      "y": 25,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 81.54,
+      "y": 26.92,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 83.08,
+      "y": 28.85,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 84.62,
+      "y": 30.77,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 86.15,
+      "y": 32.69,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 87.69,
+      "y": 34.62,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 89.23,
+      "y": 36.54,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 90.77,
+      "y": 38.46,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 92.31,
+      "y": 40.38,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 93.85,
+      "y": 42.31,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 95.38,
+      "y": 44.23,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 96.92,
+      "y": 46.15,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 98.46,
+      "y": 48.08,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 100,
+      "y": 50,
+      "kind": "normal",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    },
+    {
+      "x": 100,
+      "y": 50,
+      "kind": "end",
+      "sourceObjectId": "obj_demo_open",
+      "role": "top"
+    }
+  ]
+}

@@ -1,10 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
-import { existsSync, promises as fsp } from 'node:fs';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
 import {
   AiProviderError,
-  BuiltinDigitizerAdapter,
   createEmptyProject,
   createHttpDesignProvider,
   createSyntheticDesignProvider,
@@ -15,25 +13,22 @@ import {
   PROJECT_SCHEMA_VERSION,
   redactAiSecrets,
   refreshManifest,
+  summarizeProject,
   validateAiProviderRequest,
   type AiDesignRequest,
   type AiGenerationRequest,
   type AiGenerationResult,
   type ColorBlock,
-  type DigitizeRequest,
-  type EngineRunResult,
-  type EmbroideryDocument,
   type ProjectSnapshot,
-  type RgbaImage,
   type Stitch,
 } from '@aemb/core';
 import {
   ExportService,
+  StitchPlanService,
   VerificationService,
   generateAiCandidates,
   importSvgDesign,
-  traceRasterImage,
-  validateImageSource as validateDesignImageSource,
+  metricsFromPlan,
   type ExportFilePort,
 } from '../src/application/index';
 import { buildSimplifyPreview } from '../src/application/SimplifyService';
@@ -48,6 +43,16 @@ import {
   saveStoredAiCredentials,
   type StoredAiCredentials,
 } from './ai-provider/credentials';
+import {
+  EngineSidecarScheduler,
+  buildDigitizeResponse,
+  engineCapabilitiesFromDescriptor,
+  normalizeSidecarGeneratePayload,
+  registerEngineSidecarIpc,
+  resolveEngineSidecarLaunch,
+  toHostEngineError,
+  unavailableEngineCapabilities,
+} from './engine-sidecar/index';
 import type {
   AiCandidatesPayload,
   AiCancelResult,
@@ -61,26 +66,23 @@ import type {
   ExportDstPayload,
   ExportReportPayload,
   ExportResultDto,
-  ImageSourcePayload,
-  ImportImageResult,
+  RawMachineExportPayload,
+  EncodedImage,
   ImportSvgPayload,
   ImportSvgResult,
   NewProjectOptions,
   OpenProjectResult,
-  PickedDesignFile,
+  PickedFile,
   RecentEntry,
   RecoveryEntry,
   SaveProjectResult,
   SaveReportResult,
   SimplifyPreviewPayload,
   SimplifyPreviewResult,
-  TraceImagePayload,
 } from '../src/shared/contracts';
 
 const isDev = Boolean(process.env.AEMB_DEV_URL);
 const smokeDir = process.env.AEMB_SMOKE_DIR;
-const engine = new BuiltinDigitizerAdapter();
-let activeController: AbortController | null = null;
 let activeAiController: AbortController | null = null;
 let aiCredentials: AiProviderCredentials = {};
 let storedAiCredentials: StoredAiCredentials = {};
@@ -88,19 +90,63 @@ const activeAiJobs = new Map<string, { controller: AbortController; supportsCanc
 let mainWindow: BrowserWindow | null = null;
 let forceClose = false;
 
-const ENGINE_TIMEOUT_MS = Math.max(5000, Number(process.env.AEMB_ENGINE_TIMEOUT_MS) || 120_000);
+/**
+ * Single production engine host: one Rust sidecar, no engine selection and no
+ * Builtin fallback. All digitize/quality/simplify requests share this scheduler.
+ */
+const engineSidecar = new EngineSidecarScheduler({
+  launch: () =>
+    resolveEngineSidecarLaunch({
+      appPath: app.getAppPath(),
+      resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged,
+      bundledDir: __dirname,
+      cwd: process.cwd(),
+    }),
+  onProgress: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.webContents.isDestroyed()) continue;
+      win.webContents.send('engine:sidecar:progress', event);
+      win.webContents.send('engine:progress', event.progress);
+    }
+  },
+  onLog: (line) => {
+    if (isDev) console.warn(`[aemb-engine] ${line}`);
+  },
+});
 
-type ActiveEngineJob = {
-  id: string;
-  worker: Worker | null;
-  settled: boolean;
-  resolve: (value: { result: EngineRunResult; embroidery: EmbroideryDocument }) => void;
-  reject: (error: Error) => void;
-  cleanup: () => void;
-};
+const simplifyMeasureCache = new Map<string, ReturnType<typeof metricsFromPlan>>();
 
-let activeEngineJob: ActiveEngineJob | null = null;
-let jobSequence = 0;
+async function engineCapabilitiesForUi() {
+  try {
+    const health = await engineSidecar.health();
+    return engineCapabilitiesFromDescriptor(health.capabilities);
+  } catch (error) {
+    return unavailableEngineCapabilities(error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function measureSimplifyWithSidecar(input: {
+  design: DigitizePayload['design'];
+  embroidery: DigitizePayload['embroidery'];
+}): Promise<ReturnType<typeof metricsFromPlan>> {
+  const normalized = normalizeSidecarGeneratePayload(input);
+  const key = `${normalized.inputDigest}:${input.design.objects.length}:${input.embroidery.threadPalette.length}`;
+  const cached = simplifyMeasureCache.get(key);
+  if (cached) return cached;
+  const generated = await engineSidecar.generate(normalized);
+  const metrics = metricsFromPlan(
+    generated.plan,
+    input.design.objects.length,
+    input.embroidery.threadPalette.length,
+  );
+  simplifyMeasureCache.set(key, metrics);
+  if (simplifyMeasureCache.size > 16) {
+    const oldest = simplifyMeasureCache.keys().next().value;
+    if (oldest !== undefined) simplifyMeasureCache.delete(oldest);
+  }
+  return metrics;
+}
 
 function recentFilePath(): string {
   return path.join(app.getPath('userData'), 'recent-projects.json');
@@ -121,7 +167,7 @@ async function readRecent(): Promise<RecentEntry[]> {
     const raw = await fsp.readFile(recentFilePath(), 'utf8');
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    const entries = parsed
       .filter(
         (entry): entry is RecentEntry =>
           Boolean(entry) &&
@@ -131,14 +177,30 @@ async function readRecent(): Promise<RecentEntry[]> {
           typeof (entry as RecentEntry).modifiedAt === 'string',
       )
       .slice(0, 12);
+    return Promise.all(
+      entries.map(async (entry) => {
+        try {
+          await fsp.access(entry.filePath);
+          return { ...entry, missing: false };
+        } catch {
+          return { ...entry, missing: true };
+        }
+      }),
+    );
   } catch {
     return [];
   }
 }
 
-async function pushRecent(filePath: string, name: string): Promise<RecentEntry[]> {
+async function pushRecent(filePath: string, project: ProjectSnapshot): Promise<RecentEntry[]> {
   const existing = await readRecent();
-  const entry: RecentEntry = { filePath, name, modifiedAt: new Date().toISOString() };
+  const summary = summarizeProject(project);
+  const entry: RecentEntry = {
+    filePath,
+    name: project.manifest.name,
+    modifiedAt: new Date().toISOString(),
+    ...summary,
+  };
   const next = [entry, ...existing.filter((item) => item.filePath !== filePath)].slice(0, 12);
   await fsp.mkdir(path.dirname(recentFilePath()), { recursive: true });
   await fsp.writeFile(recentFilePath(), JSON.stringify(next, null, 2), 'utf8');
@@ -201,36 +263,16 @@ function aiConfigured(): boolean {
   return aiConfigStatus().providers.some((provider) => !provider.synthetic && provider.configured);
 }
 
-function bgraToRgba(bitmap: Buffer): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(bitmap.length);
-  for (let i = 0; i < bitmap.length; i += 4) {
-    out[i] = bitmap[i + 2] ?? 0;
-    out[i + 1] = bitmap[i + 1] ?? 0;
-    out[i + 2] = bitmap[i] ?? 0;
-    out[i + 3] = bitmap[i + 3] ?? 255;
-  }
-  return out;
-}
-
-function clampedNumber(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, parsed));
-}
-
-function validateImageSource(source: ImageSourcePayload): Buffer {
-  validateDesignImageSource(source);
-  const bytes = Buffer.from(source.dataBase64, 'base64');
-  if (bytes.length === 0) throw new Error('图片解码数据为空。');
-  return bytes;
-}
-
 const nodeExportFiles: ExportFilePort = {
   chooseSavePath: async (suggestedName: string): Promise<string | null> => {
+    const extension = suggestedName.includes('.') ? suggestedName.split('.').pop()!.toLowerCase() : '';
+    const isDst = extension === 'dst';
     const result = await dialog.showSaveDialog({
-      title: '导出 Tajima DST',
+      title: isDst ? '导出 Tajima DST' : '导出原始机器文件',
       defaultPath: suggestedName,
-      filters: [{ name: 'Tajima DST', extensions: ['dst'] }],
+      filters: extension
+        ? [{ name: isDst ? 'Tajima DST' : `${extension.toUpperCase()} 原始机器文件`, extensions: [extension] }]
+        : [{ name: '所有文件', extensions: ['*'] }],
     });
     return result.canceled || !result.filePath ? null : result.filePath;
   },
@@ -257,142 +299,6 @@ const nodeExportFiles: ExportFilePort = {
     await fsp.rm(target, { force: true });
   },
 };
-
-function decodeRaster(bytes: Buffer): { raster: RgbaImage; widthPx: number; heightPx: number } {
-  const image = nativeImage.createFromBuffer(bytes);
-  if (image.isEmpty()) throw new Error('图片解码失败，请选择有效的 PNG/JPEG/WebP/BMP 图片。');
-  const size = image.getSize();
-  if (size.width <= 0 || size.height <= 0) throw new Error('图片尺寸无效。');
-  if (size.width > 10_000 || size.height > 10_000) {
-    throw new Error(`图片尺寸 ${size.width}×${size.height} 超过 10000 像素上限，请先缩小图片。`);
-  }
-  const bitmap = image.toBitmap();
-  return {
-    raster: { width: size.width, height: size.height, data: bgraToRgba(bitmap) },
-    widthPx: size.width,
-    heightPx: size.height,
-  };
-}
-
-async function runDigitizeInWorker(
-  event: Electron.IpcMainInvokeEvent,
-  request: DigitizeRequest,
-): Promise<{ result: EngineRunResult; embroidery: EmbroideryDocument }> {
-  if (activeEngineJob) cancelActiveEngineJob('Superseded by a newer digitizing job');
-
-  const workerPath = path.join(__dirname, 'digitize-worker.js');
-  if (!existsSync(workerPath)) {
-    // Development fallback when the worker bundle has not been built yet.
-    const controller = new AbortController();
-    activeController = controller;
-    try {
-      const result = await engine.generate(request, {
-        signal: controller.signal,
-        onProgress: (value) => {
-          if (!event.sender.isDestroyed()) event.sender.send('engine:progress', value);
-        },
-      });
-      return { result, embroidery: request.embroidery };
-    } finally {
-      if (activeController === controller) activeController = null;
-    }
-  }
-
-  return new Promise((resolve, reject) => {
-    jobSequence += 1;
-    const worker = new Worker(workerPath, {
-      workerData: { request, timeoutMs: ENGINE_TIMEOUT_MS },
-      resourceLimits: { maxOldGenerationSizeMb: 512 },
-    });
-    let mainTimer: NodeJS.Timeout | null = null;
-
-    const job: ActiveEngineJob = {
-      id: `job_${Date.now()}_${jobSequence}`,
-      worker,
-      settled: false,
-      resolve,
-      reject,
-      cleanup: () => {
-        if (mainTimer) clearTimeout(mainTimer);
-        mainTimer = null;
-        if (activeEngineJob === job) activeEngineJob = null;
-        void worker.terminate().catch(() => undefined);
-      },
-    };
-    activeEngineJob = job;
-
-    const fail = (error: Error): void => {
-      if (job.settled) return;
-      job.settled = true;
-      job.cleanup();
-      job.reject(error);
-    };
-    const succeed = (value: { result: EngineRunResult; embroidery: EmbroideryDocument }): void => {
-      if (job.settled) return;
-      job.settled = true;
-      job.cleanup();
-      job.resolve(value);
-    };
-
-    mainTimer = setTimeout(() => {
-      fail(abortError(`Digitizing timed out after ${ENGINE_TIMEOUT_MS} ms`));
-    }, ENGINE_TIMEOUT_MS + 1000);
-
-    worker.on('message', (message: unknown) => {
-      const payload = message as {
-        type?: string;
-        value?: number;
-        result?: EngineRunResult;
-        embroidery?: EmbroideryDocument;
-        name?: string;
-        message?: string;
-      };
-      if (payload.type === 'progress') {
-        const value = clampedNumber(payload.value, 0, 0, 1);
-        if (!event.sender.isDestroyed()) event.sender.send('engine:progress', value);
-        return;
-      }
-      if (payload.type === 'result' && payload.result && payload.embroidery) {
-        if (!event.sender.isDestroyed()) event.sender.send('engine:progress', 1);
-        succeed({ result: payload.result, embroidery: payload.embroidery });
-        return;
-      }
-      if (payload.type === 'error') {
-        if (payload.name === 'AbortError') {
-          fail(abortError(payload.message || 'Digitizing cancelled'));
-        } else {
-          fail(new Error(`[engine-error] ${payload.message ?? 'Engine failed'}`));
-        }
-      }
-    });
-    worker.on('error', (error) => {
-      fail(new Error(`[engine-crash] ${error.message}`));
-    });
-    worker.on('exit', (code) => {
-      if (!job.settled) {
-        fail(new Error(code === 0 ? '[engine-error] Engine exited without a result' : `[engine-crash] Engine exited with code ${code}`));
-      }
-    });
-  });
-}
-
-function cancelActiveEngineJob(reason?: string): void {
-  const job = activeEngineJob;
-  if (!job) {
-    engine.cancel();
-    activeController?.abort();
-    activeController = null;
-    return;
-  }
-  if (job.settled) return;
-  job.settled = true;
-  if (job.worker) {
-    job.worker.postMessage({ type: 'cancel' });
-    void job.worker.terminate().catch(() => undefined);
-  }
-  job.cleanup();
-  job.reject(abortError(reason ?? 'Digitizing cancelled'));
-}
 
 async function loadRecovery(): Promise<RecoveryEntry | null> {
   try {
@@ -426,7 +332,7 @@ async function loadRecovery(): Promise<RecoveryEntry | null> {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('app:info', (): AppInfo => ({
+  ipcMain.handle('app:info', async (): Promise<AppInfo> => ({
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
@@ -434,7 +340,7 @@ function registerIpc(): void {
     platform: process.platform,
     aiConfigured: aiConfigured(),
     aiModel: aiConfigStatus().defaultModelId ?? null,
-    engine: engine.getCapabilities(),
+    engine: await engineCapabilitiesForUi(),
   }));
 
   ipcMain.handle('app:close-window', (): void => {
@@ -484,7 +390,7 @@ function registerIpc(): void {
     if (result.canceled || !filePath) return null;
     const bytes = await fsp.readFile(filePath);
     const loaded = decodeProject(new Uint8Array(bytes));
-    await pushRecent(filePath, loaded.project.manifest.name);
+    await pushRecent(filePath, loaded.project);
     return { project: loaded.project, filePath, warnings: loaded.warnings };
   });
 
@@ -494,7 +400,7 @@ function registerIpc(): void {
     }
     const bytes = await fsp.readFile(filePath);
     const loaded = decodeProject(new Uint8Array(bytes));
-    await pushRecent(filePath, loaded.project.manifest.name);
+    await pushRecent(filePath, loaded.project);
     return { project: loaded.project, filePath, warnings: loaded.warnings };
   });
 
@@ -522,7 +428,7 @@ function registerIpc(): void {
       }
       const bytes = encodeProject(project);
       await atomicWrite(target, bytes);
-      await pushRecent(target, project.manifest.name);
+      await pushRecent(target, project);
       return { saved: true, filePath: target, warnings: [] };
     },
   );
@@ -535,7 +441,7 @@ function registerIpc(): void {
     return next;
   });
 
-  ipcMain.handle('design:pickDesignFile', async (): Promise<PickedDesignFile | null> => {
+  ipcMain.handle('design:pickDesignFile', async (): Promise<PickedFile | null> => {
     const result = await dialog.showOpenDialog({
       title: '导入文件',
       filters: [
@@ -550,14 +456,12 @@ function registerIpc(): void {
     const fileName = path.basename(filePath);
     const detection = detectDesignFile(fileName, new Uint8Array(bytes));
     if (detection.kind === 'image') {
-      const decoded = decodeRaster(bytes);
+      if (bytes.length > 45_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
       return {
         kind: 'image',
         fileName,
         mime: detection.mime,
         dataBase64: bytes.toString('base64'),
-        widthPx: decoded.widthPx,
-        heightPx: decoded.heightPx,
       };
     }
     if (detection.kind === 'svg') {
@@ -585,7 +489,7 @@ function registerIpc(): void {
     return importSvgDesign(payload);
   });
 
-  ipcMain.handle('design:pickImageSource', async (): Promise<ImageSourcePayload | null> => {
+  ipcMain.handle('design:pickImageSource', async (): Promise<EncodedImage | null> => {
     const result = await dialog.showOpenDialog({
       title: '选择位图源素材',
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
@@ -597,26 +501,11 @@ function registerIpc(): void {
     if (bytes.length > 45_000_000) throw new Error('图片文件过大（上限约 45 MB），请先缩小图片。');
     const lower = filePath.toLowerCase();
     const mime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
-    const decoded = decodeRaster(bytes);
     return {
       fileName: path.basename(filePath),
       mime,
       dataBase64: bytes.toString('base64'),
-      widthPx: decoded.widthPx,
-      heightPx: decoded.heightPx,
     };
-  });
-
-  ipcMain.handle('design:traceImage', async (_event, payload: TraceImagePayload): Promise<ImportImageResult> => {
-    const source = payload?.source;
-    const bytes = validateImageSource(source);
-    const decoded = decodeRaster(bytes);
-    return traceRasterImage({
-      payload,
-      raster: decoded.raster,
-      widthPx: decoded.widthPx,
-      heightPx: decoded.heightPx,
-    });
   });
 
   ipcMain.handle('ai:config', async (): Promise<AiProviderConfigStatus> => aiConfigStatus());
@@ -728,40 +617,34 @@ function registerIpc(): void {
     return cancelled ? { cancelled: true } : { cancelled: false, reason: '没有可取消的任务。' };
   });
 
-  ipcMain.handle('engine:capabilities', () => engine.getCapabilities());
+  ipcMain.handle('engine:capabilities', async () => engineCapabilitiesForUi());
+  registerEngineSidecarIpc(ipcMain, engineSidecar, normalizeSidecarGeneratePayload);
 
   ipcMain.handle('engine:digitize', async (event, payload: DigitizePayload): Promise<DigitizeResponse> => {
-    const request: DigitizeRequest = {
-      design: payload.design,
-      embroidery: payload.embroidery,
-      objectIds: payload.objectIds,
-    };
-    const validation = engine.validateInput(request);
-    if (!validation.ok) {
-      const message = validation.issues
-        .filter((issue) => issue.severity === 'error')
-        .map((issue) => issue.message)
-        .join(' ');
-      throw new Error(`输入校验失败：${message}`);
+    if (payload?.objectIds && payload.objectIds.length > 0) {
+      throw new Error('当前单引擎仅支持完整制版，不支持 objectIds 局部对象生成。');
     }
-    const executed = await runDigitizeInWorker(event, request);
-    return {
-      embroidery: executed.embroidery,
-      stitches: executed.result.stitches,
-      colorBlocks: executed.result.colorBlocks,
-      stats: executed.result.stats,
-      run: executed.result.run,
-      warnings: executed.result.run.warnings,
-      validation,
-    };
+    try {
+      const normalized = normalizeSidecarGeneratePayload(payload);
+      const generated = await engineSidecar.generate(normalized);
+      const response = buildDigitizeResponse(payload, normalized, generated.plan, generated.run);
+      if (!event.sender.isDestroyed()) event.sender.send('engine:progress', 1);
+      return response;
+    } catch (error) {
+      throw toHostEngineError(error);
+    }
   });
 
   ipcMain.handle('engine:simplifyPreview', async (_event, payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
-    return buildSimplifyPreview(payload);
+    try {
+      return await buildSimplifyPreview(payload, measureSimplifyWithSidecar);
+    } catch (error) {
+      throw toHostEngineError(error);
+    }
   });
 
   ipcMain.handle('engine:cancel', async (): Promise<void> => {
-    cancelActiveEngineJob();
+    await engineSidecar.cancelActive();
   });
 
   ipcMain.handle(
@@ -773,22 +656,72 @@ function registerIpc(): void {
         embroidery: DigitizePayload['embroidery'];
         stitches: Stitch[];
         colorBlocks: ColorBlock[];
+        engine?: { id: string; version: string };
         checkDeterminism: boolean;
+        determinismRerun?: import('@aemb/core').QualityDeterminismRerun;
         expectedFingerprint?: string;
         machineAreaMm?: { width: number; height: number };
         hoop?: { id: string; name: string; widthMm: number; heightMm: number };
         planId?: string;
         inputDigest?: string;
       },
-    ) => VerificationService.check(input),
+    ) => {
+      let determinismRerun = input.determinismRerun;
+      const rawMachinePlan = input.engine?.id === 'machine-import';
+      if (input.checkDeterminism && !rawMachinePlan && input.embroidery.objects.length > 0 && !determinismRerun) {
+        try {
+          const normalized = normalizeSidecarGeneratePayload({
+            design: input.design,
+            embroidery: input.embroidery,
+          });
+          const generated = await engineSidecar.generate(normalized);
+          determinismRerun = {
+            stitches: generated.plan.stitches,
+            fingerprint: generated.plan.inputDigest,
+            engine: generated.plan.engine,
+          };
+        } catch (error) {
+          throw toHostEngineError(error);
+        }
+      }
+      return VerificationService.check({ ...input, ...(determinismRerun ? { determinismRerun } : {}) });
+    },
   );
 
   ipcMain.handle('export:dst', async (_event, payload: ExportDstPayload): Promise<ExportResultDto> => {
+    const finalDocument = StitchPlanService.finalDocument(payload.project) ?? payload.finalDocument;
+    if (!finalDocument) throw new Error('导出需要 FinalStitchDocument（基础计划 + 针迹编辑层重放结果）。');
     const service = new ExportService({ files: nodeExportFiles });
     const outcome = await service.exportDstFile({
       project: payload.project,
       plan: payload.plan,
       quality: payload.quality,
+      finalDocument,
+      suggestedName: assertName(payload.name, 'embroidery'),
+      savePath: smokeDir && process.env.AEMB_SMOKE_FLOW === 'full'
+        ? path.join(smokeDir, 'sample-' + Date.now() + '.dst') : payload.savePath,
+    });
+    return {
+      saved: outcome.saved,
+      filePath: outcome.filePath,
+      bytes: outcome.bytes,
+      stitchCount: outcome.stitchCount,
+      verified: outcome.verified,
+      verification: outcome.verification,
+      warnings: outcome.warnings,
+      record: outcome.record,
+      readiness: outcome.readiness,
+    };
+  });
+
+  ipcMain.handle('export:rawMachine', async (_event, payload: RawMachineExportPayload): Promise<ExportResultDto> => {
+    const finalDocument = StitchPlanService.finalDocument(payload.project);
+    if (!finalDocument) throw new Error('导出原始机器文件需要 FinalStitchDocument。');
+    const service = new ExportService({ files: nodeExportFiles });
+    const outcome = await service.exportRawMachineFile({
+      project: payload.project,
+      plan: payload.plan,
+      finalDocument,
       suggestedName: assertName(payload.name, 'embroidery'),
       savePath: payload.savePath,
     });
@@ -866,10 +799,8 @@ function buildMenu(): void {
       label: '帮助',
       submenu: [
         {
-          label: '项目文档与规范',
-          click: () => {
-            void shell.openPath(path.join(app.getAppPath(), '..', '..', 'embroidery-ai-agent-kit', 'docs')).catch(() => undefined);
-          },
+          label: '使用帮助',
+          click: () => send('help'),
         },
       ],
     },
@@ -884,9 +815,9 @@ async function createWindow(): Promise<void> {
     height: 940,
     minWidth: 1180,
     minHeight: 760,
-    backgroundColor: '#0e1116',
+    backgroundColor: '#F7F6F2',
     show: false,
-    autoHideMenuBar: false,
+    autoHideMenuBar: true,
     title: 'AI Embroidery Studio',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -926,37 +857,50 @@ async function createWindow(): Promise<void> {
       await fsp.writeFile(target, image.toPNG());
       console.log(`SMOKE_SCREENSHOT=${target}`);
     };
-    const clickByText = async (label: string) => {
-      const clicked = await win.webContents.executeJavaScript(
-        `(() => {
-          const buttons = Array.from(document.querySelectorAll('button'));
-          const target = buttons.find((item) => (item.textContent || '').includes(${JSON.stringify(label)}));
-          if (!target) return false;
-          target.click();
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    const find = async (selector: string, click = false) => {
+      const deadline = Date.now() + 30000;
+      do {
+        const ready = await win.webContents.executeJavaScript(`(() => {
+          const element = document.querySelector(${JSON.stringify(selector)});
+          if (!element || element.disabled) return false;
+          if (${click}) element.click();
           return true;
-        })()`,
-      );
-      console.log(`SMOKE_CLICK ${label} ${clicked ? 'ok' : 'missing'}`);
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      return Boolean(clicked);
+        })()`);
+        if (ready) { await wait(300); return; }
+        await wait(120);
+      } while (Date.now() < deadline);
+      throw new Error('Timed out waiting for ' + selector);
     };
-    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    await wait(1800);
-    await shoot(process.env.AEMB_MODE ?? 'home');
-    if (process.env.AEMB_SMOKE_FLOW === 'full') {
-      await clickByText('一键制版');
-      await wait(2600);
-      await shoot('digitize');
-      await clickByText('模拟');
-      await wait(900);
-      await shoot('simulate');
-      await clickByText('编辑');
-      await wait(700);
-      await shoot('editor');
-      await clickByText('导出');
-      await wait(700);
-      await shoot('export');
+    try {
+      await wait(1200);
+      await shoot(process.env.AEMB_MODE ?? 'home');
+      if (process.env.AEMB_SMOKE_FLOW === 'full') {
+        await find('[data-testid=home-local-example]', true);
+        await find('[data-testid=sample-surface]');
+        await shoot('trial');
+        await find('[data-testid=import-primary-action]', true);
+        await find('[data-testid=workflow-quality]');
+        await find('[data-testid=view-thread][aria-selected=true]');
+        const layout = await win.webContents.executeJavaScript(`({
+          width: innerWidth, height: innerHeight, scale: devicePixelRatio,
+          center: document.querySelector('.studio-center').clientWidth
+        })`);
+        if (layout.center < layout.width * .6) throw new Error('Insufficient canvas width');
+        await shoot('editor');
+        await find('[data-testid=open-export-modal]', true);
+        await find('[data-testid=export-dst-button]', true);
+        await find('.export-result-card.is-ok');
+        await shoot('export');
+        await fsp.writeFile(path.join(smokeDir, 'layout.json'), JSON.stringify(layout));
+        console.log('SMOKE_READY=1');
+      }
+    } catch (error) {
+      await shoot('failure');
+      console.error(error);
+      forceClose = true;
+      app.exit(1);
+      return;
     }
     forceClose = true;
     app.quit();
@@ -979,7 +923,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  activeController?.abort();
   activeAiController?.abort();
-  cancelActiveEngineJob('Application closing');
+  engineSidecar.disposeNow();
 });

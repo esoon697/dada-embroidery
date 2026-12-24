@@ -74,6 +74,11 @@ export function isAssetReferenced(project: ProjectSnapshot, assetId: string, ign
       if (candidate.id === ignore?.candidateId) continue;
       if (candidate.outputAssetIds.includes(assetId)) return true;
       if (candidate.requestSnapshot.referenceAssetIds.includes(assetId)) return true;
+      if (candidate.requestSnapshot.baseAssetId === assetId || candidate.baseAssetId === assetId) return true;
+      if (candidate.requestSnapshot.maskAssetId === assetId) return true;
+    }
+    for (const turn of project.aiWorkspace.turns ?? []) {
+      if (turn.baseAssetId === assetId || turn.maskAssetId === assetId || turn.referenceAssetIds.includes(assetId)) return true;
     }
   }
   for (const object of project.design.objects) {

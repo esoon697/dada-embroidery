@@ -714,10 +714,13 @@ export function restoreStitchEditingState(input: {
   }
   const built = buildFinalFromLayer(basePlan, editLayer);
   if (!built.ok) return { ok: false, issues: built.issues };
-  // Validate redo operations by replaying them on top of the applied layer.
+  if (editLayer.redo.length === 0) {
+    return { ok: true, editing: { schemaVersion: STITCH_EDIT_SCHEMA_VERSION, basePlan, editLayer, finalDocument: built.finalDocument } };
+  }
+  // Redo is a stack. Later operations may depend on a stitch inserted by the next redo.
   const probe: StitchEditLayer = {
     ...editLayer,
-    operations: [...editLayer.operations, ...editLayer.redo],
+    operations: [...editLayer.operations, ...[...editLayer.redo].reverse()],
     redo: [],
     revision: editLayer.revision + editLayer.redo.length,
   };

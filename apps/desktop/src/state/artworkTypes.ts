@@ -28,6 +28,9 @@ export type ArtworkCandidate = {
   previewSvg?: string;
   previewDataUrl?: string;
   traceResult?: ImportImageResult;
+  /** Transient identity of the preview reviewed in the creation workspace. */
+  traceToken?: number;
+  draftCanvas?: import('@aemb/core').CanvasSettings;
   traceOptions?: ImageTraceOptions;
   svgText?: string;
   providerLabel?: string;
@@ -89,7 +92,7 @@ export const DEFAULT_TRACE_OPTIONS: ImageTraceOptions = {
   crop: { x: 0, y: 0, width: 1, height: 1 },
   marginMm: 5,
   scalePercent: 100,
-  detail: 60,
+  detail: 80,
   ignoreSpecksMm: 1,
   useBrotherColors: false,
   thinLinesToStitches: false,
@@ -159,6 +162,7 @@ export function artworkSourceRecordOf(source: ArtworkSource): ArtworkSourceRecor
     ...(source.machineDocumentId ? { machineDocumentId: source.machineDocumentId } : {}),
     ...(source.sourceAssetId ? { sourceAssetId: source.sourceAssetId } : {}),
     ...(source.aiCandidateId ? { aiCandidateId: source.aiCandidateId } : {}),
+    ...(source.traceOptions ? { traceOptions: structuredClone(source.traceOptions) } : {}),
     ...(source.candidateAssetId ? { candidateAssetId: source.candidateAssetId } : {}),
     ...(source.candidateOutputType ? { candidateOutputType: source.candidateOutputType } : {}),
   };

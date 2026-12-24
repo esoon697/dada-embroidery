@@ -3,7 +3,7 @@ import { clamp, type Vec2 } from './units.js';
 
 export const EMBROIDERY_SCHEMA_VERSION = 1;
 
-export type StitchType = 'tatami' | 'satin' | 'running' | 'fill';
+export type StitchType = 'tatami' | 'satin' | 'running' | 'fill' | 'bean';
 
 export type UnderlayType = 'none' | 'center' | 'edge' | 'zigzag';
 

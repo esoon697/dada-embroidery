@@ -13,10 +13,13 @@ import {
   type UnderlayType,
   type Vec2,
 } from '@aemb/core';
+import { DST_STATUS } from '../../application/WorkbenchWorkflow';
+import { StitchPlanService } from '../../application/StitchPlanService';
+import { StitchSwatch } from './StitchSwatch';
 import { useWorkspace } from '../../state/workspace';
 import { Badge, Button, EmptyState, NumberField, SelectField, Toggle } from '../Controls';
 import { Icon } from '../Icons';
-import { formatDuration, formatMm, formatNumber, threadHex } from '../../lib/format';
+import { formatDuration, formatMm, formatNumber, STITCH_LABELS, threadHex } from '../../lib/format';
 import {
   availableEngineChoices,
   parameterSpecsFor,
@@ -27,18 +30,12 @@ import {
 import { issueCounts, presentIssues, type IssueCategory, type PresentedIssue } from '../../application/ValidationPresentation';
 import type { EmbroideryPanel } from '../../state/shellSlice';
 
-const STITCH_LABELS: Record<StitchType, string> = {
-  tatami: '榻榻米',
-  fill: '填充',
-  satin: '缎面',
-  running: '平针',
-};
-
 const STITCH_DESCRIPTIONS: Record<StitchType, string> = {
   tatami: '平行针行填满区域',
   fill: '按角度扫描填充',
   satin: '窄长区域来回缎纹',
   running: '轮廓与细线走线',
+  bean: '三过针豆针立体线',
 };
 
 const UNDERLAY_LABELS: Record<UnderlayType, string> = {
@@ -73,7 +70,7 @@ function StitchTypeGrid({
   onChange: (type: StitchType) => void;
   engineTypes: StitchType[];
 }): JSX.Element {
-  const all: StitchType[] = ['tatami', 'fill', 'satin', 'running'];
+  const all: StitchType[] = ['tatami', 'fill', 'satin', 'running', 'bean'];
   return (
     <div className="stitch-type-grid studio-stitch-grid" role="radiogroup" aria-label="针法类型">
       {all.map((type) => {
@@ -89,8 +86,7 @@ function StitchTypeGrid({
             className={value === type ? 'stitch-type-card is-active' : 'stitch-type-card'}
             onClick={() => onChange(type)}
           >
-            <span className="stitch-type-icon"><Icon name={type === 'tatami' ? 'grid' : type === 'fill' ? 'layers' : type === 'satin' ? 'nodes' : 'move'} size={16} /></span>
-            <span>
+            <span className="stitch-type-icon"><Icon name={type === 'tatami' ? 'grid' : type === 'fill' ? 'layers' : type === 'satin' ? 'nodes' : 'move'} size={16} /></span>            <span>
               <strong>{STITCH_LABELS[type]}</strong>
               <small>{available ? STITCH_DESCRIPTIONS[type] : '当前引擎未开放'}</small>
             </span>
@@ -196,8 +192,8 @@ export function StitchParamsPanel({
         <h4>针法类型</h4>
         <StitchTypeGrid
           value={embroidery.stitchType}
-          engineTypes={engineTypes}
-          onChange={(stitchType) => actions.updateEmbroidery(embroidery.id, { stitchType })}
+          engineTypes={pathObject?.openContours ? engineTypes.filter(type => type === 'running' || type === 'bean') : engineTypes}
+          onChange={(stitchType) => actions.updateObjectStyles([designObject.id], { stitchType })}
         />
         {!engineTypes.includes(embroidery.stitchType) ? (
           <div className="studio-error-card">
@@ -213,13 +209,14 @@ export function StitchParamsPanel({
           label="绣线颜色"
           value={embroidery.threadColorId}
           options={project.embroidery.threadPalette.map((thread) => ({ value: thread.id, label: `${thread.name} · ${thread.hex}` }))}
-          onChange={(threadColorId) => actions.updateEmbroidery(embroidery.id, { threadColorId })}
+          onChange={(threadColorId) => actions.setObjectsThreadColor([designObject.id], threadColorId)}
         />
-        <p className="muted small">对象颜色与绣线是同一份颜色：在形状/绣线视图或这里改色会双向同步；修改后针迹计划按摘要进入待更新。</p>
+        <p className="muted small">修改绣线会同步对象颜色。更新针迹后可查看新的绣线效果。</p>
       </section>
 
       <section className="studio-inspector-section">
         <h4>针法与参数</h4>
+        <StitchSwatch object={embroidery} color={threadHex(project.embroidery.threadPalette, embroidery.threadColorId)} />
         <div className="studio-form-grid">
           {numberField('densityMm')}
           {numberField('maxStitchLengthMm')}
@@ -227,7 +224,7 @@ export function StitchParamsPanel({
           {numberField('pullCompensationMm')}
           {embroidery.stitchType === 'satin' ? numberField('satinSpacingMm') : null}
           {embroidery.stitchType === 'satin' ? numberField('satinLeanDeg') : null}
-          {embroidery.stitchType === 'running' ? numberField('runningStitchLengthMm') : null}
+          {embroidery.stitchType === 'running' || embroidery.stitchType === 'bean' ? numberField('runningStitchLengthMm') : null}
         </div>
 
         <div className="studio-field-block">
@@ -340,7 +337,7 @@ export function CraftPanel(): JSX.Element {
   const hoop = findHoop(hoopId === '__canvas__' ? null : hoopId);
   const choices = availableEngineChoices(appInfo?.engine ?? null);
   const engine = appInfo?.engine;
-  const failCount = currentQuality?.checks.filter((check) => check.status === 'fail').length ?? 0;
+  const failCount = exportReadiness.blockers.length;
 
   return (
     <div className="studio-inspector">
@@ -424,14 +421,20 @@ export function CraftPanel(): JSX.Element {
         <div className="studio-kv"><span>状态</span><strong>{planStatus.fresh ? '已同步' : planStatus.missing ? '尚未生成' : planStatus.legacy ? '旧版计划 · 待更新' : '有变更 · 待更新'}</strong></div>
         {planStatus.plan ? (
           <>
-            <div className="studio-kv"><span>计划</span><code>{planStatus.plan.id.slice(0, 16)}</code></div>
-            <div className="studio-kv"><span>引擎 / 版本</span><strong>{planStatus.plan.engine.id} {planStatus.plan.engine.version}</strong></div>
-            <div className="studio-kv"><span>指纹</span><code>{planStatus.plan.fingerprint.slice(0, 12)}</code></div>
-            <div className="studio-kv"><span>输入摘要</span><code>{planStatus.plan.inputDigest.slice(0, 12)}</code></div>
-            <div className="studio-kv"><span>质检</span><strong>{currentQuality ? (currentQuality.passed ? `通过 · ${currentQuality.score} 分` : `阻断 ${failCount} 项` ) : '待检测'}</strong></div>
+            <div className="studio-kv"><span>质检</span><strong>
+              {exportReadiness.ready && currentQuality ? `通过 · ${currentQuality.score} 分` :
+                exportReadiness.reason === 'blocking-checks' ? `阻断 ${failCount} 项` : '待检测'}
+            </strong></div>
+            <details className="export-technical">
+              <summary>查看制版信息</summary>
+              <div className="studio-kv"><span>计划</span><code>{planStatus.plan.id.slice(0, 16)}</code></div>
+              <div className="studio-kv"><span>引擎 / 版本</span><strong>{planStatus.plan.engine.id} {planStatus.plan.engine.version}</strong></div>
+              <div className="studio-kv"><span>指纹</span><code>{planStatus.plan.fingerprint.slice(0, 12)}</code></div>
+              <div className="studio-kv"><span>输入摘要</span><code>{planStatus.plan.inputDigest.slice(0, 12)}</code></div>
+            </details>
           </>
         ) : null}
-        <div className="studio-kv"><span>导出就绪</span><strong>{exportReadiness.ready ? '可导出 DST' : exportReadiness.reason}</strong></div>
+        <div className="studio-kv"><span>DST 导出</span><strong>{DST_STATUS[exportReadiness.reason]}</strong></div>
         <div className="button-row studio-wrap-row">
           <Button size="sm" variant="ghost" onClick={() => actions.openOverlay('simplify')} disabled={project.embroidery.objects.length === 0}>
             <Icon name="refresh" size={13} /> 简化设计…
@@ -443,7 +446,7 @@ export function CraftPanel(): JSX.Element {
             <Icon name="trash" size={13} /> 清空图案…
           </Button>
         </div>
-        <p className="muted small">“清空图案”只清除当前图案与刺绣对象，素材与版本保留；面板里不再出现“替换/覆盖”这类隐式动作。</p>
+        <p className="muted small">清空图案会移除画布对象，素材与版本记录仍会保留。</p>
       </section>
     </div>
   );
@@ -459,35 +462,34 @@ export function IssuesPanel({
   onRerun: (deterministic: boolean) => void;
 }): JSX.Element {
   const state = useWorkspace();
-  const { planStatus, currentQuality, qualityBusy } = state;
+  const { planStatus, currentQuality, qualityBusy, exportReadiness, activeJob } = state;
   const [filter, setFilter] = useState<'all' | IssueCategory>('all');
   const counts = useMemo(() => issueCounts(issues), [issues]);
   const visible = filter === 'all' ? issues : issues.filter((issue) => issue.category === filter);
-  const canCheck = Boolean(planStatus.fresh && planStatus.plan) && !qualityBusy;
+  const markerById = useMemo(() => new Map(issues.filter(issue => issue.stitchIndex !== undefined)
+    .slice(0, 16).map((issue, i) => [issue.id, i])), [issues]);
+  const canCompare = !StitchPlanService.isRawMachinePlan(planStatus.plan) && !StitchPlanService.hasManualStitchEdits(state.project);
+  const canCheck = Boolean(planStatus.fresh && planStatus.plan) && !qualityBusy && activeJob?.kind !== 'digitize';
 
   return (
     <div className="studio-inspector studio-issues-panel">
       <header className="studio-inspector-head">
         <div>
-          <span className="studio-kicker">质检 · 三维度</span>
-          <h3>针迹质量 · 设计完整性 · 机器兼容性</h3>
+          <span className="studio-kicker">针迹 · 图案 · 机器兼容性</span>
+          <h3>{qualityBusy ? '正在检测' : DST_STATUS[exportReadiness.reason]}</h3>
           <p className="muted small">
             {planStatus.fresh && currentQuality
-              ? `绑定当前计划 · ${currentQuality.passed ? '通过' : '存在阻断'} · ${currentQuality.score} 分`
-              : planStatus.fresh
-                ? '当前计划已同步，等待质检报告'
-                : planStatus.plan
-                  ? '当前计划待更新；旧质检报告仅留作历史，下列为设计完整性提示'
-                  : '尚未生成针迹计划'}
+              ? `${currentQuality.score} 分 · ${exportReadiness.blockers.length} 项阻断 · ${exportReadiness.warnings.length} 类警告 · ${issues.length} 条明细`
+              : planStatus.fresh ? '请运行质检，确认是否可以导出。' : '生成或更新针迹后可质检。'}
           </p>
         </div>
         <div className="button-row">
           <Button size="sm" variant="secondary" onClick={() => onRerun(false)} disabled={!canCheck}>
-            <Icon name="refresh" size={13} /> {qualityBusy ? '检测中…' : '重新检测'}
+            <Icon name="refresh" size={13} /> {qualityBusy ? '检测中…' : currentQuality ? '重新检测' : '运行质检'}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => onRerun(true)} disabled={!canCheck} title="重新生成并比较指纹与针迹序列">
+          {canCompare && <Button size="sm" variant="ghost" onClick={() => onRerun(true)} disabled={!canCheck} title="重新生成并比较指纹与针迹序列">
             确定性复检
-          </Button>
+          </Button>}
         </div>
       </header>
 
@@ -512,29 +514,27 @@ export function IssuesPanel({
           <Icon name={issues.length === 0 ? 'check' : 'info'} size={24} />
           <h4>{issues.length === 0 ? '没有需要处理的已知问题' : '当前筛选下没有问题'}</h4>
           <p>
-            {planStatus.fresh && currentQuality?.passed
-              ? '当前计划自动质检通过；阻断级问题会同时锁住导出。'
-              : '生成新针迹后会自动质检；点击问题可定位对象或针位，修改后再次更新针迹。'}
+            {exportReadiness.ready
+              ? '当前针迹已通过质检，可以导出 DST。'
+              : '生成针迹后会自动质检。点击问题可定位对象或针位。'}
           </p>
         </div>
       ) : (
         <ul className="studio-issue-list">
           {visible.map((issue) => {
-            const markerIndex = issue.stitchIndex === undefined
-              ? -1
-              : issues.filter((item) => item.stitchIndex !== undefined).slice(0, 16).findIndex((item) => item.id === issue.id);
+            const markerIndex = markerById.get(issue.id) ?? -1;
             return (
             <li key={issue.id} className={`studio-issue studio-issue--${issue.severity}`}>
-              <button type="button" className="studio-issue-btn" onClick={() => onLocate(issue)}>
+              <button type="button" className="studio-issue-btn" data-stitch-index={issue.stitchIndex} aria-current={issue.stitchIndex === state.focusedStitchIndex} onClick={() => onLocate(issue)}>
                 <span className="studio-issue-index">{markerIndex >= 0 ? markerIndex + 1 : '·'}</span>
                 <span className="studio-issue-copy">
                   <span className="studio-issue-meta">
-                    <Badge tone={issue.severity === 'fail' ? 'fail' : issue.severity === 'warn' ? 'warn' : 'info'}>{issue.severity}</Badge>
-                    <small>{ISSUE_CATEGORY_LABEL[issue.category]}{issue.checkId ? ` · ${issue.checkId}` : ''}</small>
+                    <Badge tone={issue.severity === 'fail' ? 'fail' : issue.severity === 'warn' ? 'warn' : 'info'}>{issue.severity === 'fail' ? '阻断' : issue.severity === 'warn' ? '警告' : '提示'}</Badge>
+                    <small title={issue.checkId}>{ISSUE_CATEGORY_LABEL[issue.category]}</small>
                     {issue.stitchIndex !== undefined ? <small className="studio-issue-loc">针 #{issue.stitchIndex + 1}</small> : issue.objectId ? <small className="studio-issue-loc">对象 {issue.objectId.slice(-6)}</small> : null}
                   </span>
                   <strong>{issue.title}</strong>
-                  <span>{issue.detail}</span>
+                  <span>{issue.detail.replace(/^stitch \d+ · /, '')}</span>
                 </span>
                 <Icon name="chevronRight" size={14} />
               </button>

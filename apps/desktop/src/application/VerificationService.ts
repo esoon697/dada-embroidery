@@ -17,6 +17,7 @@ export type VerificationRunInput = {
   expectedFingerprint?: string;
   stitches?: ProjectSnapshot['stitches'];
   colorBlocks?: ProjectSnapshot['colorBlocks'];
+  determinismRerun?: import('@aemb/core').QualityDeterminismRerun;
 };
 
 export type QualityIssueRow = {
@@ -38,7 +39,9 @@ export type QualityCheckRequest = {
   embroidery: ProjectSnapshot['embroidery'];
   stitches: ProjectSnapshot['stitches'];
   colorBlocks: ProjectSnapshot['colorBlocks'];
+  engine?: { id: string; version: string };
   checkDeterminism: boolean;
+  determinismRerun?: import('@aemb/core').QualityDeterminismRerun;
   expectedFingerprint?: string;
   machineAreaMm?: { width: number; height: number };
   hoop?: HoopProfile;
@@ -62,7 +65,9 @@ export class VerificationService {
       embroidery: project.embroidery,
       stitches: input.stitches ?? StitchPlanService.effectiveStitches(project),
       colorBlocks: input.colorBlocks ?? StitchPlanService.effectiveColorBlocks(project),
+      ...(plan ? { engine: plan.engine } : {}),
       checkDeterminism: input.checkDeterminism ?? false,
+      ...(input.determinismRerun ? { determinismRerun: input.determinismRerun } : {}),
       expectedFingerprint: input.expectedFingerprint ?? plan?.fingerprint ?? project.runtime?.run?.fingerprint,
       ...(selectedHoop
         ? { hoop: { id: selectedHoop.id, name: selectedHoop.name, widthMm: selectedHoop.widthMm, heightMm: selectedHoop.heightMm } }

@@ -1,3 +1,4 @@
+import type { ArtworkReviewOptions } from '../application/ArtworkCommitService';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ProjectSnapshot } from '@aemb/core';
 import type { DigitizeJobCoordinator, ProjectLifecycleService } from '../application/index';
@@ -15,7 +16,7 @@ export type WorkspaceCommitOptions = {
 export type CommitArtworkSource = (
   sourceId: string,
   mode: 'append' | 'replace' | 'update',
-  options?: { confirmManual?: boolean },
+  options?: ArtworkReviewOptions,
   sourceOverride?: ArtworkSource,
 ) => boolean;
 

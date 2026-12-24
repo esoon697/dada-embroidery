@@ -1,10 +1,19 @@
 import { useCallback } from 'react';
-import { findHoop, newId, type ProjectSnapshot, type QualityReport, type StitchKind } from '@aemb/core';
+import {
+  AEMB_ENGINE_REF,
+  findHoop,
+  newId,
+  type ProjectSnapshot,
+  type QualityReport,
+  type StitchKind,
+} from '@aemb/core';
 import {
   StitchEditingService,
   StitchPlanService,
   cloneProjectLight,
 } from '../../application/index';
+import { stitchIndex } from '../../lib/stitchIndex';
+import { prepareStitchRework } from '../../application/StitchReworkService';
 import type { EmbroideryPanel } from '../shellSlice';
 import { errorText } from '../workspaceHelpers';
 import type { WorkspaceControllerContext } from '../workspaceControllerContext';
@@ -21,7 +30,7 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
 
   const selectStitches = useCallback((ids: string[]) => {
     const final = stateRef.current.project.stitchEditing?.finalDocument.stitches ?? [];
-    const valid = new Set(final.map((stitch) => stitch.id));
+    const valid = stitchIndex(final).byId;
     const next = [...new Set(ids.filter((id) => valid.has(id)))];
     setState((prev) => ({
       ...prev,
@@ -65,7 +74,7 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
       draft.design.metadata.modifiedAt = now;
       if (draft.runtime) draft.runtime = { ...draft.runtime, quality: null };
       history.pushVersion(draft, label);
-      const finalIds = new Set(outcome.finalDocument.stitches.map((stitch) => stitch.id));
+      const finalIds = stitchIndex(outcome.finalDocument.stitches).byId;
       const nextSelected =
         selection === 'prune'
           ? current.selectedStitchIds.filter((id) => finalIds.has(id))
@@ -80,6 +89,7 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
           future: [],
           dirty: true,
           quality: null,
+          notice: null,
           lastExport: null,
           focusedStitchIndex: null,
           selectedStitchIds: nextSelected,
@@ -105,14 +115,21 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
       const stitchId = newId('st');
       const ok = applyStitchEdit(
         '插入针迹',
-        (editing) =>
-          StitchEditingService.insert(editing, {
+        (editing) => {
+          const rows = editing.finalDocument.stitches;
+          const i = input.afterStitchId ? stitchIndex(rows).byId.get(input.afterStitchId) : undefined;
+          const from = i === undefined ? undefined : rows[i];
+          const to = i === undefined ? undefined : rows[i + 1];
+          const local = from?.kind === 'normal' && to?.kind === 'normal' && from.sourceObjectId === to.sourceObjectId;
+          return StitchEditingService.insert(editing, {
+            ...(local ? { sourceObjectId: from.sourceObjectId, role: to.role } : {}),
             afterStitchId: input.afterStitchId,
             x: input.x,
             y: input.y,
             kind: input.kind ?? 'normal',
             id: stitchId,
-          }),
+          });
+        },
         [stitchId],
       );
       return ok ? stitchId : null;
@@ -151,17 +168,30 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
   );
 
   const digitize = useCallback(
-    async (objectIds?: string[]) => {
+    async (objectIds?: string[], trigger: 'manual' | 'auto' | 'replace' = 'manual') => {
       const current = stateRef.current;
+      const permitted = (project: typeof current.project) => trigger !== 'auto' || StitchPlanService.canAutoDigitize(project);
+      if (!permitted(current.project)) return;
+      if (objectIds !== undefined) {
+        notify('warn', '局部预览不能直接发布为整图针迹。请使用更新针迹。');
+        return;
+      }
+      if (StitchPlanService.isRawMachinePlan(current.project.runtime?.plan)) {
+        notify(
+          'warn',
+          '当前项目处于“原始针迹模式”（机器针迹未经过制版引擎）。如需重新制版，请先在素材中“转换为可编辑对象”并加入画布。',
+        );
+        return;
+      }
       if (current.project.embroidery.objects.length === 0) {
         notify('warn', '没有刺绣对象可制版，请先导入或绘制设计。');
         return;
       }
       const conflict = StitchEditingService.redigitizeConflict(current.project);
       if (conflict.hasConflict) {
-        const confirmed = window.confirm(
-          `${conflict.message}\n\n继续会丢弃这些手工针迹编辑并重新生成基础针迹。是否继续？`,
-        );
+        const confirmed = window.confirm(trigger === 'replace'
+          ? conflict.message + '\n\n这将清空全部手修与重做记录。确认放弃手修并重新制版？'
+          : conflict.message + '\n\n将核对各区域并迁移手修。如有任何记录无法安全对应，原针迹和手修将全部保留。继续更新？');
         if (!confirmed) {
           notify('warn', '已保留手工针迹编辑，未重新制版。');
           return;
@@ -170,14 +200,22 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
       const captured = current.project;
       const editDigestAtStart = captured.stitchEditing?.finalDocument.digest ?? null;
       const projectId = captured.manifest.id;
-      const inputDigest = StitchPlanService.computeInputDigest(captured);
+      const unchanged = (project: ProjectSnapshot) =>
+        permitted(project) && project.manifest.id === projectId &&
+        project.design.revision === captured.design.revision &&
+        project.runtime?.selectedHoopId === captured.runtime?.selectedHoopId &&
+        project.runtime?.plan?.id === captured.runtime?.plan?.id &&
+        project.stitchEditing?.editLayer.revision === captured.stitchEditing?.editLayer.revision &&
+        (project.stitchEditing?.finalDocument.digest ?? null) === editDigestAtStart &&
+        StitchPlanService.computeInputDigest(project, engineRef) === inputDigest;
+      const engineRef = { id: AEMB_ENGINE_REF.id, version: AEMB_ENGINE_REF.version };
+      const inputDigest = StitchPlanService.computeInputDigest(captured, engineRef);
       const runPromise = coordinatorRef.current!.run(
         { projectId, kind: 'digitize', inputDigest },
         async () => {
           const response = await ports.engine.digitize({
             design: captured.design,
             embroidery: captured.embroidery,
-            objectIds,
           });
           const plan = StitchPlanService.createPlan({
             project: captured,
@@ -186,14 +224,19 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
             run: response.run,
             durationMs: response.run.durationMs,
           });
+          const prepared = prepareStitchRework(captured, plan, response, trigger === 'replace');
+          if (!prepared.ok) throw new Error(prepared.reason + ' 请撤销相关修改，或明确选择放弃手修后重算。');
+          const stitchEditing = prepared.editing;
+          const final = stitchEditing.finalDocument;
           let report: QualityReport | null = null;
           try {
             const hoop = findHoop(captured.runtime?.selectedHoopId);
             const rawReport = await ports.engine.quality({
               design: captured.design,
               embroidery: response.embroidery,
-              stitches: response.stitches,
-              colorBlocks: response.colorBlocks,
+              stitches: final.stitches,
+              colorBlocks: final.colorBlocks,
+              engine: plan.engine,
               checkDeterminism: false,
               expectedFingerprint: plan.fingerprint,
               ...(hoop ? { hoop } : {}),
@@ -204,14 +247,12 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
           } catch {
             report = null;
           }
-          return { response, plan, report };
+          return { response, plan, report, stitchEditing };
         },
         {
           validate: () => {
             const latest = stateRef.current;
-            return latest.project.manifest.id === projectId &&
-              StitchPlanService.computeInputDigest(latest.project) === inputDigest &&
-              (latest.project.stitchEditing?.finalDocument.digest ?? null) === editDigestAtStart
+            return unchanged(latest.project)
               ? { projectId, inputDigest }
               : false;
           },
@@ -221,24 +262,14 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
       setState((prev) => ({ ...prev, jobs: { active: context, progress: 0 } }));
       const outcome = await runPromise;
       if (outcome.status === 'completed') {
-        const { response, plan, report } = outcome.value;
+        const { response, plan, report, stitchEditing } = outcome.value;
         setState((prev) => {
-          if (
-            prev.project.manifest.id !== projectId ||
-            StitchPlanService.computeInputDigest(prev.project) !== inputDigest ||
-            (prev.project.stitchEditing?.finalDocument.digest ?? null) !== editDigestAtStart
-          ) {
+          if (!unchanged(prev.project)) {
             return { ...prev, jobs: { active: null, progress: 0 } };
           }
           const snapshot = history.snapshotOf(prev);
           const project = cloneProjectLight(prev.project);
           project.embroidery = response.embroidery;
-          const stitchEditing = StitchEditingService.createFromPlan({
-            plan,
-            stitches: response.stitches,
-            colorBlocks: response.colorBlocks,
-            now: plan.createdAt,
-          });
           project.stitchEditing = stitchEditing;
           project.stitches = stitchEditing.finalDocument.stitches;
           project.colorBlocks = stitchEditing.finalDocument.colorBlocks;
@@ -263,8 +294,8 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
           return {
             ...prev,
             project,
-            past: [...prev.past, snapshot].slice(-60),
-            future: [],
+            past: trigger === 'auto' ? prev.past : [...prev.past, snapshot].slice(-60),
+            future: trigger === 'auto' ? prev.future : [],
             jobs: { active: null, progress: 1 },
             quality: report,
             run: response.run,
@@ -275,10 +306,12 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
             selectedStitchIds: [],
           };
         });
-        notify(
-          'success',
-          `针迹生成完成：${response.stats.normal} 针 · ${response.stats.colorBlocks} 个同色连续段（换色 ${response.stats.colorChanges} 次） · ${response.run.durationMs} ms。已自动质检，可在“针迹”视图回放。`,
-        );
+        const final = stitchEditing.finalDocument;
+        const retained = final.operationCount + stitchEditing.editLayer.redo.length;
+        if (trigger !== 'auto' || !report || retained) notify(report ? 'success' : 'warn',
+          '已生成 ' + final.statistics.normal + ' 针，换色 ' + final.statistics.colorChanges + ' 次。' +
+          (retained ? '已保留 ' + retained + ' 条手修记录。' : '') +
+          (report ? '已完成质检。' : '质检未完成，请重新运行质检。'));
         return;
       }
       setState((prev) => ({ ...prev, jobs: { active: null, progress: 0 } }));

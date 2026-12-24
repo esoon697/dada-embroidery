@@ -1,4 +1,5 @@
 import { fnv1a64, newId } from './ids.js';
+import type { ColorBlock, Stitch } from './stitch.js';
 import type {
   ImportedMachineDocument,
   MachineColorSegment,
@@ -25,6 +26,46 @@ export function machineBlockColor(palette: readonly string[], index: number): st
   }
   const picked = palette[Math.abs(index) % palette.length];
   return picked ?? DEFAULT_MACHINE_BLOCK_PALETTE[Math.abs(index) % DEFAULT_MACHINE_BLOCK_PALETTE.length]!;
+}
+
+/** Stable thread id for one raw machine color segment (matches machineDocumentToStitchData). */
+export function machineDocumentThreadColorId(documentId: string, segmentIndex: number): string {
+  return `machine:${documentId}:${segmentIndex}`;
+}
+
+/**
+ * Project a raw imported machine document directly into the existing shared
+ * stitch model. This is a representation mapping only: it preserves every
+ * record, coordinate and event in original order and never resamples stitches
+ * or runs a digitizing engine.
+ */
+export function machineDocumentToStitchData(
+  document: ImportedMachineDocument,
+  options: { offsetX?: number; offsetY?: number } = {},
+): {
+  stitches: Stitch[];
+  colorBlocks: ColorBlock[];
+} {
+  const offsetX = options.offsetX ?? 0;
+  const offsetY = options.offsetY ?? 0;
+  const stitches: Stitch[] = document.stitches.map((stitch) => ({
+    x: stitch.x + offsetX,
+    y: stitch.y + offsetY,
+    kind: stitch.kind === 'stitch' ? 'normal' : stitch.kind,
+  }));
+  const colorBlocks: ColorBlock[] = [];
+  for (const segment of document.colorSegments) {
+    const endStitch = segment.endStitch - 1;
+    if (segment.startStitch < 0 || endStitch < segment.startStitch || endStitch >= stitches.length) continue;
+    colorBlocks.push({
+      index: colorBlocks.length,
+      threadColorId: machineDocumentThreadColorId(document.id, segment.index),
+      startStitch: segment.startStitch,
+      endStitch,
+      stitchCount: segment.normalStitches,
+    });
+  }
+  return { stitches, colorBlocks };
 }
 
 export type MachineBounds = {

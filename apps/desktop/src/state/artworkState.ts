@@ -57,7 +57,7 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
     const aiAsset = record.candidateAssetId ? project.design.assets[record.candidateAssetId] : undefined;
     let aiCandidate: ArtworkSource['candidate'] = null;
     let aiImage: ArtworkSource['image'];
-    if (record.kind === 'ai' && aiAsset?.dataBase64) {
+    if ((record.kind === 'ai' || record.kind === 'image') && aiAsset?.dataBase64) {
       if (record.candidateOutputType === 'raster' || !record.candidateOutputType) {
         if (!aiAsset.mime.includes('svg')) {
           aiImage = {
@@ -108,7 +108,7 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
       sourceRevisionId: `${record.id}_r${record.adopted?.revision ?? 0}`,
       candidate: aiCandidate,
       adopted: record.adopted ?? null,
-      ...(aiImage ? { image: aiImage, traceOptions: DEFAULT_TRACE_OPTIONS } : {}),
+      ...(aiImage ? { image: aiImage, traceOptions: record.traceOptions ?? DEFAULT_TRACE_OPTIONS } : {}),
       promptHash: record.promptHash,
       provider: record.provider,
       model: record.model,

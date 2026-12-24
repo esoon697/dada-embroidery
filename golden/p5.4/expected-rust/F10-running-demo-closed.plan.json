@@ -1,0 +1,349 @@
+{
+  "colorBlocks": [
+    {
+      "endStitch": 41,
+      "index": 0,
+      "startStitch": 0,
+      "stitchCount": 40,
+      "threadColorId": "th_blue"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "demo-only-running-polyline",
+      "details": {
+        "algorithm": "running-polyline",
+        "objectCount": 1
+      },
+      "message": "P5.4 minimal running-stitch demo (running-polyline); not a production digitizer.",
+      "severity": "warning"
+    }
+  ],
+  "engine": {
+    "id": "aemb-engine",
+    "version": "0.1.0"
+  },
+  "inputDigest": "829eb467e7c1f58a",
+  "origin": "top-left",
+  "partial": false,
+  "schemaVersion": 1,
+  "statistics": {
+    "bounds": {
+      "maxX": 50,
+      "maxY": 40,
+      "minX": 20,
+      "minY": 20
+    },
+    "colorBlocks": 1,
+    "colorChanges": 0,
+    "jump": 1,
+    "normal": 40,
+    "normalLength": {
+      "average": 2.5,
+      "max": 2.5,
+      "min": 2.5
+    },
+    "stops": 0,
+    "total": 42,
+    "travelMm": 97.5,
+    "trim": 0
+  },
+  "stitches": [
+    {
+      "kind": "jump",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 22.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 25,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 27.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 30,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 32.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 35,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 37.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 40,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 42.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 45,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 47.5,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 20
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 22.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 27.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 30
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 32.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 35
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 37.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 50,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 47.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 45,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 42.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 40,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 37.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 35,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 32.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 30,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 27.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 25,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 22.5,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 40
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 37.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 35
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 32.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 30
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 27.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 22.5
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 20
+    },
+    {
+      "kind": "end",
+      "role": "top",
+      "sourceObjectId": "obj_demo_closed",
+      "x": 20,
+      "y": 20
+    }
+  ],
+  "units": "mm",
+  "yAxis": "down"
+}

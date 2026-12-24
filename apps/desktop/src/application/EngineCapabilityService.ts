@@ -18,7 +18,7 @@ export type ParameterSpec = {
 
 type ParameterDefinition = Omit<ParameterSpec, 'engineSupport' | 'reason'>;
 
-const ALL: StitchType[] = ['tatami', 'fill', 'satin', 'running'];
+const ALL: StitchType[] = ['tatami', 'fill', 'satin', 'running', 'bean'];
 
 /** Built-in digitizer parameter matrix, mirroring EMBROIDERY_PARAMETER_MATRIX in core. */
 export const EMBROIDERY_PARAMETER_SPECS: ParameterDefinition[] = [
@@ -30,7 +30,7 @@ export const EMBROIDERY_PARAMETER_SPECS: ParameterDefinition[] = [
   { key: 'minStitchLengthMm', label: '最小针长', valueType: 'number', unit: 'mm', min: 0.1, max: 2.5, step: 0.1, appliesTo: ALL },
   { key: 'satinSpacingMm', label: '缎面针距', valueType: 'number', unit: 'mm', min: 0.25, max: 1.2, step: 0.05, appliesTo: ['satin'] },
   { key: 'satinLeanDeg', label: '缎面 Lean', valueType: 'number', unit: '°', min: -45, max: 45, step: 5, appliesTo: ['satin'] },
-  { key: 'runningStitchLengthMm', label: '平针针长', valueType: 'number', unit: 'mm', min: 0.8, max: 6, step: 0.1, appliesTo: ['running'] },
+  { key: 'runningStitchLengthMm', label: '平针/豆针针长', valueType: 'number', unit: 'mm', min: 0.8, max: 6, step: 0.1, appliesTo: ['running', 'bean'] },
   { key: 'directionCenterMm', label: '填充方向线', valueType: 'number', appliesTo: ['tatami', 'fill'] },
 ];
 
@@ -80,7 +80,7 @@ export function parameterSpecsFor(
 export function supportedStitchTypes(engine: EngineCapabilities | null): StitchType[] {
   if (!engine) return ALL;
   return engine.stitchTypes.filter((item): item is StitchType =>
-    item === 'tatami' || item === 'fill' || item === 'satin' || item === 'running',
+    item === 'tatami' || item === 'fill' || item === 'satin' || item === 'running' || item === 'bean',
   );
 }
 

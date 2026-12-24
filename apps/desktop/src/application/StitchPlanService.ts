@@ -1,4 +1,5 @@
 import {
+  createMachineStitchPlanMeta,
   createStitchPlanMeta,
   evaluatePlanStatus,
   fresh,
@@ -8,6 +9,7 @@ import {
   type EngineRunMeta,
   type ExportRecord,
   type FinalStitchDocument,
+  type ImportedMachineDocument,
   type PlanStatus,
   type ProjectSnapshot,
   type QualityReport,
@@ -21,8 +23,11 @@ import {
  * instead of maintaining their own stale booleans.
  */
 export class StitchPlanService {
-  static computeInputDigest(project: ProjectSnapshot | { design: ProjectSnapshot['design']; embroidery: ProjectSnapshot['embroidery'] }): string {
-    return computeStitchInputDigest(project);
+  static computeInputDigest(
+    project: ProjectSnapshot | { design: ProjectSnapshot['design']; embroidery: ProjectSnapshot['embroidery'] },
+    engine?: { id: string; version: string },
+  ): string {
+    return computeStitchInputDigest(engine ? { ...project, engine } : project);
   }
 
   static createPlan(input: {
@@ -52,6 +57,31 @@ export class StitchPlanService {
     });
   }
 
+  /** Raw imported machine file used directly as the current stitch source (no digitizing engine). */
+  static createMachinePlan(input: {
+    project: ProjectSnapshot;
+    document: ImportedMachineDocument;
+    stitches: readonly Stitch[];
+    colorBlocks: readonly ColorBlock[];
+    revision?: number;
+    id?: string;
+    createdAt?: string;
+  }): StitchPlanMeta {
+    return createMachineStitchPlanMeta({
+      projectId: input.project.manifest.id,
+      revision: input.revision ?? input.project.design.revision ?? 0,
+      document: input.document,
+      stitches: input.stitches,
+      colorBlocks: input.colorBlocks,
+      id: input.id,
+      createdAt: input.createdAt,
+    });
+  }
+
+  static isRawMachinePlan(plan: StitchPlanMeta | null | undefined): boolean {
+    return plan?.source?.kind === 'machine-document';
+  }
+
   static status(project: ProjectSnapshot, explicitPlan?: StitchPlanMeta | null): PlanStatus {
     return evaluatePlanStatus(project, explicitPlan);
   }
@@ -74,7 +104,12 @@ export class StitchPlanService {
   }
 
   static hasManualStitchEdits(project: ProjectSnapshot): boolean {
-    return (project.stitchEditing?.editLayer.operations.length ?? 0) > 0;
+    const layer = project.stitchEditing?.editLayer;
+    return !!layer && (layer.operations.length > 0 || layer.redo.length > 0);
+  }
+
+  static canAutoDigitize(project: ProjectSnapshot): boolean {
+    return !this.hasManualStitchEdits(project) && !this.isRawMachinePlan(project.runtime?.plan);
   }
 
   static stitchEditCount(project: ProjectSnapshot): number {
@@ -101,12 +136,15 @@ export class StitchPlanService {
     reportId?: string;
     exportedAt?: string;
     id?: string;
+    format?: ExportRecord['format'];
+    rawMachine?: boolean;
   }): ExportRecord {
     return {
       id: input.id ?? newId('exp'),
       planId: input.plan.id,
       inputDigest: input.plan.inputDigest,
-      format: 'dst',
+      format: input.format ?? 'dst',
+      ...(input.rawMachine ? { rawMachine: true } : {}),
       filePath: input.filePath,
       bytes: input.bytes,
       stitchCount: input.stitchCount,

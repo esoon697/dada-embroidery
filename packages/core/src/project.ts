@@ -373,7 +373,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       'This package stores editable design objects, embroidery parameters, the current stitch plan and generated stitches.',
       'Binary assets are stored once under assets/<id>.<ext>; design.json and history/versions.json only keep asset references.',
       'Imported machine files keep their untouched original bytes under assets/ and their parsed raw stitch stream in machines.json (schema v3).',
-      'Raw machine stitches and converted editable objects are separate; conversion provenance and loss notes live on PathObject.machineConversion.',
+      'Raw machine stitches and converted editable objects are separate; a plan whose source is {kind:"machine-document"} uses the original parsed stitch stream directly without digitizing, and raw machine export copies the original bytes when the final stitch document is unedited. Conversion provenance and loss notes live on PathObject.machineConversion.',
       'Manual stitch edits are stored separately from the deterministic base plan: stitch-edits.json holds BaseStitchPlan + StitchEditLayer; stitches.json mirrors the resulting FinalStitchDocument.',
       'AI sessions/candidates are stored in ai-sessions.json; generated images/SVG live in assets/ and are referenced by asset id. API keys are never stored in project files.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
@@ -736,9 +736,10 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     } catch {
       throw new Error('Project ai-sessions.json is not valid JSON.');
     }
-    if (!parsedAi || typeof parsedAi !== 'object' || (parsedAi as { schemaVersion?: unknown }).schemaVersion !== PROJECT_AI_SESSIONS_SCHEMA_VERSION) {
+    const aiSchemaVersion = (parsedAi as { schemaVersion?: unknown } | null)?.schemaVersion;
+    if (!parsedAi || typeof parsedAi !== 'object' || (aiSchemaVersion !== 1 && aiSchemaVersion !== PROJECT_AI_SESSIONS_SCHEMA_VERSION)) {
       throw new Error(
-        `Project ai-sessions.json schemaVersion ${String((parsedAi as { schemaVersion?: unknown } | null)?.schemaVersion)} is unsupported by this app (${PROJECT_AI_SESSIONS_SCHEMA_VERSION}).`,
+        `Project ai-sessions.json schemaVersion ${String(aiSchemaVersion)} is unsupported by this app (1-${PROJECT_AI_SESSIONS_SCHEMA_VERSION}).`,
       );
     }
     const validated = validateAiWorkspaceState(parsedAi);

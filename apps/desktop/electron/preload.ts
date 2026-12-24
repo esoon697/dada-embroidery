@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AembApi, MenuAction } from '../src/shared/contracts';
+import type { HostBridge, MenuAction } from '../src/shared/contracts';
 
-const api: AembApi = {
+const api: HostBridge = {
   app: {
     info: () => ipcRenderer.invoke('app:info'),
     closeWindow: () => ipcRenderer.invoke('app:close-window'),
@@ -19,7 +19,6 @@ const api: AembApi = {
     pickSvg: () => ipcRenderer.invoke('design:pickSvg'),
     importSvg: (payload) => ipcRenderer.invoke('design:importSvg', payload),
     pickImageSource: () => ipcRenderer.invoke('design:pickImageSource'),
-    traceImage: (payload) => ipcRenderer.invoke('design:traceImage', payload),
   },
   ai: {
     generateCandidates: (payload) => ipcRenderer.invoke('ai:generateCandidates', payload),
@@ -34,9 +33,21 @@ const api: AembApi = {
     simplifyPreview: (payload) => ipcRenderer.invoke('engine:simplifyPreview', payload),
     cancel: () => ipcRenderer.invoke('engine:cancel'),
     quality: (input) => ipcRenderer.invoke('engine:quality', input),
+    sidecar: {
+      health: () => ipcRenderer.invoke('engine:sidecar:health'),
+      generate: (payload) => ipcRenderer.invoke('engine:sidecar:generate', payload),
+      demo: (payload) => ipcRenderer.invoke('engine:sidecar:demo', payload),
+      cancel: () => ipcRenderer.invoke('engine:sidecar:cancel'),
+      onProgress: (listener) => {
+        const handler = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value);
+        ipcRenderer.on('engine:sidecar:progress', handler);
+        return () => ipcRenderer.removeListener('engine:sidecar:progress', handler);
+      },
+    },
   },
   exporter: {
     dst: (payload) => ipcRenderer.invoke('export:dst', payload),
+    rawMachine: (payload) => ipcRenderer.invoke('export:rawMachine', payload),
     report: (payload) => ipcRenderer.invoke('export:report', payload),
   },
   recovery: {

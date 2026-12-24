@@ -477,7 +477,26 @@ function generateObject(
   }
 }
 
+type LocalRun = { key: string; stitches: Stitch[]; warnings: string[] };
+
+/** Instance-local, one successful full job deep. No global stitches or edit-layer data. */
+export class DigitizeObjectCache {
+  private entries = new Map<string, LocalRun>();
+  reused = 0;
+
+  get(id: string, key: string) {
+    const entry = this.entries.get(id);
+    return entry?.key === key ? entry : undefined;
+  }
+
+  publish(entries: Map<string, LocalRun>, reused: number) {
+    this.entries = entries;
+    this.reused = reused;
+  }
+}
+
 export type DigitizeOptions = {
+  objectCache?: DigitizeObjectCache;
   engineId?: string;
   engineVersion?: string;
   /** Cooperative cancellation checked between objects by synchronous callers. */
@@ -542,6 +561,10 @@ export function digitize(
     parameterSnapshot: parameterSnapshot as unknown as Record<string, unknown>,
   });
 
+  const cache = selected ? undefined : options.objectCache;
+  const nextRuns = new Map<string, LocalRun>();
+  let remaining = 250_000;
+  let reused = 0;
   let previousThread: string | null = null;
   let isFirstObject = true;
   options.onProgress?.(0.1);
@@ -566,7 +589,38 @@ export function digitize(
       builder.setRole('top');
       builder.jumpTo(embroideryObject.startPoint.x, embroideryObject.startPoint.y);
     }
-    generateObject(builder, path, embroideryObject, addWarning);
+    // The builtin builder suppresses near-zero moves. Include the incoming
+    // point so a change of predecessor cannot suppress or introduce a jump.
+    const key = cache && JSON.stringify([engine, builder.currentPoint, path.id, path.name,
+      path.rings, path.openContours, embroideryObject.stitchType, embroideryObject.parameters]);
+    const prior = key && cache?.get(embroideryObject.id, key);
+    const start = builder.stitchCount;
+    const localWarnings: string[] = [];
+    if (prior) {
+      builder.setSourceObject(path.id);
+      for (const stitch of prior.stitches) {
+        builder.setRole(stitch.role);
+        if (stitch.kind === 'trim') builder.trim();
+        else if (stitch.kind === 'jump') builder.jumpTo(stitch.x, stitch.y);
+        else builder.stitchTo(stitch.x, stitch.y);
+      }
+      builder.setRole('top');
+      prior.warnings.forEach(addWarning);
+      reused++;
+    } else {
+      generateObject(builder, path, embroideryObject, warning => {
+        localWarnings.push(warning);
+        addWarning(warning);
+      });
+    }
+    const count = builder.stitchCount - start;
+    if (key && count > 0) {
+      const cost = count + path.rings.reduce((sum, ring) => sum + ring.length, 0);
+      if (cost <= remaining) {
+        remaining -= cost;
+        nextRuns.set(embroideryObject.id, prior || { key, stitches: builder.copySince(start), warnings: localWarnings });
+      }
+    }
     if (embroideryObject.endPoint) {
       builder.setRole('top');
       builder.jumpTo(embroideryObject.endPoint.x, embroideryObject.endPoint.y);
@@ -595,6 +649,7 @@ export function digitize(
   throwIfAborted(options.signal);
   builder.end();
   const stitchDocument = builder.finish(Date.now() - started);
+  cache?.publish(nextRuns, reused);
   const totalStitches = stitchDocument.statistics.total;
   if (totalStitches > 250_000) {
     addWarning(`Stitch count ${totalStitches} exceeds the soft limit of 250000; consider simplifying the design.`);

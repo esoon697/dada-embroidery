@@ -3,10 +3,13 @@ import {
   base64ToBytes,
   bytesToBase64,
   redactAiSecrets,
+  requestBaseImage,
+  requestIntent,
   validateAiProviderRequest,
   type AiExecutionContext,
   type AiGenerationRequest,
   type AiGenerationResult,
+  type AiOutputSize,
   type AiProvider,
   type AiProviderCapabilities,
   type AiValidationResult,
@@ -23,6 +26,12 @@ export type OpenAiImageProviderOptions = {
   fetchImpl?: typeof fetch;
 };
 
+const SUPPORTED_SIZES: AiOutputSize[] = [
+  { widthPx: 1024, heightPx: 1024 },
+  { widthPx: 1536, heightPx: 1024 },
+  { widthPx: 1024, heightPx: 1536 },
+];
+
 const CAPABILITIES: AiProviderCapabilities = {
   textToImage: true,
   imageToImage: true,
@@ -34,6 +43,10 @@ const CAPABILITIES: AiProviderCapabilities = {
   supportsBatch: true,
   supportsCancellation: true,
   supportedFormats: ['png', 'webp', 'jpeg', 'jpg'],
+  supportsReferenceImages: false,
+  supportsMask: true,
+  supportsTransparentBackground: false,
+  supportedOutputSizes: SUPPORTED_SIZES,
 };
 
 function endpointBase(endpoint: string): string {
@@ -89,9 +102,27 @@ function providerErrorFromResponse(status: number, body: string, apiKey?: string
   return new AiProviderError(code, `AI 图像 Provider HTTP ${status}: ${safeBody}`, { retryable, status });
 }
 
+function nearestSupportedSize(widthPx: number, heightPx: number): AiOutputSize {
+  const targetRatio = widthPx / heightPx;
+  let best = SUPPORTED_SIZES[0]!;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const size of SUPPORTED_SIZES) {
+    const score = Math.abs(Math.log(size.widthPx / size.heightPx / targetRatio)) * 10;
+    if (score < bestScore) {
+      best = size;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 function sizeFor(request: AiGenerationRequest): string | undefined {
-  if (!request.width || !request.height) return undefined;
-  return `${Math.round(request.width)}x${Math.round(request.height)}`;
+  const wanted =
+    request.outputSize ??
+    (request.width && request.height ? { widthPx: request.width, heightPx: request.height } : undefined);
+  if (!wanted) return undefined;
+  const nearest = nearestSupportedSize(wanted.widthPx, wanted.heightPx);
+  return `${nearest.widthPx}x${nearest.heightPx}`;
 }
 
 /**
@@ -128,7 +159,8 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
       try {
         let response: Response;
         const size = sizeFor(request);
-        if (request.mode === 'text-to-image') {
+        const intent = requestIntent(request);
+        if (intent === 'text-to-image') {
           headers['content-type'] = 'application/json';
           response = await fetchImpl(generationsEndpoint(options.endpoint), {
             method: 'POST',
@@ -143,8 +175,8 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
             signal: controller.signal,
           });
         } else {
-          const reference = request.referenceAssets?.[0];
-          if (!reference) throw new AiProviderError('reference-required', '图像编辑模式需要至少一张参考图。');
+          const reference = requestBaseImage(request);
+          if (!reference) throw new AiProviderError('reference-required', '图像编辑需要一张底图。');
           if (typeof FormData === 'undefined' || typeof Blob === 'undefined') {
             throw new AiProviderError('unsupported-runtime', '当前运行时缺少 multipart/form-data 支持。');
           }
@@ -154,11 +186,17 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
           form.append('n', '1');
           form.append('response_format', 'b64_json');
           if (size) form.append('size', size);
-          const sourceBytes = base64ToBytes(reference.dataBase64);
-          const bytes = new Uint8Array(sourceBytes.byteLength);
-          bytes.set(sourceBytes);
-          const blob = new Blob([bytes.buffer], { type: reference.mime || 'image/png' });
-          form.append('image', blob, reference.fileName ?? `reference-${reference.assetId}.png`);
+          const appendImage = (field: string, image: NonNullable<typeof reference>, fallbackName: string): void => {
+            const sourceBytes = base64ToBytes(image.dataBase64);
+            const bytes = new Uint8Array(sourceBytes.byteLength);
+            bytes.set(sourceBytes);
+            const blob = new Blob([bytes.buffer], { type: image.mime || 'image/png' });
+            form.append(field, blob, image.fileName ?? fallbackName);
+          };
+          appendImage('image', reference, `base-${reference.assetId}.png`);
+          if (request.mask && provider.capabilities.supportsMask) {
+            appendImage('mask', request.mask, `mask-${request.mask.assetId}.png`);
+          }
           response = await fetchImpl(editsEndpoint(options.endpoint), {
             method: 'POST',
             headers,

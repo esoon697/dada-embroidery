@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F6-unsupported-density",
+  "engine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "valid": false,
+  "validation": {
+    "ok": false,
+    "issues": [
+      {
+        "code": "unsupported-density",
+        "severity": "error",
+        "message": "Density 5 mm is outside 0.15–2 mm.",
+        "objectId": "emb_f6_orange"
+      }
+    ]
+  }
+}

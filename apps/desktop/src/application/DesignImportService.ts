@@ -27,6 +27,7 @@ import type {
   TraceImagePayload,
 } from '../shared/contracts';
 import { embroideryForObjects } from '../lib/starter';
+import { clearRawMachinePlanForVectorDesign } from './RawMachineService';
 
 export const IMAGE_LIMITS = {
   maxBase64Length: 60_000_000,
@@ -40,7 +41,7 @@ export function clampNumber(value: unknown, fallback: number, min: number, max: 
   return Math.min(max, Math.max(min, parsed));
 }
 
-export function validateImageSource(source: ImageSourcePayload): void {
+export function validateImageSource(source: Pick<ImageSourcePayload, 'mime' | 'dataBase64'>): void {
   if (!source || typeof source !== 'object') throw new Error('图片来源缺失，请重新选择图片。');
   if (typeof source.dataBase64 !== 'string' || source.dataBase64.length === 0) {
     throw new Error('图片数据为空，请重新选择图片。');
@@ -62,7 +63,7 @@ export function normalizeTraceOptions(raw: Partial<ImageTraceOptions> | undefine
     backgroundTolerance: clampNumber(source.backgroundTolerance, 18, 0, 120),
     marginMm: clampNumber(source.marginMm, 5, 0, 30),
     scalePercent: clampNumber(source.scalePercent, 100, 10, 100),
-    detail: clampNumber(source.detail, 60, 0, 100),
+    detail: clampNumber(source.detail, 80, 0, 100),
     ignoreSpecksMm: clampNumber(source.ignoreSpecksMm, 1, 0, 20),
     useBrotherColors: source.useBrotherColors === true,
     thinLinesToStitches: source.thinLinesToStitches === true,
@@ -115,17 +116,23 @@ export function traceRasterImage(input: {
     canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
     canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
     maxColors: options.maxColors,
+    colorNames: index => '区域 ' + (index + 1),
     marginMm: options.marginMm,
     scalePercent: options.scalePercent,
     crop: options.crop,
     ...(options.thinLinesToStitches ? { minAreaPx: 1 } : {}),
-    simplifyTolerancePx: 0.15 + ((100 - (options.detail ?? 60)) / 100) * 2.1,
+    simplifyTolerancePx: 0.15 + ((100 - (options.detail ?? 80)) / 100) * 2.1,
     quantize: {
       removeBackground: options.removeBackground,
       backgroundTolerance: options.backgroundTolerance,
     },
   });
-  const warnings = [...traced.warnings];
+  const warnings = traced.warnings.flatMap(message => {
+    if (message.startsWith('Crop applied') || message.startsWith('Palette reduced')) return [];
+    if (message.startsWith('No opaque pixels')) return ['去除背景后没有剩余色块。'];
+    if (message.startsWith('Quantization produced')) return ['所有分区都小于最小面积。'];
+    return [message];
+  });
   let objects = traced.objects;
   const ignoreSpecks = options.ignoreSpecksMm ?? 1;
   if (ignoreSpecks > 0) {
@@ -134,7 +141,7 @@ export function traceRasterImage(input: {
       return Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) >= ignoreSpecks;
     });
     if (kept.length !== objects.length) {
-      warnings.push(`Ignored ${objects.length - kept.length} speck region(s) smaller than ${ignoreSpecks} mm.`);
+      warnings.push(`已过滤 ${objects.length - kept.length} 个小于 ${ignoreSpecks} mm 的杂点。`);
     }
     objects = kept;
   }
@@ -262,6 +269,7 @@ export function applyDesignObjects(
     draft.design.objects.push(reference);
   }
   draft.design.metadata.modifiedAt = new Date().toISOString();
+  clearRawMachinePlanForVectorDesign(draft);
   return { project: draft, placedIds: placed.map((object) => object.id), strategy };
 }
 

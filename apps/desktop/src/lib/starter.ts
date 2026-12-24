@@ -210,7 +210,7 @@ export function embroideryForObjects(
   return created;
 }
 
-function nearestThreadId(hex: string, palette: { id: string; hex: string }[]): string {
+export function nearestThreadId(hex: string, palette: { id: string; hex: string }[]): string {
   const parse = (value: string): { r: number; g: number; b: number } => {
     const clean = value.replace('#', '');
     const expanded = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;

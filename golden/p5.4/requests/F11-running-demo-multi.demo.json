@@ -1,0 +1,160 @@
+{
+  "protocolVersion": 1,
+  "type": "demo",
+  "requestId": "golden_F11-running-demo-multi",
+  "input": {
+    "inputDigest": "d9773ecf7299487e",
+    "snapshot": {
+      "hashVersion": 2,
+      "engine": {
+        "id": "aemb-engine",
+        "version": "0.1.0"
+      },
+      "canvas": {
+        "widthMm": 120,
+        "heightMm": 120
+      },
+      "fabric": {
+        "id": "fabric_cotton_woven",
+        "name": "Cotton woven (default)",
+        "maxStitchLengthMm": 7,
+        "defaultPullCompensationMm": 0.2,
+        "notes": "Medium stable woven; 40 weight thread, 75/11 needle."
+      },
+      "objects": [
+        {
+          "embroideryObjectId": "emb_demo_a",
+          "designObjectId": "obj_demo_a",
+          "sequence": 0,
+          "zOrder": 0,
+          "stitchType": "running",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "rings": [
+            [
+              [
+                15,
+                15
+              ],
+              [
+                35,
+                25
+              ],
+              [
+                55,
+                15
+              ]
+            ]
+          ],
+          "openContours": true,
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        },
+        {
+          "embroideryObjectId": "emb_demo_b",
+          "designObjectId": "obj_demo_b",
+          "sequence": 1,
+          "zOrder": 1,
+          "stitchType": "running",
+          "threadColorId": "th_red",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "rings": [
+            [
+              [
+                60,
+                40
+              ],
+              [
+                80,
+                40
+              ],
+              [
+                80,
+                60
+              ],
+              [
+                60,
+                60
+              ]
+            ]
+          ],
+          "startPoint": {
+            "x": 55,
+            "y": 40
+          },
+          "endPoint": {
+            "x": 110,
+            "y": 90
+          },
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": true
+        },
+        {
+          "embroideryObjectId": "emb_demo_c",
+          "designObjectId": "obj_demo_c",
+          "sequence": 2,
+          "zOrder": 2,
+          "stitchType": "running",
+          "threadColorId": "th_blue",
+          "parameters": {
+            "densityMm": 0.4,
+            "angleDeg": 45,
+            "underlay": "none",
+            "pullCompensationMm": 0,
+            "maxStitchLengthMm": 7,
+            "minStitchLengthMm": 0.6,
+            "satinSpacingMm": 0.45,
+            "satinLeanDeg": 0,
+            "runningStitchLengthMm": 2
+          },
+          "rings": [
+            [
+              [
+                20,
+                70
+              ],
+              [
+                50,
+                80
+              ],
+              [
+                90,
+                70
+              ]
+            ]
+          ],
+          "openContours": true,
+          "startPoint": null,
+          "endPoint": null,
+          "trimBefore": true,
+          "trimAfter": false,
+          "stopAfter": false
+        }
+      ]
+    }
+  }
+}

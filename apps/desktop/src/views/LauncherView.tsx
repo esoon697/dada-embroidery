@@ -1,158 +1,209 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useWorkspace } from '../state/workspace';
-import { Badge, Button, EmptyState, Panel, SelectField } from '../components/Controls';
+import { Button } from '../components/Controls';
 import { Icon } from '../components/Icons';
-import { formatNumber } from '../lib/format';
+import type { RecentEntry, ImageSourcePayload } from '../shared/contracts';
+import { ModelSetupDialog } from '../components/ModelSetupDialog';
+import { Badges, examples } from '../components/artwork/PromptExamples';
+import { badgeArtwork, readArtwork } from '../lib/localFile';
 
-type Preset = 'square100' | 'bib120' | 'pillow' | 'hoop200';
+const SOURCE_LABEL: Record<string, string> = { ai: 'AI 创作', import: '导入', blank: '空白' };
 
-const PRESETS: Record<Preset, { label: string; widthMm: number; heightMm: number; name: string }> = {
-  square100: { label: '100 × 100 mm 方巾', widthMm: 100, heightMm: 100, name: '方巾项目' },
-  bib120: { label: '120 × 120 mm 围兜', widthMm: 120, heightMm: 120, name: '围兜项目' },
-  pillow: { label: '180 × 130 mm 枕套', widthMm: 180, heightMm: 130, name: '枕套项目' },
-  hoop200: { label: '200 × 200 mm 大绷', widthMm: 200, heightMm: 200, name: '大绷项目' },
-};
+function recentMeta(entry: RecentEntry): string {
+  const parts: string[] = [];
+  if (entry.widthMm && entry.heightMm) parts.push(`${entry.widthMm}×${entry.heightMm} mm`);
+  if (typeof entry.objectCount === 'number') parts.push(`${entry.objectCount} 个对象`);
+  if (entry.sourceLabel) parts.push(SOURCE_LABEL[entry.sourceLabel] ?? '项目');
+  return parts.join(' · ') || '项目';
+}
 
-export function LauncherView(): JSX.Element {
-  const state = useWorkspace();
-  const { recent, appInfo, busy, project, dirty } = state;
-  const [preset, setPreset] = useState<Preset>('bib120');
-  const [creating, setCreating] = useState(false);
+function recentStatus(entry: RecentEntry): string {
+  if (entry.missing) return '文件已移动或删除';
+  if (typeof entry.hasPlan === 'boolean') return entry.hasPlan ? '已生成针迹' : '待制版';
+  return '';
+}
 
-  const create = async (withStarter: boolean) => {
-    const config = PRESETS[preset];
-    setCreating(true);
-    try {
-      await state.actions.createProject(
-        { name: config.name, widthMm: config.widthMm, heightMm: config.heightMm },
-        withStarter,
-      );
-    } finally {
-      setCreating(false);
-    }
-  };
-
+function RecentThumb({ entry }: { entry: RecentEntry }): JSX.Element {
+  if (entry.thumbnailDataUrl) {
+    return <img src={entry.thumbnailDataUrl} alt="" className="home-thumb-img" />;
+  }
   return (
-    <div className="launcher">
-      <header className="launcher-top">
-        <div className="brand">
-          <span className="brand-mark">
-            <Icon name="needle" size={20} />
-          </span>
+    <span className="home-thumb-placeholder">
+      <Icon name="image" size={22} />
+      {entry.widthMm && entry.heightMm ? <small>{entry.widthMm}×{entry.heightMm}</small> : null}
+    </span>
+  );
+}
+
+export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
+  const state = useWorkspace();
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="modal modal--compact" role="dialog" aria-modal="true" aria-label="帮助" data-testid="help-dialog">
+        <header className="modal-head">
           <div>
-            <strong>AI Embroidery</strong>
-            <small>Studio {appInfo?.version ?? '0.2.0'} · 统一刺绣编辑工作台</small>
+            <h3>帮助</h3>
           </div>
-        </div>
-        <Badge tone={appInfo?.aiConfigured ? 'ok' : 'neutral'}>
-          {appInfo?.aiConfigured ? appInfo.aiModel ?? 'AI 已配置' : '离线合成演示'}
-        </Badge>
-      </header>
-
-      <section className="launcher-hero">
-        <span className="eyebrow">一个画布 · 形状 / 绣线 / 针迹线</span>
-        <h1>选好图片，直接进入编辑画布</h1>
-        <p>
-          一个“导入文件”入口自动识别格式：普通图片先进入“描摹图像”预处理弹窗，确认后直接置入；SVG 与 DST / PES / PEC / EXP / JEF 直接进入画布并转为可编辑对象。顶部在“形状 / 绣线 / 针迹线”之间切换，点选对象即出现快捷工具栏，改颜色、针法或形状都会直接作用到同一对象；需要时点击“生成针迹”，在同一画布回放并定位问题。
-        </p>
-        <div className="launcher-hero-actions">
-          <Button variant="gold" size="lg" onClick={() => void create(true)} disabled={creating || busy !== null}>
-            <Icon name="sparkles" /> 新建示例项目
-          </Button>
-          <Button variant="secondary" size="lg" onClick={() => void state.actions.openProject()} disabled={busy !== null}>
-            <Icon name="folder" /> 打开已有项目
-          </Button>
-        </div>
-        {dirty && project.design.objects.length > 0 ? (
-          <div className="inline-warning">
-            <Icon name="alert" />
-            <span>当前有未保存项目「{project.design.metadata.name}」，新建/打开前会先确认。</span>
-            <Button size="sm" variant="secondary" onClick={() => state.actions.enterWorkbench()}>
-              继续当前项目
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
+            <Icon name="cross" />
+          </button>
+        </header>
+        <div className="modal-body">
+          <div className="home-help-list">
+            <div><strong>创建图案</strong><span>用 AI 生图、导入文件，或在空白画布上直接绘制。</span></div>
+            <div><strong>预处理</strong><span>自动试算绣效，调整颜色和细节，满意后点「采用绣版」。</span></div>
+            <div><strong>制版与导出</strong><span>切换到「针迹」精修或播放，点击「质检」定位问题，通过检查后导出 DST。</span></div>
+            <div><strong>快捷键</strong><span>Ctrl+S 保存 · Ctrl+Z 撤销 · Ctrl+Enter 提交 · Space 播放针迹。</span></div>
+          </div>
+          <div className="home-help-footer">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onClose();
+                void state.actions.createProject({ name: '示例项目', widthMm: 120, heightMm: 120 }, true);
+              }}
+            >
+              加载示例模板
             </Button>
           </div>
-        ) : null}
-      </section>
-
-      <div className="launcher-grid">
-        <Panel title="新建项目" subtitle="先选画布，再决定从空白或示例开始">
-          <div className="stack">
-            <SelectField<Preset>
-              label="画布尺寸"
-              value={preset}
-              options={(Object.keys(PRESETS) as Preset[]).map((value) => ({
-                value,
-                label: PRESETS[value].label,
-              }))}
-              onChange={setPreset}
-            />
-            <div className="button-row">
-              <Button variant="gold" onClick={() => void create(true)} disabled={creating || busy !== null}>
-                <Icon name="sparkles" /> 示例图案
-              </Button>
-              <Button variant="secondary" onClick={() => void create(false)} disabled={creating || busy !== null}>
-                <Icon name="plus" /> 空白画布
-              </Button>
-            </div>
-            <p className="muted small">
-              示例项目会生成 5 个可编辑对象（心形、星形、叶片、圆点、枝干），并自动匹配针法与线色。打开后直接进入编辑工作台。
-            </p>
-          </div>
-        </Panel>
-
-        <Panel
-          title="最近打开"
-          subtitle="文件路径来自本地记录"
-          actions={
-            <Button size="sm" variant="ghost" onClick={() => void state.actions.openProject()} disabled={busy !== null}>
-              浏览…
-            </Button>
-          }
-        >
-          {recent.length === 0 ? (
-            <EmptyState title="还没有最近项目" description="新建或打开项目后会出现在这里。" />
-          ) : (
-            <ul className="recent-list">
-              {recent.map((entry) => (
-                <li key={entry.filePath}>
-                  <button type="button" className="recent-main" onClick={() => void state.actions.openRecent(entry.filePath)}>
-                    <Icon name="file" />
-                    <span className="recent-name">{entry.name}</span>
-                    <span className="recent-path ellipsis">{entry.filePath}</span>
-                  </button>
-                  <span className="recent-time">{new Date(entry.modifiedAt).toLocaleString('zh-CN')}</span>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="从列表移除"
-                    onClick={() => void state.actions.removeRecent(entry.filePath)}
-                  >
-                    <Icon name="cross" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel title="一个画布，三种视图" subtitle="不再分图案/制版工作区，对象始终是同一份">
-          <ol className="launcher-flow-list">
-            <li><strong>形状 / 绣线</strong><span>选中对象出现快捷工具栏，直接改对象颜色、针法、显隐、锁定、翻转、复制；改色同步到绣线</span></li>
-            <li><strong>针迹线</strong><span>在同一画布回放当前针迹、显示问题标记与时间轴；过期针迹保留作对照并锁定回放</span></li>
-            <li><strong>统一导入</strong><span>图片进入描摹预处理（颜色、宽度、细节、杂点、Brother 线色）；SVG 与 DST/PES/PEC/EXP/JEF 直接进入画布</span></li>
-            <li><strong>生成针迹与导出</strong><span>右侧单一主操作“生成/更新针迹”并自动质检；顶栏导出 DST 弹窗负责门禁与回读</span></li>
-          </ol>
-          <p className="muted small">
-            当前引擎：{appInfo?.engine.displayName ?? 'builtin-digitizer'} v{appInfo?.engine.version ?? '0.2.0'}；格式：
-            {appInfo?.engine.exportFormats.join(' / ') ?? 'dst'}；项目文件语言：schema v{Number(appInfo?.version?.startsWith('0.2') ? 2 : 2)}。
-          </p>
-        </Panel>
+        </div>
       </div>
-
-      <footer className="launcher-footer">
-        <span>对象 {formatNumber(project.design.objects.length)} · 针迹 {formatNumber(project.stitches.length)}</span>
-        <span>项目内单一编辑画布，页面级跳转 0 次</span>
-      </footer>
     </div>
   );
+}
+
+export function LauncherView(): JSX.Element {
+  const { recent, busy, project, dirty, actions, aiProviderStatus, aiSelectedProviderId } = useWorkspace();
+  const [prompt, setPrompt] = useState('');
+  const [reference, setReference] = useState<ImageSourcePayload>();
+  const [modelDialogOpen, setModelDialogOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const badges = useRef<HTMLDivElement>(null);
+  const disabled = busy !== null || loading;
+  const providers = aiProviderStatus?.providers.filter(p => p.configured &&
+    (reference ? p.capabilities.imageEdit : p.capabilities.textToImage)) ?? [];
+  const provider = providers.find(p => p.id === aiSelectedProviderId) ?? providers.find(p => !p.synthetic) ?? providers[0];
+  const example = examples.find(e => e.prompt === prompt.trim());
+  const options = (name: string) => ({ name: name.trim().slice(0, 40) || '未命名设计', widthMm: 120, heightMm: 120 });
+  const start = () => {
+    if (disabled) return;
+    void actions.startNewProject(options(example?.name || prompt.split(/[，。\n]/)[0]!.slice(0, 18)), 'ai',
+      { prompt: prompt.trim(), providerId: provider?.id, reference });
+  };
+  const load = async (file: File, asReference = false) => {
+    if (disabled) return;
+    setLoading(true);
+    try {
+      if (!asReference && /\.aemb$/i.test(file.name)) {
+        await actions.openProject(file);
+        return;
+      }
+      const picked = await readArtwork(file);
+      if (asReference) {
+        if (picked.kind !== 'image') throw new Error('请选择 PNG、JPEG、WebP 或 BMP 图片作为参考。');
+        setReference(picked);
+        input.current?.focus();
+      } else await actions.startNewProject(options(file.name.replace(/\.[^.]+$/, '')), 'import', { picked });
+    } catch (error) {
+      actions.notify('error', (error as Error).message);
+    } finally { setLoading(false); }
+  };
+  const localExample = async () => {
+    const chosen = example ?? examples[1]!;
+    const svg = badges.current?.querySelector<SVGSVGElement>('[data-testid="example-' + chosen.key + '"] svg');
+    if (!svg || disabled) return;
+    setLoading(true);
+    try {
+      const picked = await badgeArtwork(svg, chosen.name);
+      await actions.startNewProject(options(chosen.name), 'import', { picked });
+    } catch { actions.notify('error', '示例读取失败，请重试。'); }
+    finally { setLoading(false); }
+  };
+
+  return <div className={'home' + (dragging ? ' is-dragging' : '')} data-testid="launcher"
+    onDragOver={event => { event.preventDefault(); setDragging(true); }}
+    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+    onDrop={event => {
+      event.preventDefault();
+      setDragging(false);
+      const file = event.dataTransfer.files[0];
+      if (file && !modelDialogOpen) void load(file);
+    }}>
+    <header className="home-header">
+      <div className="home-brand">
+        <svg width="37" height="37" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <circle cx="20" cy="20" r="18" stroke="currentColor" strokeDasharray="2.6 2"/>
+          <path d="M8 28Q23 19 29 9C33 7 32 12 29 13L12 26M29 11C21 2 7 12 13 18S34 21 28 29Q22 35 14 29" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+        </svg>
+        AI Embroidery
+      </div>
+      <div className="home-links">
+        <Button variant="ghost" disabled={disabled} onClick={() => void actions.openProject()}><Icon name="folder"/>打开项目</Button>
+        <Button variant="ghost" onClick={() => setModelDialogOpen(true)}><Icon name="settings"/>设置</Button>
+        <Button variant="ghost" onClick={() => window.dispatchEvent(new Event('aemb:help'))}><Icon name="info"/>帮助</Button>
+      </div>
+    </header>
+    <main className="home-content">
+      {dirty && <button className="home-resume" onClick={actions.enterWorkbench}>继续编辑「{project.design.metadata.name}」 · 未保存</button>}
+      <section className="home-create" aria-label="开始新设计">
+        <h1>今天想绣点什么？</h1>
+        <div className="home-composer">
+          <textarea aria-label="描述刺绣图案" data-testid="home-prompt" value={prompt} ref={input}
+            placeholder={reference ? '想对参考图做哪些修改？' : '描述你的图案，比如一束系着蝴蝶结的春日小花…'}
+            onChange={event => setPrompt(event.target.value)}
+            onKeyDown={event => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); start(); }
+            }}/>
+          <div className="home-compose-actions">
+            <input ref={picker} type="file" hidden accept=".jpg,.jpeg,.png,.bmp,.webp" onChange={event => {
+              const file = event.target.files?.[0];
+              if (file) void load(file, true);
+              event.target.value = '';
+            }}/>
+            {reference ? <button className="home-reference" title="移除参考图" onClick={() => setReference(undefined)}>
+              <img src={'data:' + reference.mime + ';base64,' + reference.dataBase64} alt="参考图"/>
+              <span className="ellipsis">{reference.fileName}</span><Icon name="cross"/>
+            </button> : <Button variant="ghost" disabled={disabled} onClick={() => picker.current?.click()}><Icon name="plus"/>添加参考图</Button>}
+            <span className="home-model">{!provider ? '未配置图像模型' : provider.synthetic ? '演示模式' : 'AI 已就绪'}</span>
+            <Button size="lg" disabled={disabled} variant="gold" onClick={start} data-testid="home-start-ai">
+              开始创作 <Icon name="arrowRight" size={18}/>
+            </Button>
+          </div>
+        </div>
+        <div className="home-shortcuts">
+          <button data-testid="home-start-import" disabled={disabled} onClick={() => void actions.startNewProject(options(''), 'import')}>
+            <Icon name="image" size={17}/> 导入文件
+          </button>
+          <i/>
+          <button data-testid="home-start-blank" disabled={disabled} onClick={() => void actions.startNewProject(options(''), 'blank')}>
+            <Icon name="pen" size={17}/> 空白画布
+          </button>
+        </div>
+        <div className="home-examples" ref={badges}>
+          <Badges onChoose={value => { setPrompt(value); input.current?.focus(); }}/>
+          <button className="example-open" disabled={disabled} onClick={() => void localExample()} data-testid="home-local-example">
+            用「{example?.name ?? examples[1]!.name}」体验本地制版 <Icon name="chevronRight" size={14}/>
+          </button>
+        </div>
+      </section>
+      <section className="home-recent" aria-label="最近作品">
+        <h2>最近作品</h2>
+        {recent.length === 0 ? <div className="home-hint"><Icon name="folder" size={20}/>保存后的作品会显示在这里，也可以直接拖入图片、绣花文件或项目。</div> :
+          <div className="home-gallery">{recent.map(entry => <article key={entry.filePath}>
+            <button disabled={disabled || entry.missing} onClick={() => void actions.openRecent(entry.filePath)}>
+              <span className="home-thumb"><RecentThumb entry={entry}/></span>
+              <strong className="ellipsis">{entry.name}</strong>
+              <small>{entry.missing ? recentStatus(entry) : recentMeta(entry) + ' · ' + new Date(entry.modifiedAt).toLocaleDateString('zh-CN')}</small>
+            </button>
+            <button className="home-remove" aria-label="从最近作品移除" onClick={() => void actions.removeRecent(entry.filePath)}><Icon name="cross" size={14}/></button>
+          </article>)}</div>}
+      </section>
+    </main>
+    {dragging && <div className="home-drop">松开以打开文件</div>}
+    {modelDialogOpen && <ModelSetupDialog onClose={() => setModelDialogOpen(false)}/>}
+  </div>;
 }

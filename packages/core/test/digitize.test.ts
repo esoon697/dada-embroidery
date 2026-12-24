@@ -88,13 +88,37 @@ describe('quality checks', () => {
       embroidery: scene.embroidery,
       stitches: result.stitches,
       colorBlocks: result.colorBlocks,
+      engine: { id: 'builtin-digitizer', version: '0.2.0' },
       checkDeterminism: true,
+      determinismRerun: {
+        stitches: result.stitches,
+        fingerprint: result.meta.fingerprint,
+        engine: { id: 'builtin-digitizer', version: '0.2.0' },
+      },
     });
     const byId = new Map(report.checks.map((check) => [check.id, check]));
     expect(byId.get('stitches-present')!.status).toBe('pass');
     expect(byId.get('determinism')!.status).toBe('pass');
     expect(byId.get('dst-roundtrip')!.status).toBe('pass');
+    expect(report.engine).toEqual({ id: 'builtin-digitizer', version: '0.2.0' });
     expect(report.checks.every((check) => check.status !== 'fail')).toBe(true);
+    expect(report.passed).toBe(true);
+  });
+
+  it('skips determinism with an info check when no same-engine rerun is supplied', () => {
+    const scene = buildScene({ densityMm: 0.4 });
+    const result = digitize({ design: scene.design, embroidery: scene.embroidery });
+    const report = runQualityChecks({
+      design: scene.design,
+      embroidery: scene.embroidery,
+      stitches: result.stitches,
+      colorBlocks: result.colorBlocks,
+      engine: { id: 'builtin-digitizer', version: '0.2.0' },
+      checkDeterminism: true,
+    });
+    const determinism = report.checks.find((check) => check.id === 'determinism')!;
+    expect(determinism.status).toBe('info');
+    expect(determinism.metrics?.skipped).toBe(true);
     expect(report.passed).toBe(true);
   });
 
@@ -151,8 +175,14 @@ describe('quality checks', () => {
       embroidery: scene.embroidery,
       stitches: result.stitches,
       colorBlocks: result.colorBlocks,
+      engine: { id: 'builtin-digitizer', version: '0.2.0' },
       checkDeterminism: true,
       expectedFingerprint: 'stale-fingerprint',
+      determinismRerun: {
+        stitches: result.stitches,
+        fingerprint: result.meta.fingerprint,
+        engine: { id: 'builtin-digitizer', version: '0.2.0' },
+      },
     });
     const determinism = report.checks.find((check) => check.id === 'determinism')!;
     expect(determinism.status).toBe('fail');

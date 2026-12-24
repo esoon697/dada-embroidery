@@ -13,6 +13,50 @@ import {
 
 export const MAX_HISTORY_VERSIONS = 60;
 
+// Plan rows contain only primitive fields. Core edits publish replacement
+// arrays, so lock rows once before sharing them across design-only commits.
+// Track our own seals: Object.isFrozen(array) alone says nothing about rows.
+const sealedRows = new WeakSet<object>();
+
+function sharePlanRows<T extends object>(rows: T[]): T[] {
+  if (!sealedRows.has(rows)) {
+    for (const row of rows) Object.freeze(row);
+    Object.freeze(rows);
+    sealedRows.add(rows);
+  }
+  return rows;
+}
+
+function copyStitchState(project: ProjectSnapshot): Pick<ProjectSnapshot, 'stitchEditing' | 'stitches' | 'colorBlocks'> {
+  const editing = project.stitchEditing;
+  // Older projects can carry standalone mutable stitches without an edit layer.
+  if (!editing) return {
+    stitches: structuredClone(project.stitches),
+    colorBlocks: structuredClone(project.colorBlocks),
+  };
+  const { basePlan, finalDocument, editLayer } = editing;
+  return {
+    stitches: project.stitches === finalDocument.stitches
+      ? sharePlanRows(finalDocument.stitches) : structuredClone(project.stitches),
+    colorBlocks: project.colorBlocks === finalDocument.colorBlocks
+      ? sharePlanRows(finalDocument.colorBlocks) : structuredClone(project.colorBlocks),
+    stitchEditing: {
+      ...editing,
+      basePlan: {
+        ...basePlan, engine: { ...basePlan.engine },
+        stitches: sharePlanRows(basePlan.stitches),
+        colorBlocks: sharePlanRows(basePlan.colorBlocks),
+      },
+      editLayer: structuredClone(editLayer),
+      finalDocument: {
+        ...finalDocument, statistics: structuredClone(finalDocument.statistics),
+        stitches: sharePlanRows(finalDocument.stitches),
+        colorBlocks: sharePlanRows(finalDocument.colorBlocks),
+      },
+    },
+  };
+}
+
 /** Clone project structure while reusing immutable asset payloads by reference. */
 export function cloneProjectLight(project: ProjectSnapshot): ProjectSnapshot {
   const design: DesignDocument = {
@@ -33,13 +77,11 @@ export function cloneProjectLight(project: ProjectSnapshot): ProjectSnapshot {
     manifest: { ...project.manifest },
     design,
     embroidery,
-    stitches: structuredClone(project.stitches),
-    colorBlocks: structuredClone(project.colorBlocks),
+    ...copyStitchState(project),
     reports: project.reports.map((entry) => ({ ...entry })),
     ...(project.versions ? { versions: project.versions.map((entry) => ({ ...entry })) } : {}),
     // Machine documents are immutable; share the document objects and only copy the id map.
     ...(project.machineDocuments ? { machineDocuments: { ...project.machineDocuments } } : {}),
-    ...(project.stitchEditing ? { stitchEditing: structuredClone(project.stitchEditing) } : {}),
     ...(project.aiWorkspace ? { aiWorkspace: structuredClone(project.aiWorkspace) } : {}),
     ...(project.runtime
       ? {
@@ -66,11 +108,9 @@ export function createLightweightSnapshot(project: ProjectSnapshot): ProjectSnap
     manifest: { ...project.manifest },
     design,
     embroidery: structuredClone(project.embroidery),
-    stitches: structuredClone(project.stitches),
-    colorBlocks: structuredClone(project.colorBlocks),
+    ...copyStitchState(project),
     reports: project.reports.map((entry) => ({ ...entry })),
     ...(project.machineDocuments ? { machineDocuments: { ...project.machineDocuments } } : {}),
-    ...(project.stitchEditing ? { stitchEditing: structuredClone(project.stitchEditing) } : {}),
     ...(project.aiWorkspace ? { aiWorkspace: structuredClone(project.aiWorkspace) } : {}),
     ...(project.runtime
       ? {
@@ -93,15 +133,17 @@ export function restoreLightweightSnapshot(
   options: { keepVersionsFrom?: ProjectSnapshot['versions'] } = {},
 ): { project: ProjectSnapshot; missingAssetIds: string[] } {
   const catalog = currentAssets instanceof AssetStore ? currentAssets.toDesignAssets() : currentAssets;
-  const design = mergeDesignAssetPayloads(snapshot.design, catalog);
+  const design = mergeDesignAssetPayloads(structuredClone(snapshot.design), catalog);
   const missingAssetIds = Object.keys(design.assets).filter((id) => design.assets[id]?.dataBase64 === undefined);
   return {
     project: {
       ...snapshot,
+      manifest: { ...snapshot.manifest },
+      ...(snapshot.aiWorkspace ? { aiWorkspace: structuredClone(snapshot.aiWorkspace) } : {}),
+      ...(snapshot.machineDocuments ? { machineDocuments: { ...snapshot.machineDocuments } } : {}),
       design,
       embroidery: structuredClone(snapshot.embroidery),
-      stitches: structuredClone(snapshot.stitches),
-      colorBlocks: structuredClone(snapshot.colorBlocks),
+      ...copyStitchState(snapshot),
       reports: snapshot.reports.map((entry) => ({ ...entry })),
       ...(options.keepVersionsFrom ? { versions: options.keepVersionsFrom } : {}),
       ...(snapshot.runtime ? { runtime: structuredClone(snapshot.runtime) } : {}),
@@ -139,7 +181,7 @@ export function restoreProjectVersion(
   currentAssets: AssetStore | Record<string, Asset>,
 ): { design: DesignDocument; embroidery: EmbroideryDocument; missingAssetIds: string[] } {
   const catalog = currentAssets instanceof AssetStore ? currentAssets.toDesignAssets() : currentAssets;
-  const design = mergeDesignAssetPayloads(version.design, catalog);
+  const design = mergeDesignAssetPayloads(structuredClone(version.design), catalog);
   const embroidery = structuredClone(version.embroidery);
   const missingAssetIds = Object.keys(design.assets).filter((id) => design.assets[id]?.dataBase64 === undefined);
   return { design, embroidery, missingAssetIds };

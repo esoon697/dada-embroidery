@@ -1,0 +1,1050 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F7-scale-144",
+  "engine": {
+    "id": "builtin-digitizer",
+    "version": "0.2.0"
+  },
+  "valid": true,
+  "validation": {
+    "ok": true,
+    "issues": []
+  },
+  "inputDigest": "9968c1774de113d9",
+  "fingerprint": "9968c1774de113d9",
+  "paramsHash": "d5669e776bdc6a69",
+  "stats": {
+    "total": 7056,
+    "normal": 6768,
+    "jump": 144,
+    "trim": 143,
+    "colorChanges": 0,
+    "stops": 0,
+    "colorBlocks": 144,
+    "normalLength": {
+      "min": 0.5,
+      "max": 3.8,
+      "average": 2.03
+    },
+    "travelMm": 13425.24,
+    "bounds": {
+      "minX": 5.8,
+      "minY": 5.8,
+      "maxX": 111.2,
+      "maxY": 111.2
+    }
+  },
+  "colorBlocks": [
+    {
+      "index": 0,
+      "threadColorId": "th_red",
+      "startStitch": 0,
+      "endStitch": 48,
+      "stitchCount": 47
+    },
+    {
+      "index": 1,
+      "threadColorId": "th_red",
+      "startStitch": 49,
+      "endStitch": 97,
+      "stitchCount": 47
+    },
+    {
+      "index": 2,
+      "threadColorId": "th_red",
+      "startStitch": 98,
+      "endStitch": 146,
+      "stitchCount": 47
+    },
+    {
+      "index": 3,
+      "threadColorId": "th_red",
+      "startStitch": 147,
+      "endStitch": 195,
+      "stitchCount": 47
+    },
+    {
+      "index": 4,
+      "threadColorId": "th_red",
+      "startStitch": 196,
+      "endStitch": 244,
+      "stitchCount": 47
+    },
+    {
+      "index": 5,
+      "threadColorId": "th_red",
+      "startStitch": 245,
+      "endStitch": 293,
+      "stitchCount": 47
+    },
+    {
+      "index": 6,
+      "threadColorId": "th_red",
+      "startStitch": 294,
+      "endStitch": 342,
+      "stitchCount": 47
+    },
+    {
+      "index": 7,
+      "threadColorId": "th_red",
+      "startStitch": 343,
+      "endStitch": 391,
+      "stitchCount": 47
+    },
+    {
+      "index": 8,
+      "threadColorId": "th_red",
+      "startStitch": 392,
+      "endStitch": 440,
+      "stitchCount": 47
+    },
+    {
+      "index": 9,
+      "threadColorId": "th_red",
+      "startStitch": 441,
+      "endStitch": 489,
+      "stitchCount": 47
+    },
+    {
+      "index": 10,
+      "threadColorId": "th_red",
+      "startStitch": 490,
+      "endStitch": 538,
+      "stitchCount": 47
+    },
+    {
+      "index": 11,
+      "threadColorId": "th_red",
+      "startStitch": 539,
+      "endStitch": 587,
+      "stitchCount": 47
+    },
+    {
+      "index": 12,
+      "threadColorId": "th_red",
+      "startStitch": 588,
+      "endStitch": 636,
+      "stitchCount": 47
+    },
+    {
+      "index": 13,
+      "threadColorId": "th_red",
+      "startStitch": 637,
+      "endStitch": 685,
+      "stitchCount": 47
+    },
+    {
+      "index": 14,
+      "threadColorId": "th_red",
+      "startStitch": 686,
+      "endStitch": 734,
+      "stitchCount": 47
+    },
+    {
+      "index": 15,
+      "threadColorId": "th_red",
+      "startStitch": 735,
+      "endStitch": 783,
+      "stitchCount": 47
+    },
+    {
+      "index": 16,
+      "threadColorId": "th_red",
+      "startStitch": 784,
+      "endStitch": 832,
+      "stitchCount": 47
+    },
+    {
+      "index": 17,
+      "threadColorId": "th_red",
+      "startStitch": 833,
+      "endStitch": 881,
+      "stitchCount": 47
+    },
+    {
+      "index": 18,
+      "threadColorId": "th_red",
+      "startStitch": 882,
+      "endStitch": 930,
+      "stitchCount": 47
+    },
+    {
+      "index": 19,
+      "threadColorId": "th_red",
+      "startStitch": 931,
+      "endStitch": 979,
+      "stitchCount": 47
+    },
+    {
+      "index": 20,
+      "threadColorId": "th_red",
+      "startStitch": 980,
+      "endStitch": 1028,
+      "stitchCount": 47
+    },
+    {
+      "index": 21,
+      "threadColorId": "th_red",
+      "startStitch": 1029,
+      "endStitch": 1077,
+      "stitchCount": 47
+    },
+    {
+      "index": 22,
+      "threadColorId": "th_red",
+      "startStitch": 1078,
+      "endStitch": 1126,
+      "stitchCount": 47
+    },
+    {
+      "index": 23,
+      "threadColorId": "th_red",
+      "startStitch": 1127,
+      "endStitch": 1175,
+      "stitchCount": 47
+    },
+    {
+      "index": 24,
+      "threadColorId": "th_red",
+      "startStitch": 1176,
+      "endStitch": 1224,
+      "stitchCount": 47
+    },
+    {
+      "index": 25,
+      "threadColorId": "th_red",
+      "startStitch": 1225,
+      "endStitch": 1273,
+      "stitchCount": 47
+    },
+    {
+      "index": 26,
+      "threadColorId": "th_red",
+      "startStitch": 1274,
+      "endStitch": 1322,
+      "stitchCount": 47
+    },
+    {
+      "index": 27,
+      "threadColorId": "th_red",
+      "startStitch": 1323,
+      "endStitch": 1371,
+      "stitchCount": 47
+    },
+    {
+      "index": 28,
+      "threadColorId": "th_red",
+      "startStitch": 1372,
+      "endStitch": 1420,
+      "stitchCount": 47
+    },
+    {
+      "index": 29,
+      "threadColorId": "th_red",
+      "startStitch": 1421,
+      "endStitch": 1469,
+      "stitchCount": 47
+    },
+    {
+      "index": 30,
+      "threadColorId": "th_red",
+      "startStitch": 1470,
+      "endStitch": 1518,
+      "stitchCount": 47
+    },
+    {
+      "index": 31,
+      "threadColorId": "th_red",
+      "startStitch": 1519,
+      "endStitch": 1567,
+      "stitchCount": 47
+    },
+    {
+      "index": 32,
+      "threadColorId": "th_red",
+      "startStitch": 1568,
+      "endStitch": 1616,
+      "stitchCount": 47
+    },
+    {
+      "index": 33,
+      "threadColorId": "th_red",
+      "startStitch": 1617,
+      "endStitch": 1665,
+      "stitchCount": 47
+    },
+    {
+      "index": 34,
+      "threadColorId": "th_red",
+      "startStitch": 1666,
+      "endStitch": 1714,
+      "stitchCount": 47
+    },
+    {
+      "index": 35,
+      "threadColorId": "th_red",
+      "startStitch": 1715,
+      "endStitch": 1763,
+      "stitchCount": 47
+    },
+    {
+      "index": 36,
+      "threadColorId": "th_red",
+      "startStitch": 1764,
+      "endStitch": 1812,
+      "stitchCount": 47
+    },
+    {
+      "index": 37,
+      "threadColorId": "th_red",
+      "startStitch": 1813,
+      "endStitch": 1861,
+      "stitchCount": 47
+    },
+    {
+      "index": 38,
+      "threadColorId": "th_red",
+      "startStitch": 1862,
+      "endStitch": 1910,
+      "stitchCount": 47
+    },
+    {
+      "index": 39,
+      "threadColorId": "th_red",
+      "startStitch": 1911,
+      "endStitch": 1959,
+      "stitchCount": 47
+    },
+    {
+      "index": 40,
+      "threadColorId": "th_red",
+      "startStitch": 1960,
+      "endStitch": 2008,
+      "stitchCount": 47
+    },
+    {
+      "index": 41,
+      "threadColorId": "th_red",
+      "startStitch": 2009,
+      "endStitch": 2057,
+      "stitchCount": 47
+    },
+    {
+      "index": 42,
+      "threadColorId": "th_red",
+      "startStitch": 2058,
+      "endStitch": 2106,
+      "stitchCount": 47
+    },
+    {
+      "index": 43,
+      "threadColorId": "th_red",
+      "startStitch": 2107,
+      "endStitch": 2155,
+      "stitchCount": 47
+    },
+    {
+      "index": 44,
+      "threadColorId": "th_red",
+      "startStitch": 2156,
+      "endStitch": 2204,
+      "stitchCount": 47
+    },
+    {
+      "index": 45,
+      "threadColorId": "th_red",
+      "startStitch": 2205,
+      "endStitch": 2253,
+      "stitchCount": 47
+    },
+    {
+      "index": 46,
+      "threadColorId": "th_red",
+      "startStitch": 2254,
+      "endStitch": 2302,
+      "stitchCount": 47
+    },
+    {
+      "index": 47,
+      "threadColorId": "th_red",
+      "startStitch": 2303,
+      "endStitch": 2351,
+      "stitchCount": 47
+    },
+    {
+      "index": 48,
+      "threadColorId": "th_red",
+      "startStitch": 2352,
+      "endStitch": 2400,
+      "stitchCount": 47
+    },
+    {
+      "index": 49,
+      "threadColorId": "th_red",
+      "startStitch": 2401,
+      "endStitch": 2449,
+      "stitchCount": 47
+    },
+    {
+      "index": 50,
+      "threadColorId": "th_red",
+      "startStitch": 2450,
+      "endStitch": 2498,
+      "stitchCount": 47
+    },
+    {
+      "index": 51,
+      "threadColorId": "th_red",
+      "startStitch": 2499,
+      "endStitch": 2547,
+      "stitchCount": 47
+    },
+    {
+      "index": 52,
+      "threadColorId": "th_red",
+      "startStitch": 2548,
+      "endStitch": 2596,
+      "stitchCount": 47
+    },
+    {
+      "index": 53,
+      "threadColorId": "th_red",
+      "startStitch": 2597,
+      "endStitch": 2645,
+      "stitchCount": 47
+    },
+    {
+      "index": 54,
+      "threadColorId": "th_red",
+      "startStitch": 2646,
+      "endStitch": 2694,
+      "stitchCount": 47
+    },
+    {
+      "index": 55,
+      "threadColorId": "th_red",
+      "startStitch": 2695,
+      "endStitch": 2743,
+      "stitchCount": 47
+    },
+    {
+      "index": 56,
+      "threadColorId": "th_red",
+      "startStitch": 2744,
+      "endStitch": 2792,
+      "stitchCount": 47
+    },
+    {
+      "index": 57,
+      "threadColorId": "th_red",
+      "startStitch": 2793,
+      "endStitch": 2841,
+      "stitchCount": 47
+    },
+    {
+      "index": 58,
+      "threadColorId": "th_red",
+      "startStitch": 2842,
+      "endStitch": 2890,
+      "stitchCount": 47
+    },
+    {
+      "index": 59,
+      "threadColorId": "th_red",
+      "startStitch": 2891,
+      "endStitch": 2939,
+      "stitchCount": 47
+    },
+    {
+      "index": 60,
+      "threadColorId": "th_red",
+      "startStitch": 2940,
+      "endStitch": 2988,
+      "stitchCount": 47
+    },
+    {
+      "index": 61,
+      "threadColorId": "th_red",
+      "startStitch": 2989,
+      "endStitch": 3037,
+      "stitchCount": 47
+    },
+    {
+      "index": 62,
+      "threadColorId": "th_red",
+      "startStitch": 3038,
+      "endStitch": 3086,
+      "stitchCount": 47
+    },
+    {
+      "index": 63,
+      "threadColorId": "th_red",
+      "startStitch": 3087,
+      "endStitch": 3135,
+      "stitchCount": 47
+    },
+    {
+      "index": 64,
+      "threadColorId": "th_red",
+      "startStitch": 3136,
+      "endStitch": 3184,
+      "stitchCount": 47
+    },
+    {
+      "index": 65,
+      "threadColorId": "th_red",
+      "startStitch": 3185,
+      "endStitch": 3233,
+      "stitchCount": 47
+    },
+    {
+      "index": 66,
+      "threadColorId": "th_red",
+      "startStitch": 3234,
+      "endStitch": 3282,
+      "stitchCount": 47
+    },
+    {
+      "index": 67,
+      "threadColorId": "th_red",
+      "startStitch": 3283,
+      "endStitch": 3331,
+      "stitchCount": 47
+    },
+    {
+      "index": 68,
+      "threadColorId": "th_red",
+      "startStitch": 3332,
+      "endStitch": 3380,
+      "stitchCount": 47
+    },
+    {
+      "index": 69,
+      "threadColorId": "th_red",
+      "startStitch": 3381,
+      "endStitch": 3429,
+      "stitchCount": 47
+    },
+    {
+      "index": 70,
+      "threadColorId": "th_red",
+      "startStitch": 3430,
+      "endStitch": 3478,
+      "stitchCount": 47
+    },
+    {
+      "index": 71,
+      "threadColorId": "th_red",
+      "startStitch": 3479,
+      "endStitch": 3527,
+      "stitchCount": 47
+    },
+    {
+      "index": 72,
+      "threadColorId": "th_red",
+      "startStitch": 3528,
+      "endStitch": 3576,
+      "stitchCount": 47
+    },
+    {
+      "index": 73,
+      "threadColorId": "th_red",
+      "startStitch": 3577,
+      "endStitch": 3625,
+      "stitchCount": 47
+    },
+    {
+      "index": 74,
+      "threadColorId": "th_red",
+      "startStitch": 3626,
+      "endStitch": 3674,
+      "stitchCount": 47
+    },
+    {
+      "index": 75,
+      "threadColorId": "th_red",
+      "startStitch": 3675,
+      "endStitch": 3723,
+      "stitchCount": 47
+    },
+    {
+      "index": 76,
+      "threadColorId": "th_red",
+      "startStitch": 3724,
+      "endStitch": 3772,
+      "stitchCount": 47
+    },
+    {
+      "index": 77,
+      "threadColorId": "th_red",
+      "startStitch": 3773,
+      "endStitch": 3821,
+      "stitchCount": 47
+    },
+    {
+      "index": 78,
+      "threadColorId": "th_red",
+      "startStitch": 3822,
+      "endStitch": 3870,
+      "stitchCount": 47
+    },
+    {
+      "index": 79,
+      "threadColorId": "th_red",
+      "startStitch": 3871,
+      "endStitch": 3919,
+      "stitchCount": 47
+    },
+    {
+      "index": 80,
+      "threadColorId": "th_red",
+      "startStitch": 3920,
+      "endStitch": 3968,
+      "stitchCount": 47
+    },
+    {
+      "index": 81,
+      "threadColorId": "th_red",
+      "startStitch": 3969,
+      "endStitch": 4017,
+      "stitchCount": 47
+    },
+    {
+      "index": 82,
+      "threadColorId": "th_red",
+      "startStitch": 4018,
+      "endStitch": 4066,
+      "stitchCount": 47
+    },
+    {
+      "index": 83,
+      "threadColorId": "th_red",
+      "startStitch": 4067,
+      "endStitch": 4115,
+      "stitchCount": 47
+    },
+    {
+      "index": 84,
+      "threadColorId": "th_red",
+      "startStitch": 4116,
+      "endStitch": 4164,
+      "stitchCount": 47
+    },
+    {
+      "index": 85,
+      "threadColorId": "th_red",
+      "startStitch": 4165,
+      "endStitch": 4213,
+      "stitchCount": 47
+    },
+    {
+      "index": 86,
+      "threadColorId": "th_red",
+      "startStitch": 4214,
+      "endStitch": 4262,
+      "stitchCount": 47
+    },
+    {
+      "index": 87,
+      "threadColorId": "th_red",
+      "startStitch": 4263,
+      "endStitch": 4311,
+      "stitchCount": 47
+    },
+    {
+      "index": 88,
+      "threadColorId": "th_red",
+      "startStitch": 4312,
+      "endStitch": 4360,
+      "stitchCount": 47
+    },
+    {
+      "index": 89,
+      "threadColorId": "th_red",
+      "startStitch": 4361,
+      "endStitch": 4409,
+      "stitchCount": 47
+    },
+    {
+      "index": 90,
+      "threadColorId": "th_red",
+      "startStitch": 4410,
+      "endStitch": 4458,
+      "stitchCount": 47
+    },
+    {
+      "index": 91,
+      "threadColorId": "th_red",
+      "startStitch": 4459,
+      "endStitch": 4507,
+      "stitchCount": 47
+    },
+    {
+      "index": 92,
+      "threadColorId": "th_red",
+      "startStitch": 4508,
+      "endStitch": 4556,
+      "stitchCount": 47
+    },
+    {
+      "index": 93,
+      "threadColorId": "th_red",
+      "startStitch": 4557,
+      "endStitch": 4605,
+      "stitchCount": 47
+    },
+    {
+      "index": 94,
+      "threadColorId": "th_red",
+      "startStitch": 4606,
+      "endStitch": 4654,
+      "stitchCount": 47
+    },
+    {
+      "index": 95,
+      "threadColorId": "th_red",
+      "startStitch": 4655,
+      "endStitch": 4703,
+      "stitchCount": 47
+    },
+    {
+      "index": 96,
+      "threadColorId": "th_red",
+      "startStitch": 4704,
+      "endStitch": 4752,
+      "stitchCount": 47
+    },
+    {
+      "index": 97,
+      "threadColorId": "th_red",
+      "startStitch": 4753,
+      "endStitch": 4801,
+      "stitchCount": 47
+    },
+    {
+      "index": 98,
+      "threadColorId": "th_red",
+      "startStitch": 4802,
+      "endStitch": 4850,
+      "stitchCount": 47
+    },
+    {
+      "index": 99,
+      "threadColorId": "th_red",
+      "startStitch": 4851,
+      "endStitch": 4899,
+      "stitchCount": 47
+    },
+    {
+      "index": 100,
+      "threadColorId": "th_red",
+      "startStitch": 4900,
+      "endStitch": 4948,
+      "stitchCount": 47
+    },
+    {
+      "index": 101,
+      "threadColorId": "th_red",
+      "startStitch": 4949,
+      "endStitch": 4997,
+      "stitchCount": 47
+    },
+    {
+      "index": 102,
+      "threadColorId": "th_red",
+      "startStitch": 4998,
+      "endStitch": 5046,
+      "stitchCount": 47
+    },
+    {
+      "index": 103,
+      "threadColorId": "th_red",
+      "startStitch": 5047,
+      "endStitch": 5095,
+      "stitchCount": 47
+    },
+    {
+      "index": 104,
+      "threadColorId": "th_red",
+      "startStitch": 5096,
+      "endStitch": 5144,
+      "stitchCount": 47
+    },
+    {
+      "index": 105,
+      "threadColorId": "th_red",
+      "startStitch": 5145,
+      "endStitch": 5193,
+      "stitchCount": 47
+    },
+    {
+      "index": 106,
+      "threadColorId": "th_red",
+      "startStitch": 5194,
+      "endStitch": 5242,
+      "stitchCount": 47
+    },
+    {
+      "index": 107,
+      "threadColorId": "th_red",
+      "startStitch": 5243,
+      "endStitch": 5291,
+      "stitchCount": 47
+    },
+    {
+      "index": 108,
+      "threadColorId": "th_red",
+      "startStitch": 5292,
+      "endStitch": 5340,
+      "stitchCount": 47
+    },
+    {
+      "index": 109,
+      "threadColorId": "th_red",
+      "startStitch": 5341,
+      "endStitch": 5389,
+      "stitchCount": 47
+    },
+    {
+      "index": 110,
+      "threadColorId": "th_red",
+      "startStitch": 5390,
+      "endStitch": 5438,
+      "stitchCount": 47
+    },
+    {
+      "index": 111,
+      "threadColorId": "th_red",
+      "startStitch": 5439,
+      "endStitch": 5487,
+      "stitchCount": 47
+    },
+    {
+      "index": 112,
+      "threadColorId": "th_red",
+      "startStitch": 5488,
+      "endStitch": 5536,
+      "stitchCount": 47
+    },
+    {
+      "index": 113,
+      "threadColorId": "th_red",
+      "startStitch": 5537,
+      "endStitch": 5585,
+      "stitchCount": 47
+    },
+    {
+      "index": 114,
+      "threadColorId": "th_red",
+      "startStitch": 5586,
+      "endStitch": 5634,
+      "stitchCount": 47
+    },
+    {
+      "index": 115,
+      "threadColorId": "th_red",
+      "startStitch": 5635,
+      "endStitch": 5683,
+      "stitchCount": 47
+    },
+    {
+      "index": 116,
+      "threadColorId": "th_red",
+      "startStitch": 5684,
+      "endStitch": 5732,
+      "stitchCount": 47
+    },
+    {
+      "index": 117,
+      "threadColorId": "th_red",
+      "startStitch": 5733,
+      "endStitch": 5781,
+      "stitchCount": 47
+    },
+    {
+      "index": 118,
+      "threadColorId": "th_red",
+      "startStitch": 5782,
+      "endStitch": 5830,
+      "stitchCount": 47
+    },
+    {
+      "index": 119,
+      "threadColorId": "th_red",
+      "startStitch": 5831,
+      "endStitch": 5879,
+      "stitchCount": 47
+    },
+    {
+      "index": 120,
+      "threadColorId": "th_red",
+      "startStitch": 5880,
+      "endStitch": 5928,
+      "stitchCount": 47
+    },
+    {
+      "index": 121,
+      "threadColorId": "th_red",
+      "startStitch": 5929,
+      "endStitch": 5977,
+      "stitchCount": 47
+    },
+    {
+      "index": 122,
+      "threadColorId": "th_red",
+      "startStitch": 5978,
+      "endStitch": 6026,
+      "stitchCount": 47
+    },
+    {
+      "index": 123,
+      "threadColorId": "th_red",
+      "startStitch": 6027,
+      "endStitch": 6075,
+      "stitchCount": 47
+    },
+    {
+      "index": 124,
+      "threadColorId": "th_red",
+      "startStitch": 6076,
+      "endStitch": 6124,
+      "stitchCount": 47
+    },
+    {
+      "index": 125,
+      "threadColorId": "th_red",
+      "startStitch": 6125,
+      "endStitch": 6173,
+      "stitchCount": 47
+    },
+    {
+      "index": 126,
+      "threadColorId": "th_red",
+      "startStitch": 6174,
+      "endStitch": 6222,
+      "stitchCount": 47
+    },
+    {
+      "index": 127,
+      "threadColorId": "th_red",
+      "startStitch": 6223,
+      "endStitch": 6271,
+      "stitchCount": 47
+    },
+    {
+      "index": 128,
+      "threadColorId": "th_red",
+      "startStitch": 6272,
+      "endStitch": 6320,
+      "stitchCount": 47
+    },
+    {
+      "index": 129,
+      "threadColorId": "th_red",
+      "startStitch": 6321,
+      "endStitch": 6369,
+      "stitchCount": 47
+    },
+    {
+      "index": 130,
+      "threadColorId": "th_red",
+      "startStitch": 6370,
+      "endStitch": 6418,
+      "stitchCount": 47
+    },
+    {
+      "index": 131,
+      "threadColorId": "th_red",
+      "startStitch": 6419,
+      "endStitch": 6467,
+      "stitchCount": 47
+    },
+    {
+      "index": 132,
+      "threadColorId": "th_red",
+      "startStitch": 6468,
+      "endStitch": 6516,
+      "stitchCount": 47
+    },
+    {
+      "index": 133,
+      "threadColorId": "th_red",
+      "startStitch": 6517,
+      "endStitch": 6565,
+      "stitchCount": 47
+    },
+    {
+      "index": 134,
+      "threadColorId": "th_red",
+      "startStitch": 6566,
+      "endStitch": 6614,
+      "stitchCount": 47
+    },
+    {
+      "index": 135,
+      "threadColorId": "th_red",
+      "startStitch": 6615,
+      "endStitch": 6663,
+      "stitchCount": 47
+    },
+    {
+      "index": 136,
+      "threadColorId": "th_red",
+      "startStitch": 6664,
+      "endStitch": 6712,
+      "stitchCount": 47
+    },
+    {
+      "index": 137,
+      "threadColorId": "th_red",
+      "startStitch": 6713,
+      "endStitch": 6761,
+      "stitchCount": 47
+    },
+    {
+      "index": 138,
+      "threadColorId": "th_red",
+      "startStitch": 6762,
+      "endStitch": 6810,
+      "stitchCount": 47
+    },
+    {
+      "index": 139,
+      "threadColorId": "th_red",
+      "startStitch": 6811,
+      "endStitch": 6859,
+      "stitchCount": 47
+    },
+    {
+      "index": 140,
+      "threadColorId": "th_red",
+      "startStitch": 6860,
+      "endStitch": 6908,
+      "stitchCount": 47
+    },
+    {
+      "index": 141,
+      "threadColorId": "th_red",
+      "startStitch": 6909,
+      "endStitch": 6957,
+      "stitchCount": 47
+    },
+    {
+      "index": 142,
+      "threadColorId": "th_red",
+      "startStitch": 6958,
+      "endStitch": 7006,
+      "stitchCount": 47
+    },
+    {
+      "index": 143,
+      "threadColorId": "th_red",
+      "startStitch": 7007,
+      "endStitch": 7055,
+      "stitchCount": 47
+    }
+  ],
+  "warnings": [],
+  "stitchDigest": "53602c7bab774b24",
+  "stitchCount": 7056
+}

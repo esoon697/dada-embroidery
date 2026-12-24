@@ -1,0 +1,634 @@
+{
+  "colorBlocks": [
+    {
+      "endStitch": 78,
+      "index": 0,
+      "startStitch": 0,
+      "stitchCount": 77,
+      "threadColorId": "th_red"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "density-out-of-recommended-range",
+      "designObjectId": "obj_dense",
+      "details": {
+        "densityMm": 1.5,
+        "recommendedMaxMm": 1.2,
+        "recommendedMinMm": 0.2
+      },
+      "embroideryObjectId": "emb_dense",
+      "message": "Object \"emb_dense\" densityMm 1.50 is outside the recommended 0.20–1.20 mm range.",
+      "severity": "warning"
+    },
+    {
+      "code": "planner-summary",
+      "details": {
+        "colorChanges": 0,
+        "colorOrder": "th_red",
+        "jumpsCollapsed": 0,
+        "longAfter": 0,
+        "longBefore": 0,
+        "maxSplitsAdded": 0,
+        "normalPointsRemoved": 0,
+        "objects": 1,
+        "orderingConstraints": 0,
+        "tinyAfter": 0,
+        "tinyBefore": 0,
+        "travelJumps": 1,
+        "travelTrimsInserted": 0,
+        "trimsInserted": 0,
+        "trimsRemoved": 0,
+        "underpathSegments": 0
+      },
+      "message": "Global object/color ordering, travel routing and stitch optimization applied.",
+      "severity": "info"
+    }
+  ],
+  "engine": {
+    "id": "aemb-engine",
+    "version": "0.1.0"
+  },
+  "inputDigest": "9b2f8cb57f52a9e6",
+  "origin": "top-left",
+  "partial": false,
+  "schemaVersion": 1,
+  "statistics": {
+    "bounds": {
+      "maxX": 40,
+      "maxY": 38.75,
+      "minX": 20,
+      "minY": 20.75
+    },
+    "colorBlocks": 1,
+    "colorChanges": 0,
+    "jump": 1,
+    "normal": 77,
+    "normalLength": {
+      "average": 3.61,
+      "max": 4,
+      "min": 1.5
+    },
+    "stops": 0,
+    "total": 79,
+    "travelMm": 274,
+    "trim": 0
+  },
+  "stitches": [
+    {
+      "kind": "jump",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 20.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 22.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 23.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 25.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 26.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 28.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 29.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 31.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 32.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 34.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 35.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 37.25
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 20,
+      "y": 38.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 24,
+      "y": 38.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 28,
+      "y": 38.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 32,
+      "y": 38.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 36,
+      "y": 38.75
+    },
+    {
+      "kind": "normal",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 38.75
+    },
+    {
+      "kind": "end",
+      "role": "top",
+      "sourceObjectId": "obj_dense",
+      "x": 40,
+      "y": 38.75
+    }
+  ],
+  "units": "mm",
+  "yAxis": "down"
+}

@@ -1,43 +1,38 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  AEMB_ENGINE_REF,
   PLAYBACK_BASE_DURATION_MS,
   advancePlaybackCursor,
-  computeStitchMetrics,
   objectBounds,
   type PathObject,
   type StitchType,
 } from '@aemb/core';
+import type { StudioStage, StudioView, WorkbenchWorkflow } from '../application/WorkbenchWorkflow';
+import { SequencePanel } from '../components/embroidery/SequencePanel';
+import { sewingRows } from '../application/SequenceService';
+import { BatchInspector } from '../components/embroidery/BatchInspector';
+import { extendSelection } from '../state/selectionSlice';
 import { useWorkspace } from '../state/workspace';
 import { DesignCanvas, type CanvasTool } from '../components/DesignCanvas';
-import { Badge, Button, EmptyState } from '../components/Controls';
+import { Badge, Button } from '../components/Controls';
 import { Icon, type IconName } from '../components/Icons';
-import { formatNumber, threadHex } from '../lib/format';
+import { formatNumber, STITCH_LABELS, threadHex } from '../lib/format';
 import { deriveStitchStops } from '../lib/stitchOverlay';
 import { supportedStitchTypes } from '../application/EngineCapabilityService';
-import { issueCounts, presentIssues, type IssueCategory, type PresentedIssue } from '../application/ValidationPresentation';
-import { previewArtworkCommit } from '../application/ArtworkCommitService';
+import { StitchPlanService } from '../application/StitchPlanService';
+import { issueCounts, presentIssues, type PresentedIssue } from '../application/ValidationPresentation';
 import type { EmbroideryPanel } from '../state/shellSlice';
 import type { ArtworkSource } from '../state/artworkTypes';
 import {
   artworkSourceLabel,
-  candidateKindLabel,
   hasPendingSourceChanges,
   previewUrlOfSource,
 } from '../state/artworkTypes';
-import { ArtworkSourceCanvas, type SourceViewMode } from '../components/artwork/ArtworkSourceCanvas';
 import { AdoptPanel } from '../components/artwork/AdoptPanel';
-import { AiConversation, PatternInspector, SourceInspector } from '../components/artwork/ArtworkInspector';
+import { PatternInspector } from '../components/artwork/ArtworkInspector';
 import { StitchParamsPanel, CraftPanel, IssuesPanel } from '../components/embroidery/EmbroideryPanels';
 import { StitchEditPanel } from '../components/embroidery/StitchEditPanel';
 
-const STITCH_LABELS: Record<StitchType, string> = {
-  tatami: '榻榻米',
-  fill: '填充',
-  satin: '缎面',
-  running: '平针',
-};
-
-type StudioView = 'shape' | 'thread' | 'stitch';
 type LeftTab = 'objects' | 'sources' | 'sequence' | 'threads';
 type StudioTool = 'select' | 'node' | 'rectangle' | 'ellipse' | 'pen' | 'curve' | 'direction';
 
@@ -51,9 +46,9 @@ const TOOL_BUTTONS: Array<{ id: Exclude<StudioTool, 'direction'>; icon: IconName
 ];
 
 const VIEW_OPTIONS: Array<{ id: StudioView; label: string; icon: IconName; title: string }> = [
-  { id: 'shape', label: '形状', icon: 'layers', title: '形状视图：编辑几何、对象颜色与默认外观' },
-  { id: 'thread', label: '绣线', icon: 'grid', title: '绣线视图：按刺绣绣线颜色查看并编辑对象' },
-  { id: 'stitch', label: '针迹线', icon: 'needle', title: '针迹线视图：查看当前针迹计划并直接回放' },
+  { id: 'shape', label: '图形', icon: 'layers', title: '形状视图：编辑几何、对象颜色与默认外观' },
+  { id: 'thread', label: '绣效', icon: 'grid', title: '绣线视图：按刺绣绣线颜色查看并编辑对象' },
+  { id: 'stitch', label: '针迹', icon: 'needle', title: '针迹线视图：查看当前针迹计划并直接回放' },
 ];
 
 function SourceThumb({ source }: { source: ArtworkSource }): JSX.Element {
@@ -62,17 +57,25 @@ function SourceThumb({ source }: { source: ArtworkSource }): JSX.Element {
   return <Icon name={source.kind === 'ai' ? 'sparkles' : source.kind === 'reference' ? 'pin' : 'image'} size={18} />;
 }
 
-function sourceStatusText(source: ArtworkSource): string {
+function sourceStatusText(source: ArtworkSource, rawDocumentId?: string | null): string {
   if (source.role === 'reference') return '参考图 · 不制版';
   if (source.status === 'processing') return '处理中…';
   if (source.status === 'error') return '处理失败 · 可重试';
+  if (source.machineDocumentId && rawDocumentId === source.machineDocumentId) return '原始针迹 · 点击预览转换';
   if (source.adopted && hasPendingSourceChanges(source)) return '有更新未采用';
   if (source.adopted) return `已加入画布 r${source.adopted.revision}`;
-  if (source.machineDocumentId && !source.candidate) return '原始针迹 · 待转换';
+  if (source.machineDocumentId && !source.candidate) return '原始针迹 · 可使用';
   return source.candidate ? '候选就绪 · 待使用' : '尚无候选';
 }
 
-export function StudioWorkspace(): JSX.Element {
+type StudioProps = {
+  workflow: WorkbenchWorkflow;
+  destination: StudioStage | 'craft' | null;
+  onNavigate: (stage: StudioStage) => void;
+  onArrive: (destination: null) => void;
+};
+
+export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }: StudioProps): JSX.Element {
   const state = useWorkspace();
   const {
     project,
@@ -85,9 +88,11 @@ export function StudioWorkspace(): JSX.Element {
     selectedStitchIds,
     artworkSources,
     activeSourceId,
-    activeSource,
   } = state;
-  const stitches = project.stitches;
+  // Simulator/player and canvas overlays read the authoritative FinalStitchDocument.
+  const finalDocument = StitchPlanService.finalDocument(project);
+  const stitches = finalDocument?.stitches ?? project.stitches;
+  const colorBlocks = finalDocument?.colorBlocks ?? project.colorBlocks;
   const total = stitches.length;
   const hasStitches = total > 0;
   const designObjects = project.design.objects;
@@ -95,37 +100,57 @@ export function StudioWorkspace(): JSX.Element {
   const planKey = planStatus.plan ? `${planStatus.plan.id}:${planStatus.plan.inputDigest}:${total}` : 'none';
   const panel: EmbroideryPanel = state.shell.embroideryPanel;
 
-  const [viewMode, setViewMode] = useState<StudioView>('shape');
+  const [viewMode, setViewMode] = useState<StudioView>(workflow.source || project.embroidery.objects.length ? 'thread' : 'shape');
+
   const [canvasTool, setCanvasTool] = useState<StudioTool>('select');
   const [objectZoom, setObjectZoom] = useState(1);
-  const [showGrid, setShowGrid] = useState(true);
+  const [centerRequest, setCenterRequest] = useState<{ x: number; y: number } | null>(null);
+  const [showTravel, setShowTravel] = useState(false);
+  const [showUnderlay, setShowUnderlay] = useState(true);
+  const zoomBy = (direction: 1 | -1) => setObjectZoom(value => {
+    const next = viewMode === 'shape' ? value + direction * 0.1 : value * (direction > 0 ? 1.4 : 1 / 1.4);
+    return Math.max(0.25, Math.min(viewMode === 'shape' ? 3 : 8, Number(next.toFixed(2))));
+  });
+  const [showGrid, setShowGrid] = useState(false);
+  const [linen, setLinen] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [cursor, setCursor] = useState(() => total);
   const [status, setStatus] = useState<'idle' | 'playing' | 'paused' | 'stopped' | 'completed'>('idle');
   const [speed, setSpeed] = useState<'0.5' | '1' | '2' | '4' | '8' | '16'>('1');
-  const [leftTab, setLeftTab] = useState<LeftTab>('objects');
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [sourceView, setSourceView] = useState<SourceViewMode>('result');
+  const [leftTab, setLeftTab] = useState<LeftTab>(workflow.source ? 'sources' : 'objects');
   const [adoptSourceId, setAdoptSourceId] = useState<string | null>(null);
-  const [aiComposerOpen, setAiComposerOpen] = useState(false);
 
   const floatRef = useRef(0);
   const cursorRef = useRef(0);
-  const quickbarStageRef = useRef<HTMLDivElement | null>(null);
-  const quickbarRef = useRef<HTMLDivElement | null>(null);
-  const [quickbarPosition, setQuickbarPosition] = useState<{ left: number; top: number } | null>(null);
   const lastPlanKeyRef = useRef<string | null>(null);
   const pendingShowStitchRef = useRef(false);
   const returnToShapeAfterPlayRef = useRef(false);
   const lastAutoUpdateRef = useRef('');
+  const lastAutoStartRef = useRef('');
   const canPlay = hasStitches && planStatus.fresh;
   const canScrub = hasStitches && planStatus.fresh;
+  const autoAllowed = StitchPlanService.canAutoDigitize(project);
+  const manualEdits = StitchPlanService.stitchEditCount(project);
+  const redoEdits = project.stitchEditing?.editLayer.redo.length ?? 0;
+  const hasStitchHistory = workflow.hasHistory;
   const staleLocked = Boolean(planStatus.plan && !planStatus.fresh);
   const selectedId = state.selectedId;
-  const selectedDesign = designObjects.find((object) => object.id === selectedId) ?? null;
+  const selection = useMemo(() => new Set(state.selectedIds), [state.selectedIds]);
+  const anchor = useRef<string | null>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const lastRailTab = useRef(leftTab);
+  const designById = useMemo(() => new Map(designObjects.map(item => [item.id, item])), [designObjects]);
+  const embroideryByDesign = useMemo(() => new Map(project.embroidery.objects.map(item => [item.designObjectId, item])), [project.embroidery.objects]);
+  const selectedDesign = selectedId ? designById.get(selectedId) ?? null : null;
   const selectedPath = selectedDesign?.type === 'path' ? (selectedDesign as PathObject) : null;
-  const selectedEmb = selectedDesign
-    ? project.embroidery.objects.find((item) => item.designObjectId === selectedDesign.id) ?? null
-    : null;
+  const selectedEmb = selectedId ? embroideryByDesign.get(selectedId) ?? null : null;
+  useEffect(() => {
+    const switchedTab = lastRailTab.current !== leftTab;
+    lastRailTab.current = leftTab;
+    if (!selection.size || (!switchedTab && selection.size > 1)) return;
+    railRef.current?.querySelector('.studio-object-row.is-active, .studio-seq-row.is-active, .studio-thread-row.is-active')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [leftTab, selection]);
   const engineTypes = useMemo(() => supportedStitchTypes(state.appInfo?.engine ?? null), [state.appInfo?.engine]);
   const adoptSource = adoptSourceId ? artworkSources.find((source) => source.id === adoptSourceId) ?? null : null;
   const productionSources = useMemo(
@@ -135,13 +160,12 @@ export function StudioWorkspace(): JSX.Element {
   const patternObjects = useMemo(() => [...designObjects].sort((a, b) => b.zOrder - a.zOrder), [designObjects]);
   const sequenceRows = useMemo(
     () =>
-      [...project.embroidery.objects]
-        .sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id))
+      sewingRows(project)
         .map((embroidery) => ({
           embroidery,
-          design: designObjects.find((object) => object.id === embroidery.designObjectId) ?? null,
+          design: designById.get(embroidery.designObjectId) ?? null,
         })),
-    [designObjects, project.embroidery.objects],
+    [designById, project.embroidery.objects],
   );
   const threadUsage = useMemo(() => {
     const countsByThread = new Map<string, number>();
@@ -149,9 +173,12 @@ export function StudioWorkspace(): JSX.Element {
     return countsByThread;
   }, [project.embroidery.objects]);
 
+  const selectedThreads = useMemo(() => new Set(project.embroidery.objects
+    .filter(row => selection.has(row.designObjectId)).map(row => row.threadColorId)), [project.embroidery.objects, selection]);
+
   const issues = useMemo(
-    () => presentIssues(project, currentQuality, state.validation),
-    [project, currentQuality, state.validation],
+    () => presentIssues(project, currentQuality, state.validation, planStatus),
+    [project, currentQuality, state.validation, planStatus],
   );
   const counts = useMemo(() => issueCounts(issues), [issues]);
   const issueMarkers = useMemo(
@@ -166,13 +193,16 @@ export function StudioWorkspace(): JSX.Element {
         })),
     [issues],
   );
-  const metrics = useMemo(() => computeStitchMetrics(stitches, project.colorBlocks), [stitches, project.colorBlocks]);
+  const canvasProject = useMemo(
+    () => (finalDocument ? { ...project, stitches: finalDocument.stitches, colorBlocks: finalDocument.colorBlocks } : project),
+    [project, finalDocument],
+  );
   const clock = useMemo(
     () => ({ baseDurationMs: PLAYBACK_BASE_DURATION_MS, speed: Number(speed), totalStitches: total }),
     [speed, total],
   );
   const progress = total > 0 ? cursor / total : 0;
-  const stops = useMemo(() => deriveStitchStops(project), [project.colorBlocks, project.stitches]);
+  const stops = useMemo(() => deriveStitchStops(canvasProject), [canvasProject]);
   const activeJobDigitize = activeJob?.kind === 'digitize';
   const stitchEditingEnabled =
     viewMode === 'stitch' &&
@@ -182,14 +212,15 @@ export function StudioWorkspace(): JSX.Element {
     cursor >= total &&
     !activeJobDigitize &&
     Boolean(project.stitchEditing);
-  const failedChecks = currentQuality?.checks.filter((check) => check.status === 'fail').length ?? 0;
-  const planCtaState: 'missing' | 'stale' | 'running' | 'fresh' = activeJobDigitize
-    ? 'running'
-    : !project.embroidery.objects.length
-      ? 'missing'
-      : !planStatus.fresh
-        ? 'stale'
-        : 'fresh';
+  const rawMachinePlan = workflow.source;
+  const gate = state.exportReadiness;
+  const machineSource = rawMachinePlan && artworkSources.find(item => item.machineDocumentId === rawMachinePlan.documentId);
+
+  useEffect(() => {
+    if (rawMachinePlan && designObjects.length === 0) {
+      setViewMode((prev) => (prev === 'shape' ? 'thread' : prev));
+    }
+  }, [rawMachinePlan?.documentId, designObjects.length]);
 
   const setCursorValue = useCallback((value: number): void => {
     const clamped = Math.max(0, Math.min(total, Math.round(value)));
@@ -275,7 +306,6 @@ export function StudioWorkspace(): JSX.Element {
     // auto updates keep the current view so editing is not interrupted.
     if (planStatus.fresh && hasStitches && pendingShowStitchRef.current) {
       setViewMode('thread');
-      setAiComposerOpen(false);
     }
     pendingShowStitchRef.current = false;
   }, [hasStitches, planKey, planStatus.fresh, planStatus.plan, setCursorValue, total]);
@@ -284,19 +314,35 @@ export function StudioWorkspace(): JSX.Element {
     if (!planStatus.fresh && status === 'playing') setStatus('paused');
   }, [planStatus.fresh, status]);
 
+  // Entering the canvas is enough to start the first stitch plan: no manual
+  // "生成针迹" click is required. A failed/cancelled attempt is retried only
+  // after the normalized stitch input changes, which prevents an automatic loop.
+  useEffect(() => {
+    if (activeSourceId || activeJob || project.embroidery.objects.length === 0) return undefined;
+    if (planStatus.plan || planStatus.fresh || planStatus.legacy) return undefined;
+    if (!autoAllowed) return undefined;
+    const key = StitchPlanService.computeInputDigest(project, AEMB_ENGINE_REF);
+    if (lastAutoStartRef.current === key) return undefined;
+    const timer = window.setTimeout(() => {
+      lastAutoStartRef.current = key;
+      void actions.digitize(undefined, 'auto');
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [actions, autoAllowed, activeJob, activeSourceId, planStatus.fresh, planStatus.legacy, planStatus.plan, project]);
+
   // ZigZag-style live property feedback: once a plan exists, edits to shape,
   // colour, stitch type, thread or sequence refresh the stitch lines automatically.
   // Keep the view untouched, debounce rapid edits, and never loop on a failed job.
   useEffect(() => {
-    if (activeSourceId || !planStatus.plan || planStatus.fresh || planStatus.legacy || activeJobDigitize) return undefined;
+    if (!autoAllowed || activeSourceId || !planStatus.plan || planStatus.fresh || planStatus.legacy || activeJobDigitize) return undefined;
     const key = `${project.design.revision}:${planStatus.plan.id}`;
     if (lastAutoUpdateRef.current === key) return undefined;
     const timer = window.setTimeout(() => {
       lastAutoUpdateRef.current = key;
-      void actions.digitize();
+      void actions.digitize(undefined, 'auto');
     }, 380);
     return () => window.clearTimeout(timer);
-  }, [actions, activeJobDigitize, activeSourceId, planStatus.fresh, planStatus.legacy, planStatus.plan, project.design.revision]);
+  }, [actions, autoAllowed, activeJobDigitize, activeSourceId, planStatus.fresh, planStatus.legacy, planStatus.plan, project.design.revision]);
 
   // Playback clock.
   useEffect(() => {
@@ -335,53 +381,24 @@ export function StudioWorkspace(): JSX.Element {
     return () => cancelAnimationFrame(frame);
   }, [canPlay, clock, status, total]);
 
-  // A direct commit (import, sample, AI candidate, update) always drops the user
-  // into the editable shape view with the new object selected — no extra handoff click.
+  // A newly adopted design opens in the stitched view.
   const lastAdoptionAt = state.lastAdoption?.at ?? null;
-  const previousSourceIdRef = useRef(activeSourceId);
+  const seenAdoption = useRef(lastAdoptionAt);
   useEffect(() => {
+    if (seenAdoption.current === lastAdoptionAt) return;
+    seenAdoption.current = lastAdoptionAt;
     if (!lastAdoptionAt) return;
-    setViewMode('shape');
+    setViewMode('thread');
     setCanvasTool('select');
-    setAiComposerOpen(false);
     setLeftTab('objects');
     actions.setEmbroideryPanel('properties');
   }, [lastAdoptionAt, actions]);
 
-  useEffect(() => {
-    if (previousSourceIdRef.current === activeSourceId) return;
-    previousSourceIdRef.current = activeSourceId;
-    setSourceView('result');
-    if (activeSourceId !== null) {
-      returnToShapeAfterPlayRef.current = false;
-      setStatus((prev) => (prev === 'playing' ? 'paused' : prev));
-    } else {
-      setCanvasTool('select');
-    }
-  }, [activeSourceId]);
-
-  // External panel requests (e.g. export “查看并修复”) must leave a source preview.
-  // Track a panel transition only: opening a source while the panel already equals
-  // its default (e.g. properties) is normal and must not close the source editor.
-  const previousPanelRef = useRef(panel);
-  useEffect(() => {
-    const panelChanged = previousPanelRef.current !== panel;
-    previousPanelRef.current = panel;
-    if (panelChanged) {
-      // A panel switch is an external request to see that panel: leave AI chat
-      // and source preview behind. Opening a source (same panel value) is not affected.
-      if (aiComposerOpen) setAiComposerOpen(false);
-      if (activeSourceId) actions.selectArtworkSource(null);
-    }
-  }, [actions, activeSourceId, aiComposerOpen, panel]);
-
   const switchView = (mode: StudioView): void => {
-    if (focusedStitchIndex !== null) actions.focusStitch(null);
-    if (activeSourceId) {
-      setAiComposerOpen(false);
-      actions.selectArtworkSource(null);
-    }
+    if (focusedStitchIndex !== null) actions.focusStitch(null, 'properties');
     if (mode === 'shape') {
+      if (panel === 'issues') actions.setEmbroideryPanel('properties');
+      if (objectZoom > 3) setObjectZoom(1);
       // Leaving a stitch-out for Shapes stops the player, like ZigZag's Shapes view.
       returnToShapeAfterPlayRef.current = false;
       if (status === 'playing') setStatus('paused');
@@ -393,13 +410,36 @@ export function StudioWorkspace(): JSX.Element {
     }
     if (returnToShapeAfterPlayRef.current) returnToShapeAfterPlayRef.current = false;
     setViewMode(mode);
+    if (mode === 'stitch') actions.setEmbroideryPanel('properties');
     setCanvasTool('select');
     // The Thread and Stitch Lines views need a plan to show. Mirror ZigZag's
     // live planning: switching to them asks for a plan when none exists yet.
     if (!planStatus.plan && project.embroidery.objects.length > 0 && !activeJobDigitize) {
-      void actions.digitize();
+      void actions.digitize(undefined, 'auto');
     }
   };
+
+  // Consume each explicit route once. A navigation must never confirm a rework,
+  // adopt a preview or kick off a second digitize job alongside the debounce.
+  useLayoutEffect(() => {
+    if (!destination) return;
+    const mode: StudioView = destination === 'objects' ? 'shape' : destination === 'craft' ? viewMode
+      : workflow.fresh ? 'stitch' : 'thread';
+    const target: EmbroideryPanel = destination === 'quality' ? 'issues'
+      : destination === 'craft' || (destination === 'stitches' && !workflow.fresh) ? 'craft' : 'properties';
+    if (focusedStitchIndex !== null) actions.focusStitch(null, target);
+    actions.focusEmbroidery(target);
+    pendingShowStitchRef.current = false;
+    returnToShapeAfterPlayRef.current = false;
+    setStatus('idle');
+    setCursorValue(total);
+    setCanvasTool('select');
+    if (mode === 'shape' && objectZoom > 3) setObjectZoom(1);
+    setViewMode(mode);
+    if (destination === 'objects') setLeftTab('objects');
+    if (destination === 'stitches') setLeftTab(rawMachinePlan ? 'threads' : 'sequence');
+    onArrive(null);
+  }, [destination, actions, focusedStitchIndex, objectZoom, onArrive, rawMachinePlan, setCursorValue, total, viewMode, workflow.fresh]);
 
   useEffect(() => {
     const viewHandler = (event: Event): void => {
@@ -410,24 +450,33 @@ export function StudioWorkspace(): JSX.Element {
     return () => window.removeEventListener('aemb:view', viewHandler);
   });
 
-  const locateStitch = useCallback((index: number): void => {
-    const clamped = Math.max(0, Math.min(total, Math.round(index)));
+  const centerOnStitch = useCallback((index: number) => {
+    const row = stitches[index];
+    if (!row) return;
+    setObjectZoom(zoom => Math.max(4, zoom));
+    setCenterRequest({ x: row.x, y: row.y });
+  }, [stitches]);
+
+  const inspectStitch = (index: number) => {
+    const row = finalDocument?.stitches[index];
+    if (!row || !planStatus.fresh || activeJobDigitize) return;
     returnToShapeAfterPlayRef.current = false;
+    setStatus('idle');
+    setCursorValue(total);
     setViewMode('stitch');
-    setCursorValue(clamped);
-    setStatus('paused');
-    actions.focusStitch(clamped, 'issues');
-  }, [actions, setCursorValue, total]);
+    actions.focusStitch(null, 'properties');
+    actions.selectStitches([row.id]);
+    centerOnStitch(index);
+  };
 
   useEffect(() => {
-    if (focusedStitchIndex === null) return;
-    if (!Number.isInteger(focusedStitchIndex) || focusedStitchIndex < 0 || focusedStitchIndex >= total) return;
-    if (activeSourceId) return;
+    if (destination || focusedStitchIndex === null || !stitches[focusedStitchIndex] || activeSourceId) return;
     returnToShapeAfterPlayRef.current = false;
     setViewMode('stitch');
-    setCursorValue(focusedStitchIndex + 1);
-    setStatus('paused');
-  }, [activeSourceId, focusedStitchIndex, setCursorValue, total]);
+    setCursorValue(total);
+    setStatus('idle');
+    centerOnStitch(focusedStitchIndex);
+  }, [activeSourceId, destination, focusedStitchIndex, stitches, centerOnStitch, setCursorValue, total]);
 
   // ZigZag-like stitch player shortcuts: Space plays/pauses, arrows jump between
   // stops (colour changes / machine stops), Home/End go to the ends.
@@ -483,15 +532,16 @@ export function StudioWorkspace(): JSX.Element {
       } else if (event.key === 'Escape') {
         setCanvasTool('select');
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (selectedId) {
+        if (state.selectedIds.length) {
           event.preventDefault();
-          actions.deleteObject(selectedId);
+          if (selectedId) actions.deleteObject(selectedId);
+          else actions.deleteObjects(state.selectedIds);
         }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [actions, activeSourceId, selectedId, state.shell.overlay, viewMode]);
+  }, [actions, activeSourceId, selectedId, state.selectedIds, state.shell.overlay, viewMode]);
 
   const directionInfo = useMemo(() => {
     if (canvasTool !== 'direction' || !selectedPath || !selectedEmb) return null;
@@ -505,106 +555,27 @@ export function StudioWorkspace(): JSX.Element {
     return { objectId: selectedEmb.id, angleDeg: selectedEmb.parameters.angleDeg, center, lengthMm };
   }, [canvasTool, selectedEmb, selectedPath]);
 
-  // Follow the selected object's on-screen bounding box, including zoom, scroll,
-  // window/panel resize and geometry edits. The bar sits below the shape, flips
-  // above when there is no room, and stays inside the stage.
-  useLayoutEffect(() => {
-    const stage = quickbarStageRef.current;
-    const bar = quickbarRef.current;
-    if (!stage || !bar || !selectedDesign) {
-      setQuickbarPosition(null);
-      return undefined;
-    }
-    const measure = (): void => {
-      const svg = stage.querySelector<SVGSVGElement>('svg.design-canvas');
-      if (!svg) return;
-      const stageRect = stage.getBoundingClientRect();
-      const canvasRect = svg.getBoundingClientRect();
-      const barRect = bar.getBoundingClientRect();
-      if (canvasRect.width <= 0 || canvasRect.height <= 0 || barRect.width <= 0) return;
-      const bounds = objectBounds(selectedDesign);
-      const scaleX = canvasRect.width / project.design.canvas.widthMm;
-      const scaleY = canvasRect.height / project.design.canvas.heightMm;
-      const objectLeft = canvasRect.left - stageRect.left + bounds.minX * scaleX;
-      const objectRight = canvasRect.left - stageRect.left + bounds.maxX * scaleX;
-      const objectTop = canvasRect.top - stageRect.top + bounds.minY * scaleY;
-      const objectBottom = canvasRect.top - stageRect.top + bounds.maxY * scaleY;
-      const pad = 8;
-      const gap = 10;
-      let top = objectBottom + gap;
-      if (top + barRect.height > stageRect.height - pad) top = objectTop - barRect.height - gap;
-      top = Math.max(pad, Math.min(stageRect.height - barRect.height - pad, top));
-      let left = (objectLeft + objectRight) / 2 - barRect.width / 2;
-      left = Math.max(pad, Math.min(stageRect.width - barRect.width - pad, left));
-      setQuickbarPosition((prev) =>
-        prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5 ? prev : { left, top },
-      );
-    };
-    measure();
-    const frame = requestAnimationFrame(measure);
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    observer?.observe(stage);
-    const svg = stage.querySelector<SVGSVGElement>('svg.design-canvas');
-    if (svg) observer?.observe(svg);
-    stage.addEventListener('scroll', measure, true);
-    window.addEventListener('resize', measure);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      stage.removeEventListener('scroll', measure, true);
-      window.removeEventListener('resize', measure);
-    };
-  }, [activeSourceId, objectZoom, project.design.revision, selectedDesign, viewMode]);
-
-  const selectPatternObject = (id: string): void => {
-    setAiComposerOpen(false);
-    if (activeSourceId !== null) actions.selectArtworkSource(null);
-    actions.selectObjects([id]);
+  const selectPatternObject = (id: string, event: React.MouseEvent, inSequence = false): void => {
+    const start = anchor.current && selection.has(anchor.current) ? anchor.current : state.selectedIds[0];
+    const range = event.shiftKey && start ? {
+      anchor: start,
+      order: inSequence ? sequenceRows.map(row => row.embroidery.designObjectId) : patternObjects.map(row => row.id),
+    } : undefined;
+    if (!range) anchor.current = id;
+    actions.selectObjects(extendSelection(state.selectedIds, id, event.ctrlKey || event.metaKey, range));
     if (viewMode === 'stitch') setViewMode('shape');
     setCanvasTool('select');
-    actions.setEmbroideryPanel('properties');
+    actions.setEmbroideryPanel(inSequence || viewMode === 'stitch' ? 'stitch' : 'properties');
   };
 
-  const openAiComposer = (): void => {
-    const lastAi = [...artworkSources].reverse().find((source) => source.kind === 'ai') ?? null;
-    setAiComposerOpen(true);
-    setLeftTab('sources');
-    setAddMenuOpen(false);
-    if (activeSourceId !== lastAi?.id) actions.selectArtworkSource(lastAi?.id ?? null);
-  };
-
-  const openSource = (source: ArtworkSource): void => {
-    setAddMenuOpen(false);
-    setAiComposerOpen(source.kind === 'ai');
-    actions.selectArtworkSource(source.id);
-  };
-
-  const backToPattern = (): void => {
-    setAiComposerOpen(false);
-    actions.selectArtworkSource(null);
-    if (viewMode === 'stitch') setViewMode('shape');
-    setCanvasTool('select');
-  };
-
-  const quickUseSource = (): void => {
-    if (!activeSource || !activeSource.candidate || activeSource.role === 'reference') return;
-    const mode = activeSource.adopted ? 'update' : 'append';
-    const preview = previewArtworkCommit(project, {
-      sourceId: activeSource.id,
-      objects: activeSource.candidate.objects,
-      mode,
-      adoptedIdsFallback: activeSource.adopted?.objectIds,
-    });
-    if (preview.requiresManualConfirmation) {
-      setAdoptSourceId(activeSource.id);
+  const continueSource = (source: ArtworkSource): void => {
+    if (source.machineDocumentId) {
+      // Conversion is only a preview. The raw plan stays active until explicit adoption.
+      if (actions.convertMachineSource(source.id)) setAdoptSourceId(source.id);
       return;
     }
-    actions.commitArtworkSource(activeSource.id, mode, { confirmManual: false });
+    actions.continueSourceInCreation(source.id);
   };
-
-  useEffect(() => {
-    setAddMenuOpen(false);
-  }, [leftTab, activeSourceId]);
 
   const runDigitize = (): void => {
     pendingShowStitchRef.current = true;
@@ -614,7 +585,9 @@ export function StudioWorkspace(): JSX.Element {
   const handleLocateIssue = (issue: PresentedIssue): void => {
     if (issue.stitchIndex !== undefined) {
       if (issue.objectId) actions.selectObjects([issue.objectId]);
-      locateStitch(issue.stitchIndex);
+      if (!stitches[issue.stitchIndex]) return;
+      actions.focusStitch(issue.stitchIndex, 'issues');
+      if (focusedStitchIndex === issue.stitchIndex) centerOnStitch(issue.stitchIndex);
     } else if (issue.objectId) {
       actions.selectObjects([issue.objectId]);
       actions.setEmbroideryPanel('stitch');
@@ -625,31 +598,34 @@ export function StudioWorkspace(): JSX.Element {
     }
   };
 
+  const drawing = viewMode === 'shape' && (canvasTool === 'rectangle' || canvasTool === 'ellipse' ||
+    canvasTool === 'pen' || canvasTool === 'curve');
   const emptyState = (
-    <div className="studio-empty studio-empty--artwork">
-      <span className="eyebrow">统一导入 · 按格式自动处理</span>
-      <h2>选择文件，图片先描摹；SVG 直接编辑；刺绣文件先看原始针迹</h2>
-      <p>
-        一个“导入文件”入口自动识别格式：普通位图先打开描摹预处理弹窗，确认后置入；SVG 直接进入画布；
-        DST / PES / PEC / EXP / JEF 先保存原始文件并预览原始针迹，再点击“转换为可编辑对象”生成路径。选中对象即可用快捷工具栏改颜色与针法，顶部切换
-        “形状 / 绣线 / 针迹线”，需要针迹时点击右侧“生成针迹”并自动质检。
-      </p>
+    <div className="studio-empty studio-empty--artwork" data-testid="empty-editor">
+      <Icon name="needle" size={28} />
+      <h2>从哪里开始？</h2>
+      <p>画布 {project.design.canvas.widthMm} × {project.design.canvas.heightMm} mm，添加对象后自动生成针迹。</p>
       <div className="studio-empty-actions">
-        <button type="button" className="studio-start-card studio-start-card--gold" onClick={() => void actions.importDesignFile()} data-testid="import-design-file">
+        <button type="button" className="studio-start-card studio-start-card--gold" onClick={() => actions.openCreation('ai')} data-testid="empty-ai-start">
+          <Icon name="sparkles" size={22} />
+          <strong>AI 生图</strong>
+          <span>从文字描述或参考图开始</span>
+        </button>
+        <button type="button" className="studio-start-card" onClick={() => actions.openCreation('import')} data-testid="empty-import-start">
           <Icon name="file" size={22} />
           <strong>导入文件</strong>
-          <span>PNG / JPG / WebP / BMP → 描摹弹窗；SVG → 直接编辑；DST / PES / PEC / EXP / JEF → 保存原始文件并预览，再显式转换</span>
+          <span>图片、SVG 或机器针迹</span>
         </button>
-        <button type="button" className="studio-start-card" onClick={openAiComposer}>
-          <Icon name="sparkles" size={22} />
-          <strong>AI 生成图案</strong>
-          <span>对话生成候选图，点选缩略图后一键加入画布</span>
+        <button type="button" className="studio-start-card" data-testid="empty-draw-start" onClick={() => {
+          switchView('shape');
+          setCanvasTool('rectangle');
+          setLeftTab('objects');
+          actions.focusEmbroidery('properties');
+        }}>
+          <Icon name="pen" size={22} />
+          <strong>直接绘制</strong>
+          <span>拖出矩形，或选用椭圆和钢笔</span>
         </button>
-      </div>
-      <div className="button-row studio-empty-secondary">
-        <Button variant="ghost" size="sm" onClick={() => actions.addSampleSource()}>
-          <Icon name="layers" size={14} /> 添加示例矢量
-        </Button>
       </div>
     </div>
   );
@@ -668,7 +644,7 @@ export function StudioWorkspace(): JSX.Element {
                 type="button"
                 className={canvasTool === item.id ? 'studio-tool-btn is-active' : 'studio-tool-btn'}
                 title={item.title}
-                aria-label={item.label}
+                aria-label={item.label} aria-pressed={canvasTool === item.id}
                 onClick={() => setCanvasTool(item.id)}
               >
                 <Icon name={item.icon} size={17} />
@@ -677,19 +653,27 @@ export function StudioWorkspace(): JSX.Element {
             <span className="studio-tool-sep" />
           </>
         ) : null}
-        <button type="button" className="studio-tool-btn" title="放大 (+)" aria-label="放大" onClick={() => setObjectZoom((value) => Math.min(3, Number((value + 0.1).toFixed(2))))}>
+        <button type="button" className="studio-tool-btn" title="放大 (+)" aria-label="放大" onClick={() => zoomBy(1)}>
           <Icon name="zoomIn" size={17} />
         </button>
         <span className="studio-zoom-label">{Math.round(objectZoom * 100)}%</span>
-        <button type="button" className="studio-tool-btn" title="缩小 (-)" aria-label="缩小" onClick={() => setObjectZoom((value) => Math.max(0.25, Number((value - 0.1).toFixed(2))))}>
+        <button type="button" className="studio-tool-btn" title="缩小 (-)" aria-label="缩小" onClick={() => zoomBy(-1)}>
           <Icon name="zoomOut" size={17} />
         </button>
         <button type="button" className="studio-tool-btn" title="适合窗口 (Ctrl+0)" aria-label="适合窗口" onClick={() => setObjectZoom(1)}>
           <Icon name="fit" size={17} />
         </button>
+        <button type="button" className={'studio-tool-btn' + (linen ? ' is-active' : '')} title="棉麻 / 纯色布面" aria-label="棉麻布面" aria-pressed={linen} onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/></button>
         <button type="button" className={showGrid ? 'studio-tool-btn is-active' : 'studio-tool-btn'} title="显示/隐藏网格" aria-label="切换网格" onClick={() => setShowGrid((value) => !value)}>
           <Icon name="grid" size={17} />
         </button>
+        {viewMode !== 'shape' && (
+          <button type="button" className="studio-tool-btn studio-tool-btn--wide"
+            aria-pressed={viewMode === 'thread' ? showTravel : showUnderlay}
+            onClick={() => viewMode === 'thread' ? setShowTravel(v => !v) : setShowUnderlay(v => !v)}>
+            {viewMode === 'thread' ? '跳针路径' : '打底线'}
+          </button>
+        )}
         {viewMode === 'shape' ? (
           <>
             <span className="studio-tool-sep" />
@@ -699,9 +683,9 @@ export function StudioWorkspace(): JSX.Element {
           </>
         ) : null}
       </div>
-      <div className="studio-pattern-stage" ref={quickbarStageRef}>
+      <div className="studio-pattern-stage">
         <DesignCanvas
-          project={project}
+          project={canvasProject}
           selectedId={selectedId}
           selectedIds={state.selectedIds}
           zoom={objectZoom}
@@ -709,6 +693,7 @@ export function StudioWorkspace(): JSX.Element {
           tool={viewMode === 'shape' ? (canvasTool as CanvasTool) : 'select'}
           selectOnly={viewMode !== 'shape'}
           showGrid={showGrid}
+          linen={linen}
           colorMode={viewMode === 'shape' ? 'fill' : 'thread'}
           renderStyle={viewMode === 'shape' ? 'shape' : viewMode === 'thread' ? 'thread' : 'lines'}
           stitchLimit={viewMode === 'shape' || focusedStitchIndex !== null ? undefined : cursor}
@@ -721,7 +706,10 @@ export function StudioWorkspace(): JSX.Element {
                   enabled: stitchEditingEnabled,
                   stitches: project.stitchEditing.finalDocument.stitches,
                   selectedIds: selectedStitchIds,
-                  onSelectStitches: (ids) => actions.selectStitches(ids),
+                  onSelectStitches: (ids) => {
+                    if (focusedStitchIndex !== null || panel !== 'properties') actions.focusStitch(null, 'properties');
+                    actions.selectStitches(ids);
+                  },
                   onMoveStitches: (moves) => {
                     actions.moveStitches(moves);
                   },
@@ -734,16 +722,20 @@ export function StudioWorkspace(): JSX.Element {
                 }
               : null
           }
-          onSelect={(id) => {
+          onSelect={(id, additive) => {
+            anchor.current = id;
             if (status === 'playing') pausePlayback();
             if (id) {
-              actions.selectObjects([id]);
-              actions.setEmbroideryPanel(viewMode === 'shape' ? 'properties' : 'stitch');
+              actions.selectObjects(extendSelection(state.selectedIds, id, !!additive));
+              actions.setEmbroideryPanel('properties');
             } else {
               actions.selectObjects([]);
             }
           }}
-          onZoom={(direction) => setObjectZoom((value) => Math.min(3, Math.max(0.25, Number((value + direction * 0.1).toFixed(2)))))}
+          onZoom={zoomBy}
+          centerRequest={centerRequest}
+          showTravel={viewMode === 'stitch' || showTravel}
+          showUnderlay={viewMode === 'stitch' && showUnderlay}
           onCreatePath={(rings, kind) => {
             actions.createManualPath(rings, kind);
             actions.setEmbroideryPanel('properties');
@@ -753,7 +745,13 @@ export function StudioWorkspace(): JSX.Element {
           direction={viewMode === 'shape' ? directionInfo : null}
           onDirectionChange={(objectId, angleDeg, center) => actions.setFillDirection(objectId, angleDeg, center)}
         />
-        {staleLocked && viewMode !== 'shape' ? (
+      </div>
+        {hasStitchHistory && !planStatus.fresh ? (
+          <div className="studio-canvas-lock-tag" role="status">
+            <Icon name="alert" size={14} />
+            <span>已保留 {manualEdits} 次手工修针{redoEdits ? '，可重做 ' + redoEdits + ' 次' : ''}，自动更新已暂停。</span>
+          </div>
+        ) : staleLocked && viewMode !== 'shape' ? (
           <div className="studio-canvas-lock-tag" role="status">
             <Icon name="alert" size={14} />
             <span>
@@ -766,7 +764,8 @@ export function StudioWorkspace(): JSX.Element {
         {viewMode === 'stitch' && hasStitches && planStatus.fresh && cursor < total ? (
           <div className="studio-canvas-lock-tag" role="status">
             <Icon name="info" size={14} />
-            <span>回放已暂停在中途；拖动时间轴到末尾或完成回放后即可编辑针迹点</span>
+            <span>回放中暂时无法修针</span>
+            <Button size="sm" variant="secondary" onClick={() => { setStatus('idle'); setCursorValue(total); }}>返回完整针迹</Button>
           </div>
         ) : null}
         {!planStatus.plan && viewMode !== 'shape' ? (
@@ -774,19 +773,17 @@ export function StudioWorkspace(): JSX.Element {
             {activeJobDigitize ? (
               <><span className="studio-spinner" /> 正在生成针迹以显示{viewMode === 'thread' ? '绣线' : '针迹线'}… {Math.round(state.progress * 100)}%</>
             ) : (
-              <>当前还没有针迹，点击“生成针迹”后即可显示{viewMode === 'thread' ? '绣线' : '针迹线'}</>
+              <>{autoAllowed ? '正在准备' : '生成针迹后即可查看'}{viewMode === 'thread' ? '绣线' : '针迹线'}。</>
             )}
           </div>
         ) : null}
 
-        {selectedDesign ? (
+        {selectedDesign && viewMode !== 'stitch' ? (
           <div
-            ref={quickbarRef}
             className="studio-quickbar"
             role="toolbar"
             aria-label="选中对象快捷操作"
             data-testid="object-quickbar"
-            style={quickbarPosition ? { left: quickbarPosition.left, top: quickbarPosition.top } : { left: 0, top: 0, visibility: 'hidden' }}
           >
             <span className="studio-quickbar-grip" title="快捷工具栏"><Icon name="move" size={14} /></span>
             <span className="studio-quickbar-name ellipsis" title={selectedDesign.name}>{selectedDesign.name}</span>
@@ -800,10 +797,7 @@ export function StudioWorkspace(): JSX.Element {
                   title="对象颜色（同步到绣线）"
                   value={selectedEmb.threadColorId}
                   disabled={selectedDesign.locked}
-                  onChange={(event) => {
-                    const thread = project.embroidery.threadPalette.find((item) => item.id === event.target.value);
-                    if (thread) actions.setFillColor(selectedDesign.id, thread.hex);
-                  }}
+                  onChange={event => actions.setObjectsThreadColor([selectedDesign.id], event.target.value)}
                 >
                   {project.embroidery.threadPalette.map((thread) => (
                     <option key={thread.id} value={thread.id}>{thread.name}</option>
@@ -815,10 +809,10 @@ export function StudioWorkspace(): JSX.Element {
                   title="针法类型"
                   value={selectedEmb.stitchType}
                   disabled={selectedDesign.locked}
-                  onChange={(event) => actions.updateEmbroidery(selectedEmb.id, { stitchType: event.target.value as StitchType })}
+                  onChange={(event) => actions.updateObjectStyles([selectedDesign.id], { stitchType: event.target.value as StitchType })}
                 >
                   {(Object.keys(STITCH_LABELS) as StitchType[]).map((type) => (
-                    <option key={type} value={type} disabled={!engineTypes.includes(type)}>
+                    <option key={type} value={type} disabled={!engineTypes.includes(type) || (!!selectedPath.openContours && !['running', 'bean'].includes(type))}>
                       {STITCH_LABELS[type]}{engineTypes.includes(type) ? '' : '（未开放）'}
                     </option>
                   ))}
@@ -855,28 +849,24 @@ export function StudioWorkspace(): JSX.Element {
             </button>
           </div>
         ) : null}
-      </div>
     </div>
   );
 
-  const sourceButtonLabel = !activeSource
-    ? ''
-    : activeSource.role === 'reference'
-      ? ''
-      : activeSource.status === 'processing'
-        ? '正在描摹…'
-        : !activeSource.candidate
-          ? '等待候选'
-          : activeSource.adopted
-            ? '更新采用'
-            : activeSource.kind === 'embroidery'
-              ? '加入画布'
-              : '使用此方案';
+  const stageHint = drawing
+    ? canvasTool === 'pen' || canvasTool === 'curve' ? '单击加点，双击或按 Enter 闭合' : '在画布上拖动绘制，按 Esc 退出'
+    : panel === 'issues' && workflow.fresh ? (issues.length ? '点击问题定位到针位或对象' : '检查当前针迹')
+    : rawMachinePlan && workflow.fresh ? (workflow.canCopyOriginal ? '原始针迹' : '当前针迹')
+    : viewMode === 'shape' ? (selection.size ? `已选 ${selection.size} 个对象` : '选择对象，调整轮廓与绣线')
+    : rawMachinePlan && !workflow.fresh ? '请重新导入原始文件'
+    : !workflow.fresh ? (hasStitchHistory ? '核对手修后更新针迹' : autoAllowed ? '正在准备绣效' : '确认工艺后更新针迹')
+    : viewMode === 'thread' ? '检查绣线和走线顺序' : '选择针位，查看坐标与针长';
 
   const canvasFooter = (
     <footer className="studio-canvas-footer" aria-label="针迹播放与画布视图" data-view-mode={viewMode}>
       <div className="studio-footer-player">
-        {planStatus.plan && hasStitches ? (
+        {viewMode === 'shape' && hasStitches ? (
+          <button className="player-collapsed" type="button" onClick={togglePlay} disabled={!canPlay} data-testid="player-play"><Icon name="play" size={14}/>播放绣程</button>
+        ) : planStatus.plan && hasStitches ? (
           <>
             <button
               type="button"
@@ -902,8 +892,8 @@ export function StudioWorkspace(): JSX.Element {
             </button>
             <div className="studio-timeline studio-timeline--footer">
               <div className="studio-timeline-blocks" aria-hidden>
-                {total > 0 && project.colorBlocks.length <= 320
-                  ? project.colorBlocks.map((block, index) => (
+                {total > 0 && colorBlocks.length <= 320
+                  ? colorBlocks.map((block, index) => (
                       <span
                         key={`${block.startStitch}-${index}`}
                         className="studio-timeline-block"
@@ -960,230 +950,164 @@ export function StudioWorkspace(): JSX.Element {
         ) : (
           <span className="studio-footer-hint">
             {activeJobDigitize ? (
-              <><span className="studio-spinner" /> 正在生成针迹… {Math.round(state.progress * 100)}%</>
-            ) : project.embroidery.objects.length > 0 ? (
-              '尚无针迹 · 点击右侧“生成针迹”或切换绣线 / 针迹线开始'
-            ) : (
-              '添加素材或导入文件后可生成针迹'
-            )}
+              <>正在准备回放</>
+            ) : project.embroidery.objects.length === 0 ? (
+              '添加内容后生成针迹'
+            ) : null}
           </span>
         )}
       </div>
-      <div className="studio-view-toggle studio-view-toggle--footer" role="tablist" aria-label="画布视图">
-        {VIEW_OPTIONS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="tab"
-            aria-selected={viewMode === option.id}
-            className={viewMode === option.id ? 'studio-view-tab is-active' : 'studio-view-tab'}
-            title={option.title}
-            onClick={() => switchView(option.id)}
-            data-testid={`view-${option.id}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      <span className="studio-summary">{project.design.canvas.widthMm} × {project.design.canvas.heightMm} mm
+        {workflow.fresh && <> · {formatNumber(project.stitchEditing?.finalDocument.statistics.normal ?? total)} 针 · {new Set(project.colorBlocks.map(b => b.threadColorId)).size} 色</>}
+      </span>
     </footer>
   );
 
   return (
-    <div className="studio-workspace studio-workspace--embroidery studio-workspace--unified">
-      <aside className="studio-rail studio-rail--left" aria-label="对象、素材、绣序与绣线">
-        <div className="studio-rail-tabs" role="tablist" aria-label="左栏">
-          <button type="button" role="tab" aria-selected={leftTab === 'objects'} className={leftTab === 'objects' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => setLeftTab('objects')}>
-            <Icon name="layers" size={14} /> 对象 <span className="studio-count">{patternObjects.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={leftTab === 'sources'} className={leftTab === 'sources' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => setLeftTab('sources')}>
-            <Icon name="image" size={14} /> 素材 <span className="studio-count">{productionSources.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={leftTab === 'sequence'} className={leftTab === 'sequence' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => setLeftTab('sequence')}>
-            <Icon name="move" size={14} /> 绣序 <span className="studio-count">{sequenceRows.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={leftTab === 'threads'} className={leftTab === 'threads' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => setLeftTab('threads')}>
-            <Icon name="grid" size={14} /> 绣线
-          </button>
+    <div className={'studio-workspace studio-workspace--unified' + (expanded ? ' has-panel' : '')}>
+      <nav className="studio-dock" aria-label="工具">
+        <button onClick={() => actions.openCreation('ai')} data-testid="open-creation"><Icon name="sparkles"/>创作</button>
+        <button onClick={() => actions.openCreation('import')} data-testid="tool-import"><Icon name="image"/>导入</button>
+        <button onClick={() => { switchView('shape'); setCanvasTool('rectangle'); setExpanded(false); }} aria-pressed={drawing} data-testid="tool-draw"><Icon name="pen"/>绘制</button>
+        <hr/>
+        {([['objects','layers','图层'],['sources','folder','素材'],['sequence','move','绣序'],['threads','grid','绣线']] as const).map(([id,icon,label]) =>
+          <button key={id} onClick={() => { setExpanded(!expanded || leftTab !== id); setLeftTab(id); }} data-testid={'rail-' + id}
+            aria-pressed={expanded && leftTab === id}><Icon name={icon} />{label}</button>)}
+        <button className="dock-settings" data-testid="tool-craft" onClick={() => actions.setEmbroideryPanel('craft')}><Icon name="settings"/>工艺</button>
+      </nav>
+      <aside ref={railRef} className="studio-rail studio-rail--left" aria-label="对象、素材、绣序与绣线" aria-hidden={!expanded}>
+        <div className="rail-heading">
+          <strong>{{objects: '图层', sources: '素材', sequence: '绣序', threads: '绣线'}[leftTab]}</strong>
+          <button className="icon-btn" aria-label="收起栏" onClick={() => setExpanded(false)}><Icon name="chevronLeft"/></button>
         </div>
-
         {leftTab === 'objects' ? (
+          <>
+          {patternObjects.length > 0 && (
+            <div className="studio-selection-hint">
+              <span>Ctrl 多选 · Shift 连选</span>
+              <Button size="sm" variant="ghost" onClick={() => {
+                anchor.current = null;
+                actions.selectObjects(patternObjects.map(item => item.id));
+                actions.setEmbroideryPanel('properties');
+                setViewMode('shape');
+                setCanvasTool('select');
+              }}>全选</Button>
+            </div>
+          )}
           <div className="studio-object-list">
             {patternObjects.length === 0 ? (
               <div className="studio-rail-empty">
                 <Icon name="layers" size={22} />
-                <p>还没有对象。从“素材”导入文件或使用 AI 生成图案，对象会直接出现在画布上。</p>
+                <p>还没有对象。</p>
+                <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 生图</Button>
+                <Button size="sm" variant="ghost" onClick={() => actions.openCreation('import')}>导入</Button>
               </div>
             ) : patternObjects.map((object, index) => (
-              <div key={object.id} className={object.id === selectedId ? 'studio-object-row is-active' : 'studio-object-row'}>
-                <button type="button" className="studio-object-main" onClick={() => selectPatternObject(object.id)}>
+              <div key={object.id} data-object-id={object.id} className={selection.has(object.id) ? 'studio-object-row is-active' : 'studio-object-row'}>
+                <button type="button" className="studio-object-main" aria-pressed={selection.has(object.id)} onClick={event => selectPatternObject(object.id, event)}>
                   <span className="studio-object-dot" style={{ background: object.type === 'path' ? object.fillColor : '#7cc4ff' }} />
                   <span className="studio-object-copy">
                     <strong className="ellipsis">{object.name}</strong>
                     <small>
-                      {object.type === 'path'
-                        ? `${STITCH_LABELS[project.embroidery.objects.find((item) => item.designObjectId === object.id)?.stitchType ?? 'fill']} · 针序 #${(project.embroidery.objects.find((item) => item.designObjectId === object.id)?.sequence ?? 0) + 1}`
-                        : '参考图（不制版）'}
+                      {object.type !== 'path' ? '参考图（不制版）' : embroideryByDesign.has(object.id)
+                        ? STITCH_LABELS[embroideryByDesign.get(object.id)!.stitchType] + ' · 绣序 #' + (embroideryByDesign.get(object.id)!.sequence + 1)
+                        : '未设置针法'}
                       {object.visible ? '' : ' · 已隐藏'}{object.locked ? ' · 已锁定' : ''}
                     </small>
                   </span>
                 </button>
                 <div className="studio-object-tools">
-                  <button type="button" className="studio-icon-only" title="上移图层" aria-label="上移图层" disabled={index === 0} onClick={() => actions.reorderObject(object.id, 1)}>
+                  <button type="button" className="studio-icon-only" title="上移图层" aria-label="上移图层" disabled={index === 0 || object.locked || patternObjects[index - 1]?.locked} onClick={() => actions.reorderObject(object.id, 1)}>
                     <Icon name="chevronUp" size={13} />
                   </button>
-                  <button type="button" className="studio-icon-only" title="下移图层" aria-label="下移图层" disabled={index === patternObjects.length - 1} onClick={() => actions.reorderObject(object.id, -1)}>
+                  <button type="button" className="studio-icon-only" title="下移图层" aria-label="下移图层" disabled={index === patternObjects.length - 1 || object.locked || patternObjects[index + 1]?.locked} onClick={() => actions.reorderObject(object.id, -1)}>
                     <Icon name="chevronDown" size={13} />
                   </button>
                 </div>
               </div>
             ))}
           </div>
+          </>
         ) : null}
 
         {leftTab === 'sources' ? (
           <>
             <div className="studio-rail-head">
               <div>
-                <strong>素材 · 选好即进入编辑</strong>
-                <small>原图与候选保留在这里，可随时继续微调、替换或更新</small>
+                <strong>素材</strong>
               </div>
-              <div className="studio-add-wrap">
-                <Button size="sm" variant="gold" onClick={() => setAddMenuOpen((value) => !value)} aria-expanded={addMenuOpen} data-testid="artwork-add-source">
-                  <Icon name="plus" size={14} /> 添加素材
-                </Button>
-                {addMenuOpen ? (
-                  <>
-                    <button type="button" className="studio-menu-scrim" aria-label="关闭添加素材菜单" onClick={() => setAddMenuOpen(false)} />
-                    <div className="studio-add-menu" role="menu">
-                      <button type="button" role="menuitem" data-testid="import-design-file-menu" onClick={() => { setAddMenuOpen(false); void actions.importDesignFile(); }}><Icon name="file" size={15} /><span><strong>导入文件</strong><small>图片 → 描摹预处理；SVG → 直接编辑；DST / PES / PEC / EXP / JEF → 保存原始文件并预览</small></span></button>
-                      <button type="button" role="menuitem" onClick={openAiComposer}><Icon name="sparkles" size={15} /><span><strong>AI 生成图案</strong><small>对话生成候选，点选后一键加入画布</small></span></button>
-                      <hr />
-                      <button type="button" role="menuitem" onClick={() => { setAddMenuOpen(false); actions.addSampleSource(); }}><Icon name="layers" size={15} /><span><strong>添加示例矢量</strong><small>直接加入画布编辑</small></span></button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
+              <Button size="sm" variant="secondary" onClick={() => actions.openCreation()} data-testid="artwork-add-source">
+                <Icon name="plus" size={14} /> 添加内容
+              </Button>
             </div>
             <div className="studio-source-list">
               {productionSources.length === 0 ? (
                 <div className="studio-rail-empty">
                   <Icon name="image" size={22} />
-                  <p>还没有素材。导入文件后对象会直接出现在画布上；图片原图与描摹参数仍会保留在“素材”里供继续微调。</p>
+                  <p>还没有素材。</p>
+                  <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 生图</Button>
+                  <Button size="sm" variant="ghost" onClick={() => actions.openCreation('import')}>导入</Button>
                 </div>
               ) : productionSources.map((source) => {
-                const active = activeSourceId === source.id;
+                const active = activeSourceId === source.id || source.id === machineSource?.id;
                 const pending = hasPendingSourceChanges(source);
                 return (
                   <div key={source.id} className={active ? 'studio-source-item is-active' : 'studio-source-item'}>
-                    <button type="button" className="studio-source-main" onClick={() => openSource(source)}>
+                    <button type="button" className="studio-source-main" onClick={() => continueSource(source)} title={source.machineDocumentId ? '预览转换为平针对象' : '继续处理'}>
                       <span className="studio-source-thumb">
                         {source.status === 'processing' ? <span className="studio-spinner" /> : <SourceThumb source={source} />}
                       </span>
                       <span className="studio-source-copy">
                         <strong className="ellipsis">{source.name}</strong>
-                        <small className="ellipsis">{artworkSourceLabel(source.kind)} · {sourceStatusText(source)}</small>
-                        {source.candidate ? <small className="studio-source-meta">{source.candidate.objects.length} 对象 · {source.candidate.palette.length} 色 · {candidateKindLabel(source.candidate.kind)}</small> : null}
+                        <small className="ellipsis">{artworkSourceLabel(source.kind)} · {sourceStatusText(source, rawMachinePlan?.documentId)}</small>
+                        {source.candidate ? <small className="studio-source-meta">{source.candidate.objects.length} 个对象 · {source.candidate.palette.length} 色</small> : null}
                       </span>
-                      <span className={pending ? 'studio-source-state is-pending' : source.adopted ? 'studio-source-state is-adopted' : source.status === 'error' ? 'studio-source-state is-error' : 'studio-source-state'}>
-                        {pending ? '更新' : source.adopted ? '已采用' : source.status === 'error' ? '失败' : ''}
+                      <span className={pending ? 'studio-source-state is-pending' : source.machineDocumentId && rawMachinePlan?.documentId === source.machineDocumentId ? 'studio-source-state is-adopted' : source.adopted ? 'studio-source-state is-adopted' : source.status === 'error' ? 'studio-source-state is-error' : 'studio-source-state'}>
+                        {pending ? '更新' : source.machineDocumentId && rawMachinePlan?.documentId === source.machineDocumentId ? '原始' : source.adopted ? '已加入' : source.status === 'error' ? '失败' : ''}
                       </span>
                     </button>
-                    <button type="button" className="studio-source-remove" title="移除素材记录（原始机器文件与已加入画布的对象保留）" aria-label={`移除素材 ${source.name}`} onClick={() => actions.removeArtworkSource(source.id)}>
+                    <button type="button" className="studio-source-remove" title="移除素材记录" aria-label={`移除素材 ${source.name}`} onClick={() => actions.removeArtworkSource(source.id)}>
                       <Icon name="cross" size={12} />
                     </button>
                   </div>
                 );
               })}
             </div>
-            <footer className="studio-rail-foot">
-              <span><Icon name="info" size={13} /> 原图、候选与编辑参数都在素材里；右栏可改裁切/分色或更新到画布。</span>
-            </footer>
           </>
         ) : null}
 
         {leftTab === 'sequence' ? (
-          <div className="studio-sequence-panel">
-            <div className="studio-rail-head studio-rail-head--plain">
-              <div>
-                <strong>刺绣顺序（独立于图层）</strong>
-                <small>点击对象直接回到形状视图并显示快捷工具栏</small>
-              </div>
-              <Button size="sm" variant="ghost" onClick={() => actions.applySuggestedTypes()} disabled={sequenceRows.length === 0} title="按几何特征重新匹配针法">
-                <Icon name="needle" size={13} /> 匹配针法
-              </Button>
-            </div>
-            {sequenceRows.length === 0 ? (
-              <div className="studio-rail-empty">
-                <Icon name="needle" size={22} />
-                <p>还没有刺绣对象。导入文件后，对象会直接出现在画布中。</p>
-              </div>
-            ) : (
-              <ol className="studio-sequence-list">
-                {sequenceRows.map(({ embroidery, design }, index) => {
-                  const active = selectedId === embroidery.designObjectId;
-                  return (
-                    <li key={embroidery.id} className={active ? 'studio-seq-row is-active' : 'studio-seq-row'}>
-                      <button
-                        type="button"
-                        className="studio-seq-main"
-                        onClick={() => {
-                          actions.selectObjects([embroidery.designObjectId]);
-                          if (viewMode === 'stitch') setViewMode('shape');
-                          setCanvasTool('select');
-                          actions.setEmbroideryPanel('stitch');
-                        }}
-                      >
-                        <span className="studio-seq-index">{String(index + 1).padStart(2, '0')}</span>
-                        <span className="studio-seq-swatch" style={{ background: threadHex(project.embroidery.threadPalette, embroidery.threadColorId) }} />
-                        <span className="studio-seq-copy">
-                          <strong className="ellipsis">{design?.name ?? embroidery.designObjectId}</strong>
-                          <small>{STITCH_LABELS[embroidery.stitchType]} · {project.embroidery.threadPalette.find((thread) => thread.id === embroidery.threadColorId)?.name ?? embroidery.threadColorId}</small>
-                          <span className="studio-seq-badges">
-                            {embroidery.manuallyEdited ? <em className="is-manual">手工设置</em> : null}
-                            {!planStatus.fresh && planStatus.plan ? <em className="is-stale">待更新</em> : null}
-                            {planStatus.fresh && hasStitches ? null : null}
-                          </span>
-                        </span>
-                      </button>
-                      <div className="studio-seq-tools">
-                        <button type="button" className="studio-icon-only" aria-label="提前绣序" title="提前绣序" disabled={index === 0} onClick={() => actions.reorderSequence(embroidery.id, -1)}><Icon name="chevronUp" size={13} /></button>
-                        <button type="button" className="studio-icon-only" aria-label="延后绣序" title="延后绣序" disabled={index === sequenceRows.length - 1} onClick={() => actions.reorderSequence(embroidery.id, 1)}><Icon name="chevronDown" size={13} /></button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-            <div className="studio-rail-foot studio-rail-foot--actions">
-              <Button size="sm" variant="ghost" onClick={() => actions.autoSortSequence()} disabled={sequenceRows.length === 0}>自动排序</Button>
-              <span className="muted small">绣序只决定输出顺序，不改变图层 z-order。</span>
-            </div>
-          </div>
+          <SequencePanel rows={sequenceRows} selection={selection} labels={STITCH_LABELS}
+            onSelect={(id, event) => selectPatternObject(id, event, true)} />
         ) : null}
 
         {leftTab === 'threads' ? (
           <div className="studio-thread-panel">
             <div className="studio-rail-head studio-rail-head--plain">
               <div>
-                <strong>绣线与形状颜色一体</strong>
-                <small>改色会同时更新形状与绣线；点击色卡选中使用它的对象</small>
+                <strong>绣线</strong>
               </div>
             </div>
             <ul className="studio-thread-list">
               {project.embroidery.threadPalette.map((thread) => {
                 const usage = threadUsage.get(thread.id) ?? 0;
                 return (
-                  <li key={thread.id} className={usage > 0 ? 'studio-thread-row is-used' : 'studio-thread-row'}>
+                  <li key={thread.id} className={selectedThreads.has(thread.id) ? 'studio-thread-row is-used is-active' : usage > 0 ? 'studio-thread-row is-used' : 'studio-thread-row'}>
                     <button
                       type="button"
                       className="studio-thread-main"
+                      aria-pressed={selectedThreads.has(thread.id)}
+                      data-thread-id={thread.id}
+                      title="选择所有使用此绣线的对象"
                       disabled={usage === 0}
                       onClick={() => {
                         const ids = project.embroidery.objects.filter((item) => item.threadColorId === thread.id).map((item) => item.designObjectId);
+                        anchor.current = null;
                         actions.selectObjects(ids);
                         if (ids.length > 0) {
                           actions.setEmbroideryPanel('stitch');
-                          if (viewMode === 'stitch') setViewMode('thread');
+                          setViewMode('shape');
+                          setCanvasTool('select');
                         }
                       }}
                     >
@@ -1205,127 +1129,61 @@ export function StudioWorkspace(): JSX.Element {
                 );
               })}
             </ul>
-            <div className="studio-rail-foot">
-              <span><Icon name="info" size={13} /> 绣线定义与对象颜色同步；改色后针迹自动进入“待更新”。</span>
-            </div>
           </div>
         ) : null}
       </aside>
 
       <main className="studio-center">
         <div className="studio-target-bar studio-target-bar--embroidery">
-          {activeSource ? (
-            <>
-              <div className="studio-target-copy">
-                <button type="button" className="studio-back-btn" onClick={backToPattern}>
-                  <Icon name="chevronLeft" size={14} /> 返回画布
-                </button>
-                <span className="studio-target-sep">/</span>
-                <Badge tone={activeSource.status === 'error' ? 'fail' : activeSource.status === 'processing' ? 'warn' : activeSource.adopted ? 'ok' : 'info'}>
-                  {activeSource.adopted ? '素材 · 已加入画布' : '素材 · 未使用'}
-                </Badge>
-                <strong className="ellipsis">{activeSource.name}</strong>
-                {activeSource.candidate ? (
-                  <span className="muted small">{activeSource.candidate.objects.length} 对象 · {activeSource.candidate.palette.length} 色 · {candidateKindLabel(activeSource.candidate.kind)}</span>
-                ) : activeSource.machineDocumentId ? (
-                  <span className="muted small">原始针迹已保存 · 尚未转换为可编辑对象</span>
-                ) : null}
-              </div>
-              <div className="button-row">
-                {activeSource.machineDocumentId && !activeSource.candidate ? (
-                  <Button
-                    variant="gold"
-                    onClick={() => actions.convertMachineSource(activeSource.id)}
-                    data-testid="machine-convert-top-button"
-                    title="显式把已保存的原始机器针迹转换为可编辑的平针路径；原始文件保持不变"
-                  >
-                    <Icon name="refresh" size={15} /> 转换为可编辑对象
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setAdoptSourceId(activeSource.id)}
-                      disabled={activeSource.status === 'processing' || !activeSource.candidate}
-                      title="打开采用面板，选择追加 / 更新 / 替换并查看影响摘要"
-                    >
-                      更多采用选项…
-                    </Button>
-                    <Button
-                      variant="gold"
-                      onClick={quickUseSource}
-                      disabled={activeSource.status === 'processing' || !activeSource.candidate}
-                      data-testid="artwork-adopt-button"
-                      title="直接使用 / 更新此素材到当前画布；遇到手工修改保护时会打开确认面板"
-                    >
-                      <Icon name="check" size={15} /> {sourceButtonLabel}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="studio-target-copy">
-                <Badge tone={planStatus.fresh ? 'ok' : planStatus.missing ? 'neutral' : 'warn'}>
-                  {planStatus.fresh ? '针迹已同步' : planStatus.missing ? '尚未生成针迹' : planStatus.legacy ? '旧版计划 · 待更新' : '有修改 · 针迹待更新'}
-                </Badge>
-                <span className="studio-target-stats muted small ellipsis">
-                  {formatNumber(project.embroidery.objects.length)} 对象 · {formatNumber(total)} 针迹记录 · {formatNumber(metrics.colorBlocks)} 同色连续段
-                </span>
-              </div>
-              <div className="button-row">
-                {activeJobDigitize ? (
-                  <>
-                    <Badge tone="warn">针迹计算中 {Math.round(state.progress * 100)}%</Badge>
-                    <Button size="sm" variant="ghost" onClick={() => void actions.cancelDigitize()}>取消</Button>
-                  </>
-                ) : null}
-              </div>
-            </>
-          )}
+          <div className="studio-target-copy">
+            <strong className="ellipsis">{hasPattern || hasStitches || drawing ? stageHint : '开始设计'}</strong>
+            <span className="studio-target-stats muted small ellipsis">
+              {rawMachinePlan
+                ? `${rawMachinePlan.format.toUpperCase()} · ${formatNumber(total)} 条针迹`
+                : `${formatNumber(designObjects.length)} 个对象${total ? ' · ' + formatNumber(total) + (workflow.fresh ? ' 条针迹' : ' 条旧针迹') : ''}`}
+            </span>
+          </div>
+      <div className="studio-view-toggle studio-view-toggle--footer" role="tablist" aria-label="画布视图">
+        {VIEW_OPTIONS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={viewMode === option.id}
+            className={viewMode === option.id ? 'studio-view-tab is-active' : 'studio-view-tab'}
+            title={option.title}
+            onClick={() => switchView(option.id)}
+            data-testid={`view-${option.id}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+          {machineSource && workflow.fresh && panel !== 'issues' ? (
+            <Button size="sm" variant="secondary" onClick={() => continueSource(machineSource)} data-testid="convert-machine-preview">
+              预览转换为对象 <Icon name="chevronRight" size={13} />
+            </Button>
+          ) : viewMode === 'shape' && !workflow.disabled.stitches ? (
+            <Button size="sm" variant="secondary" onClick={() => onNavigate('stitches')} data-testid="canvas-to-stitches">
+              {workflow.fresh ? '精修针迹' : '查看制版'} <Icon name="chevronRight" size={13} />
+            </Button>
+          ) : panel !== 'issues' && !workflow.disabled.quality ? (
+            <Button size="sm" variant="secondary" onClick={() => onNavigate('quality')} data-testid="canvas-to-quality">
+              查看质检 <Icon name="chevronRight" size={13} />
+            </Button>
+          ) : null}
         </div>
 
         <div className="studio-stage studio-stage--embroidery">
-          {activeSource ? (
-            <ArtworkSourceCanvas
-              source={activeSource}
-              canvasWidthMm={project.design.canvas.widthMm}
-              canvasHeightMm={project.design.canvas.heightMm}
-              viewMode={sourceView}
-              onViewModeChange={setSourceView}
-            />
-          ) : !hasPattern ? (
-            emptyState
-          ) : (
-            patternCanvas
-          )}
+          {!hasPattern && !hasStitches && !drawing ? emptyState : patternCanvas}
         </div>
-        {activeSource ? null : canvasFooter}
+        {canvasFooter}
       </main>
 
       <aside className="studio-rail studio-rail--right" aria-label="检查器">
-        {activeSource || aiComposerOpen ? (
-          <>
-            <div className="studio-rail-tabs studio-rail-tabs--right">
-              <span className="studio-source-inspector-title">
-                <Icon name="image" size={14} /> {activeSource ? '素材检查器' : 'AI 生成图案'}
-              </span>
-            </div>
-            <div className="studio-rail-scroll">
-              {activeSource ? (
-                <SourceInspector source={activeSource} onBackToPattern={backToPattern} />
-              ) : (
-                <AiConversation />
-              )}
-            </div>
-          </>
-        ) : (
-          <>
             <div className="studio-rail-tabs studio-rail-tabs--right" role="tablist" aria-label="右侧检查器">
               <button type="button" role="tab" aria-selected={panel === 'properties'} className={panel === 'properties' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('properties')}>
-                <Icon name="pen" size={14} /> 属性
+                <Icon name="pen" size={14} /> {viewMode === 'stitch' && hasStitches ? '修针' : '属性'}
               </button>
               <button type="button" role="tab" aria-selected={panel === 'stitch'} className={panel === 'stitch' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('stitch')}>
                 <Icon name="needle" size={14} /> 针法
@@ -1333,15 +1191,17 @@ export function StudioWorkspace(): JSX.Element {
               <button type="button" role="tab" aria-selected={panel === 'craft'} className={panel === 'craft' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('craft')}>
                 <Icon name="file" size={14} /> 工艺
               </button>
-              <button type="button" role="tab" aria-selected={panel === 'issues'} className={panel === 'issues' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('issues')}>
-                <Icon name="alert" size={14} /> 问题
-                {issues.length > 0 ? <span className={counts.fail > 0 ? 'studio-count is-fail' : 'studio-count'}>{issues.length}</span> : null}
+              <button type="button" role="tab" data-testid="workflow-quality" disabled={!!workflow.disabled.quality} title={workflow.disabled.quality} aria-selected={panel === 'issues'} className={panel === 'issues' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => onNavigate('quality')}>
+                <Icon name="alert" size={14} /> 质检
+                {issues.length > 0 ? <span className={counts.fail > 0 ? 'studio-count is-fail' : 'studio-count'} title="检查明细数，含同类问题的多个位置">{issues.length}</span> : null}
               </button>
             </div>
-            <div className="studio-rail-scroll">
-              {viewMode === 'stitch' && hasStitches ? <StitchEditPanel /> : null}
-              {panel === 'properties' ? <PatternInspector /> : null}
-              {panel === 'stitch' ? (
+            <div className="studio-rail-scroll" key={panel + (viewMode === 'stitch' && panel === 'properties' ? '-precision' : '')}>
+              {viewMode === 'stitch' && hasStitches && panel === 'properties' ? (
+                <StitchEditPanel enabled={stitchEditingEnabled} onInspect={inspectStitch} />
+              ) : selection.size > 1 && (panel === 'properties' || panel === 'stitch') ? (
+                <BatchInspector key={JSON.stringify(state.selectedIds)} types={engineTypes} labels={STITCH_LABELS} />
+              ) : panel === 'properties' ? <PatternInspector /> : panel === 'stitch' ? (
                 <StitchParamsPanel
                   directionActive={canvasTool === 'direction'}
                   onUseDirectionTool={() => {
@@ -1355,6 +1215,12 @@ export function StudioWorkspace(): JSX.Element {
                 />
               ) : null}
               {panel === 'craft' ? <CraftPanel /> : null}
+              {panel === 'issues' && focusedStitchIndex !== null && stitchEditingEnabled && (
+                <div className="stitch-issue-action">
+                  <span>已定位第 {formatNumber(focusedStitchIndex + 1)} 条</span>
+                  <Button size="sm" variant="gold" data-testid="edit-issue-stitch" onClick={() => inspectStitch(focusedStitchIndex)}>精修此针</Button>
+                </div>
+              )}
               {panel === 'issues' ? (
                 <IssuesPanel
                   issues={issues}
@@ -1364,59 +1230,63 @@ export function StudioWorkspace(): JSX.Element {
               ) : null}
             </div>
             <div className="studio-rail-cta">
-              {planCtaState === 'running' ? (
+              {activeJobDigitize ? (
                 <>
-                  <div className="studio-cta-status"><span className="studio-spinner" /> 正在生成针迹 · {Math.round(state.progress * 100)}%</div>
+                  <div className="studio-cta-status"><span className="studio-spinner" /> 正在生成针迹</div>
                   <Button variant="ghost" size="sm" onClick={() => void actions.cancelDigitize()}>取消任务</Button>
                 </>
-              ) : planCtaState === 'missing' && project.embroidery.objects.length === 0 ? (
+              ) : rawMachinePlan && !workflow.fresh ? (
                 <>
-                  <p className="muted small">导入文件或使用 AI 生成图案后，对象会直接进入画布并可编辑。</p>
-                  <Button variant="gold" onClick={() => { setLeftTab('sources'); setAddMenuOpen(true); }}>
-                    <Icon name="plus" size={14} /> 添加素材
+                  <p className="studio-cta-copy">无法匹配原始机器文件，请重新导入。</p>
+                  <Button variant="secondary" size="sm" onClick={() => actions.openCreation('import')}>
+                    <Icon name="file" size={14} /> 重新导入
                   </Button>
                 </>
-              ) : planCtaState === 'missing' || planCtaState === 'stale' ? (
+              ) : !workflow.canDigitize && !rawMachinePlan && !workflow.fresh ? (
                 <>
-                  <p className="studio-cta-copy">
-                    {planStatus.missing
-                      ? '确认针法、颜色与工艺后生成针迹；完成后自动质检，并在底栏直接播放。'
-                      : '对象颜色、形状、针法或工艺有修改；旧针迹保留作对照，更新后自动质检。'}
-                  </p>
+                  <Button variant="gold" onClick={() => actions.openCreation()}>
+                    <Icon name="plus" size={14} /> 添加内容
+                  </Button>
+                </>
+              ) : !workflow.fresh ? (
+                <>
+                  {hasStitchHistory && <p className="studio-cta-copy">核对手修区域后再更新。无法全部保留时，原针迹保持不变。</p>}
                   <Button variant="gold" size="lg" onClick={runDigitize} disabled={project.embroidery.objects.length === 0} data-testid="embroidery-primary-cta">
-                    <Icon name="needle" size={15} /> {planStatus.missing ? '生成针迹' : '更新针迹'}
+                    <Icon name="needle" size={15} /> {hasStitchHistory ? '保留手修并更新' : planStatus.missing ? '生成针迹' : '更新针迹'}
                   </Button>
+                  {hasStitchHistory && <Button variant="ghost" size="sm" data-testid="discard-stitch-edits"
+                    disabled={!project.embroidery.objects.length} onClick={() => void actions.digitize(undefined, 'replace')}>
+                    放弃手修并重新制版…
+                  </Button>}
                 </>
-              ) : planCtaState === 'fresh' ? (
+              ) : qualityBusy ? (
+                <p className="studio-cta-copy"><span className="studio-spinner" /> 正在质检…</p>
+              ) : (
                 <>
-                  {failedChecks > 0 ? (
-                    <>
-                      <p className="studio-cta-copy studio-cta-copy--fail">当前针迹有 {failedChecks} 项阻断问题；导出已锁住，修复后重新更新针迹。</p>
-                      <Button variant="secondary" size="sm" onClick={() => { actions.setEmbroideryPanel('issues'); switchView('stitch'); }}>
-                        <Icon name="alert" size={14} /> 查看问题
-                      </Button>
-                    </>
-                  ) : currentQuality ? (
-                    <>
-                      <p className="studio-cta-copy studio-cta-copy--ok"><Icon name="check" size={14} /> 针迹已同步 · 自动质检通过 · 可导出 DST</p>
-                      <div className="button-row">
-                        <span className="muted small">底栏播放：Space 播放/暂停 · ←/→ 停止点</span>
-                        <Button variant="ghost" size="sm" onClick={runDigitize} title="重新生成针迹（会进入待更新再发布）">重新生成</Button>
-                      </div>
-                    </>
-                  ) : qualityBusy ? (
-                    <p className="studio-cta-copy"><span className="studio-spinner" /> 正在质检当前计划…</p>
-                  ) : (
-                    <>
-                      <p className="studio-cta-copy">当前计划尚未质检；阻断项仍会拦截导出。</p>
-                      <Button variant="secondary" size="sm" onClick={() => void actions.runQuality(false)}>运行质检</Button>
-                    </>
+                  {workflow.canCopyOriginal && (
+                    <Button variant="secondary" size="sm" onClick={() => actions.openOverlay('export')} data-testid="machine-raw-export-cta">
+                      <Icon name="download" size={14} /> 导出原始文件
+                    </Button>
                   )}
+                  {gate.ready ? (
+                    <div className="button-row">
+                      {!rawMachinePlan && <Button variant="ghost" size="sm" onClick={runDigitize}>重新生成</Button>}
+                      <Button variant="secondary" size="sm" onClick={() => actions.openOverlay('export')}>
+                        <Icon name="download" size={14} /> {rawMachinePlan ? '重新编码 DST' : '查看导出摘要'}
+                      </Button>
+                    </div>
+                  ) : gate.reason === 'blocking-checks' ? (
+                    panel !== 'issues' ? (
+                      <Button variant="secondary" size="sm" onClick={() => onNavigate('quality')}>
+                        <Icon name="alert" size={14} /> 查看 {gate.blockers.length} 项阻断
+                      </Button>
+                    ) : <p className="studio-cta-copy studio-cta-copy--fail">修复阻断项并重新质检后可导出 DST。</p>
+                  ) : panel !== 'issues' ? (
+                    <Button variant="secondary" size="sm" onClick={() => void actions.runQuality(false)}>运行质检</Button>
+                  ) : <p className="studio-cta-copy">请先检测当前针迹，再导出 DST。</p>}
                 </>
-              ) : null}
+              )}
             </div>
-          </>
-        )}
       </aside>
 
       {adoptSource ? (

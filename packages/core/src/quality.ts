@@ -3,7 +3,6 @@ import type { EmbroideryDocument } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import { encodeDst, verifyDstRoundTrip } from './dst.js';
-import { digitize } from './digitize.js';
 import { fnv1a64, newId } from './ids.js';
 import { pointInRings, ringsArea, ringsPerimeter } from './geometry.js';
 import type { Vec2 } from './units.js';
@@ -68,14 +67,25 @@ export type QualityReport = {
   notes: string[];
 };
 
+export type QualityDeterminismRerun = {
+  stitches: readonly Stitch[];
+  /** Fingerprint produced by the same-engine rerun (canonical plan input digest). */
+  fingerprint?: string;
+  engine?: { id: string; version: string };
+};
+
 export type QualityInput = {
   design: DesignDocument;
   embroidery: EmbroideryDocument;
   stitches: readonly Stitch[];
   colorBlocks?: readonly ColorBlock[];
   name?: string;
-  /** When true, re-digitizes the input and compares fingerprints/stitches. */
+  /** Engine identity that produced the current stitches (reported in the quality report). */
+  engine?: { id: string; version: string };
+  /** When true, compares the current stitches with a caller-provided same-engine rerun. */
   checkDeterminism?: boolean;
+  /** Same-engine rerun supplied by the host; quality never invokes an engine directly. */
+  determinismRerun?: QualityDeterminismRerun;
   /** Fingerprint recorded by the engine run that produced the current stitches. */
   expectedFingerprint?: string;
   /** Optional hoop/machine area override in millimetres. */
@@ -163,13 +173,14 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   }
   stitches.forEach((stitch, index) => {
     if (stitch.kind !== 'normal') return;
-    const previous = findPreviousSewing(stitches, index);
+    const previous = stitches[neighborSewingIndex(stitches, index, -1)];
     if (!previous) return;
     const object = stitch.sourceObjectId ? embroideryByDesignId.get(stitch.sourceObjectId) : undefined;
     const maxThreshold = object?.parameters.maxStitchLengthMm ?? maxStitchLength;
     const minThreshold = object?.parameters.minStitchLengthMm ?? 0.4;
     const length = Math.hypot(stitch.x - previous.x, stitch.y - previous.y);
-    if (length > maxThreshold + 0.05) {
+    const lengthStatus = classifyStitchLength(length, minThreshold, maxThreshold);
+    if (lengthStatus === 'long') {
       longStitches += 1;
       if (longStitchLocations.length < 8) {
         longStitchLocations.push({
@@ -179,7 +190,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
         });
       }
     }
-    if (length < minThreshold - 1e-6) {
+    if (lengthStatus === 'short') {
       tinyStitches += 1;
       if (tinyStitchLocations.length < 8) {
         tinyStitchLocations.push({
@@ -279,7 +290,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
 
   // ---- Phase 5 professional Issue checks (all derived from geometry/parameters/stitches) ----
   const designById = new Map(design.objects.map((object) => [object.id, object]));
-  const SUPPORTED_STITCH_TYPES = new Set(['fill', 'tatami', 'satin', 'running']);
+  const SUPPORTED_STITCH_TYPES = new Set(['fill', 'tatami', 'satin', 'running', 'bean']);
 
   const unsupportedTypes = embroidery.objects.filter((object) => !SUPPORTED_STITCH_TYPES.has(object.stitchType));
   checks.push({
@@ -425,7 +436,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     if (stitch.kind !== 'normal' || stitch.role === 'underlay' || !stitch.sourceObjectId) continue;
     const bucket = perObject.get(stitch.sourceObjectId) ?? { normal: 0, length: 0 };
     bucket.normal += 1;
-    const previous = findPreviousSewing(stitches, i);
+    const previous = stitches[neighborSewingIndex(stitches, i, -1)];
     if (previous) bucket.length += Math.hypot(stitch.x - previous.x, stitch.y - previous.y);
     perObject.set(stitch.sourceObjectId, bucket);
   }
@@ -482,7 +493,8 @@ export function runQualityChecks(input: QualityInput): QualityReport {
       index += 1;
     }
     const trimAdjacent =
-      (runStart > 0 && stitches[runStart - 1]?.kind === 'trim') ||
+      (runStart > 0 &&
+        (stitches[runStart - 1]?.kind === 'trim' || stitches[runStart - 1]?.kind === 'color-change')) ||
       stitches[index]?.kind === 'trim' ||
       stitches[index]?.kind === 'color-change';
     const beforeObject = runStart > 0 ? stitches[runStart - 1]?.sourceObjectId : undefined;
@@ -575,40 +587,61 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   });
 
   if (input.checkDeterminism && embroidery.objects.length > 0) {
-    const rerun = digitize({ design, embroidery });
-    const currentDigest = stitchSequenceDigest(stitches);
-    const rerunDigest = stitchSequenceDigest(rerun.stitches);
-    const sameStitches = currentDigest === rerunDigest;
-    const sameFingerprint = input.expectedFingerprint
-      ? rerun.meta.fingerprint === input.expectedFingerprint
-      : true;
-    const confirmed = sameStitches && sameFingerprint;
-    checks.push({
-      id: 'determinism',
-      label: '制版可重复性',
-      status: confirmed ? 'pass' : 'fail',
-      detail: confirmed
-        ? `重新制版与当前针迹一致（指纹 ${rerun.meta.fingerprint}，针迹摘要 ${currentDigest}）`
-        : !sameStitches
-          ? '相同输入重新制版得到的针迹与当前针迹不一致，请重新生成后再导出'
-          : `重新制版指纹 ${rerun.meta.fingerprint} 与已记录的 ${input.expectedFingerprint ?? '—'} 不一致`,
-      metrics: {
-        fingerprint: rerun.meta.fingerprint,
-        expectedFingerprint: input.expectedFingerprint ?? '',
-        stitchDigest: currentDigest,
-      },
-      ...(!sameStitches || !sameFingerprint
-        ? {
-            locations: [
-              {
-                note: !sameStitches
-                  ? `当前摘要 ${currentDigest} / 重算摘要 ${rerunDigest}`
-                  : `当前指纹 ${input.expectedFingerprint ?? '—'} / 重算指纹 ${rerun.meta.fingerprint}`,
-              },
-            ],
-          }
-        : {}),
-    });
+    const rerun = input.determinismRerun;
+    if (!rerun) {
+      checks.push({
+        id: 'determinism',
+        label: '制版可重复性',
+        status: 'info',
+        detail: '未提供同引擎重算结果，本次跳过确定性复检。',
+        metrics: { skipped: true },
+      });
+    } else {
+      const currentDigest = stitchSequenceDigest(stitches);
+      const rerunDigest = stitchSequenceDigest(rerun.stitches);
+      const sameStitches = currentDigest === rerunDigest;
+      const rerunFingerprint = rerun.fingerprint ?? '';
+      const sameFingerprint = input.expectedFingerprint
+        ? rerunFingerprint === input.expectedFingerprint
+        : true;
+      const sameEngine =
+        !input.engine || !rerun.engine
+          ? true
+          : input.engine.id === rerun.engine.id && input.engine.version === rerun.engine.version;
+      const confirmed = sameStitches && sameFingerprint && sameEngine;
+      checks.push({
+        id: 'determinism',
+        label: '制版可重复性',
+        status: confirmed ? 'pass' : 'fail',
+        detail: confirmed
+          ? `同引擎重新制版与当前针迹一致（指纹 ${rerunFingerprint || '—'}，针迹摘要 ${currentDigest}）`
+          : !sameEngine
+            ? `重算引擎 ${rerun.engine?.id ?? '—'}@${rerun.engine?.version ?? '—'} 与当前引擎 ${input.engine?.id ?? '—'}@${input.engine?.version ?? '—'} 不一致`
+            : !sameStitches
+              ? '相同输入重新制版得到的针迹与当前针迹不一致，请重新生成后再导出'
+              : `重新制版指纹 ${rerunFingerprint || '—'} 与已记录的 ${input.expectedFingerprint ?? '—'} 不一致`,
+        metrics: {
+          fingerprint: rerunFingerprint,
+          expectedFingerprint: input.expectedFingerprint ?? '',
+          stitchDigest: currentDigest,
+          ...(input.engine ? { engineId: input.engine.id, engineVersion: input.engine.version } : {}),
+          ...(rerun.engine ? { rerunEngineId: rerun.engine.id, rerunEngineVersion: rerun.engine.version } : {}),
+        },
+        ...(!confirmed
+          ? {
+              locations: [
+                {
+                  note: !sameEngine
+                    ? `当前引擎 ${input.engine?.id ?? '—'}@${input.engine?.version ?? '—'} / 重算引擎 ${rerun.engine?.id ?? '—'}@${rerun.engine?.version ?? '—'}`
+                    : !sameStitches
+                      ? `当前摘要 ${currentDigest} / 重算摘要 ${rerunDigest}`
+                      : `当前指纹 ${input.expectedFingerprint ?? '—'} / 重算指纹 ${rerunFingerprint || '—'}`,
+                },
+              ],
+            }
+          : {}),
+      });
+    }
   }
 
   if (stats.normal > 0) {
@@ -654,7 +687,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     name: input.name ?? design.metadata.name ?? 'Untitled',
     ...(input.planId ? { planId: input.planId } : {}),
     ...(input.inputDigest ? { inputDigest: input.inputDigest } : {}),
-    engine: { id: 'builtin-digitizer', version: '0.2.0' },
+    engine: input.engine ?? input.determinismRerun?.engine ?? { id: 'unknown', version: '0.0.0' },
     checks,
     metrics: {
       stitchCount: stats.normal,
@@ -689,13 +722,18 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   };
 }
 
-function findPreviousSewing(stitches: readonly Stitch[], index: number): Stitch | null {
-  for (let i = index - 1; i >= 0; i -= 1) {
+/** Use the same boundaries and rounding tolerance for quality and live position previews. */
+export function neighborSewingIndex(stitches: readonly Stitch[], index: number, direction: -1 | 1): number {
+  for (let i = index + direction; i >= 0 && i < stitches.length; i += direction) {
     const candidate = stitches[i]!;
-    if (candidate.kind === 'normal') return candidate;
-    if (candidate.kind === 'color-change' || candidate.kind === 'trim' || candidate.kind === 'jump') return null;
+    if (candidate.kind === 'normal') return i;
+    if (candidate.kind === 'color-change' || candidate.kind === 'trim' || candidate.kind === 'jump') break;
   }
-  return null;
+  return -1;
+}
+
+export function classifyStitchLength(mm: number, min: number, max: number): 'short' | 'long' | 'ok' {
+  return mm > max + 0.05 ? 'long' : mm < min - 1e-6 ? 'short' : 'ok';
 }
 
 function pointSegmentDistance(point: Vec2, a: Vec2, b: Vec2): number {

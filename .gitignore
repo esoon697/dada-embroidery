@@ -4,6 +4,9 @@ dist-electron/
 release/
 .cache/
 tmp/
+.tmp-build/
+engines/target/
+engines/*/target/
 .smoke/
 .electron-smoke/
 *.log

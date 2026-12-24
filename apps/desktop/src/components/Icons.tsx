@@ -1,6 +1,7 @@
 import type { SVGProps } from 'react';
 
 export type IconName =
+  | 'settings' | 'arrowRight' | 'fabric'
   | 'home'
   | 'sparkles'
   | 'grid'
@@ -59,6 +60,9 @@ export type IconName =
   | 'stop';
 
 const paths: Record<IconName, string> = {
+  settings: 'M4 7h3m4 0h9M4 17h9m4 0h3M7 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  arrowRight: 'M4 12h16m-7-7 7 7-7 7',
+  fabric: 'M5 3v18M12 3v18M19 3v18M3 5h18M3 12h18M3 19h18',
   home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9',
   sparkles: 'M12 3v4M12 17v4M3 12h4M17 12h4M6.2 6.2l2.6 2.6M15.2 15.2l2.6 2.6M17.8 6.2l-2.6 2.6M8.8 15.2l-2.6 2.6',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',

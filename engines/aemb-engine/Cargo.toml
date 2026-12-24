@@ -1,0 +1,12 @@
+[package]
+name = "aemb-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Single Rust digitizing engine sidecar for AI Embroidery Studio"
+
+[dependencies]
+aemb-geometry = { path = "../aemb-geometry" }
+serde.workspace = true
+serde_json.workspace = true

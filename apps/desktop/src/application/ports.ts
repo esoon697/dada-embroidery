@@ -46,7 +46,9 @@ export type EnginePort = {
     embroidery: ProjectSnapshot['embroidery'];
     stitches: ProjectSnapshot['stitches'];
     colorBlocks: ProjectSnapshot['colorBlocks'];
+    engine?: { id: string; version: string };
     checkDeterminism: boolean;
+    determinismRerun?: import('@aemb/core').QualityDeterminismRerun;
     expectedFingerprint?: string;
     machineAreaMm?: { width: number; height: number };
     hoop?: { id: string; name: string; widthMm: number; heightMm: number };

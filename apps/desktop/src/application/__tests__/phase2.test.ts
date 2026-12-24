@@ -22,6 +22,7 @@ import {
   DigitizeJobCoordinator,
   ExportService,
   ProjectLifecycleService,
+  StitchEditingService,
   StitchPlanService,
   VerificationService,
   buildExportReport,
@@ -97,8 +98,14 @@ function makeProject(seed = 'a'): {
     inputDigest: plan.inputDigest,
   });
   const report = StitchPlanService.bindQualityReport(raw, plan);
-  project.stitches = run.stitches;
-  project.colorBlocks = run.colorBlocks;
+  const editing = StitchEditingService.createFromPlan({
+    plan,
+    stitches: run.stitches,
+    colorBlocks: run.colorBlocks,
+  });
+  project.stitchEditing = editing;
+  project.stitches = editing.finalDocument.stitches;
+  project.colorBlocks = editing.finalDocument.colorBlocks;
   project.runtime = {
     schemaVersion: 2,
     run: {
@@ -404,7 +411,11 @@ describe('T04 DST staging, verification and atomic replace', () => {
     files.files.set('/out/test.dst.bak', new Uint8Array([1, 2, 3]));
     files.files.set('/out/test.dst', new TextEncoder().encode('OLD-TARGET'));
     const service = new ExportService({ files });
-    const outcome = await service.exportDstFile({ project, suggestedName: 'test' });
+    const outcome = await service.exportDstFile({
+      project,
+      finalDocument: project.stitchEditing!.finalDocument,
+      suggestedName: 'test',
+    });
     expect(outcome.saved).toBe(true);
     expect(outcome.verified).toBe(true);
     expect(outcome.record?.planId).toBe(project.runtime!.plan!.id);
@@ -436,7 +447,13 @@ describe('T04 DST staging, verification and atomic replace', () => {
         };
       }) as any,
     });
-    await expect(service.exportDstFile({ project, suggestedName: 'test' })).rejects.toThrow(/回读校验失败/);
+    await expect(
+      service.exportDstFile({
+        project,
+        finalDocument: project.stitchEditing!.finalDocument,
+        suggestedName: 'test',
+      }),
+    ).rejects.toThrow(/回读校验失败/);
     expect(new TextDecoder().decode(files.files.get('/out/test.dst')!)).toBe('OLD-TARGET');
     expect(files.tempFiles()).toEqual([]);
     expect(files.removed.some((path) => path.endsWith('.tmp'))).toBe(true);
@@ -452,7 +469,13 @@ describe('T04 DST staging, verification and atomic replace', () => {
         bytes: bytes.length,
       })) as any,
     });
-    await expect(second.exportDstFile({ project, suggestedName: 'test' })).rejects.toThrow();
+    await expect(
+      second.exportDstFile({
+        project,
+        finalDocument: project.stitchEditing!.finalDocument,
+        suggestedName: 'test',
+      }),
+    ).rejects.toThrow();
     expect(emptyFiles.files.has('/out/test.dst')).toBe(false);
     expect(emptyFiles.tempFiles()).toEqual([]);
   });
@@ -466,7 +489,13 @@ describe('T04 DST staging, verification and atomic replace', () => {
     });
     const files = new MemoryFiles();
     const service = new ExportService({ files });
-    await expect(service.exportDstFile({ project: bad, suggestedName: 'x' })).rejects.toThrow(/导出被阻断/);
+    await expect(
+      service.exportDstFile({
+        project: bad,
+        finalDocument: bad.stitchEditing!.finalDocument,
+        suggestedName: 'x',
+      }),
+    ).rejects.toThrow(/导出被阻断/);
     expect(files.files.size).toBe(0);
   });
 });
