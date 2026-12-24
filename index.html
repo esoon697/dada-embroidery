@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fcf7ed">
+<meta name="description" content="DaDaStitch 刺绣设计软件，即将上线。Embroidery design software, coming soon.">
+<title>DaDaStitch · 即将上线</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23fdf5e7'/%3E%3Cpath fill='%23be3a23' d='M32 28C-6-12-5 41 28 33 0 66 40 66 32 36 66 66 65 26 36 32 65 0 25 0 32 28'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#302824;--accent:#b63821;--a:#db4f29;--b:#ff9952;--c:#ffcea0;--d:#822f26;--rim:#371f26;--dot:#fff1cf;--paper:#fcf7ed}
+:root[data-tone="blue"]{--accent:#145d82;--a:#2886b0;--b:#7abbd3;--c:#c5e1e2;--d:#13547e;--rim:#142e46}
+:root[data-tone="green"]{--accent:#29644d;--a:#428568;--b:#98b782;--c:#e4df99;--d:#195145;--rim:#1e3533}
+body{margin:0;color:var(--ink);background:var(--paper);font:500 15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.38;background:repeating-linear-gradient(86deg,#9e713111 0 1px,transparent 1px 3px),repeating-linear-gradient(1deg,#92633312 0 1px,#fff8 1px 2px,transparent 2px 4px);z-index:2}
+.page{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;max-width:1800px;margin:auto;padding:clamp(16px,3.8vh,46px) clamp(20px,5vw,90px);overflow:hidden}
+header,footer,.brand,.languages,.palette,.sample{display:flex;align-items:center}
+header,footer{justify-content:space-between}
+.brand{gap:12px;letter-spacing:.13em;font-weight:600;font-size:14px}
+.brand svg{color:var(--accent);width:32px;height:32px}
+button{color:inherit;border:none;cursor:pointer;background:none;font:inherit;padding:0;min-height:44px;min-width:44px;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.languages{font-size:13px;font-weight:600;gap:4px}
+.languages span{opacity:.3}
+.languages button[aria-pressed=true]{color:var(--accent);text-decoration:underline;text-underline-offset:6px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;justify-items:center;text-align:center;padding:clamp(28px,6vh,82px) 0}
+.art{overflow:visible;width:min(78vw,54vh,540px);height:auto;display:block;margin-bottom:clamp(0px,1vh,18px)}
+h1{font:normal clamp(48px,min(12vw,14vh),148px)/1 Georgia,"Times New Roman","Songti SC",serif;letter-spacing:-.065em;margin:0;padding-right:.035em}
+h1 em{color:var(--accent);font-weight:normal;letter-spacing:-.055em}
+.soon{display:flex;align-items:center;gap:20px;margin:clamp(18px,3.2vh,38px) 0 0;font-weight:500;letter-spacing:.36em;font-size:clamp(15px,1.4vw,20px)}
+.soon:before,.soon:after{content:"";width:clamp(32px,5vw,86px);height:2px;background:repeating-linear-gradient(90deg,currentColor 0 6px,transparent 6px 11px);opacity:.5}
+.soon:after{transform:scaleX(-1);margin-left:-.36em}
+:lang(en) .soon{font-size:clamp(13px,1.2vw,17px);text-transform:uppercase;letter-spacing:.22em}
+:lang(en) .brand{letter-spacing:.015em}
+footer{color:#66574e;font-size:13px;letter-spacing:.035em;position:relative;padding-top:16px}
+footer:before{content:"";position:absolute;inset:0 0 auto;height:1px;background:repeating-linear-gradient(90deg,#785e443f 0 7px,transparent 7px 12px)}
+.sample{gap:13px}
+.palette{margin-right:-9px}
+.palette button{display:grid;place-items:center}
+.palette button:after{content:"";width:23px;height:23px;border-radius:50%;background:repeating-linear-gradient(36deg,#fff3 0 1px,#0001 1px 3px),var(--swatch);box-shadow:inset 0 0 4px #0002}
+.palette button[aria-pressed=true]:after{outline:1.5px solid var(--swatch);outline-offset:4px}
+@media(max-width:600px){.brand{font-size:12px;gap:8px}.brand svg{width:26px}.languages{gap:0}.art{width:min(97vw,49vh)}h1{font-size:18vw}.sample>span{display:none}footer{font-size:12px;padding-top:12px}.soon{font-size:15px}.soon:before,.soon:after{width:30px}}
+@media(max-height:500px) and (min-width:600px){.art{width:43vh}main{padding:12px 0}.page{padding-block:6px}footer{padding-top:2px}.soon{margin-top:8px}}
+@media(max-width:600px){.needle{display:none}.languages{flex-shrink:0}}
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+<div class="brand">
+<svg viewBox="-20 -20 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.8" aria-hidden="true">
+<path id="petal" d="M0 -3C-18 -21 18 -21 0 -3Z"/>
+<use href="#petal" transform="rotate(60)"/><use href="#petal" transform="rotate(120)"/><use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(240)"/><use href="#petal" transform="rotate(300)"/>
+</svg>
+<span id="category">刺绣设计软件</span>
+</div>
+<nav class="languages" aria-label="语言 / Language"><button lang="zh-CN" aria-pressed="true" data-lang="zh-CN">中文</button><span aria-hidden="true">/</span><button lang="en" aria-pressed="false" data-lang="en">EN</button></nav>
+</header>
+<main>
+<svg class="art" viewBox="0 0 480 297" role="img" aria-labelledby="illustration">
+<title id="illustration">刺绣蝴蝶与针线</title>
+<defs>
+<pattern id="silk" patternUnits="userSpaceOnUse" width="3.1" height="9" patternTransform="rotate(42)">
+<path stroke="#fff9db" stroke-opacity=".45" stroke-width=".92" d="M.8 0v9"/>
+<path stroke="#330515" stroke-opacity=".24" stroke-width=".84" d="M2.4 0v9"/>
+</pattern>
+<pattern id="cross" patternUnits="userSpaceOnUse" width="3.2" height="5" patternTransform="rotate(-32)">
+<path stroke="#fff8d7" stroke-opacity=".39" d="M1 0v5"/>
+<path stroke="#240419" stroke-opacity=".17" d="M2.3 0v5"/>
+</pattern>
+<linearGradient id="needle" x2="0" y2="1"><stop stop-color="#655846"/><stop offset=".48" stop-color="#dfdace"/><stop offset=".7" stop-color="#807368"/><stop offset="1" stop-color="#382e2b"/></linearGradient>
+<path id="fore" d="M242 156C251 107 291 53 372 27Q425 9 416 46C409 70 401 83 399 99Q392 131 359 149Q311 169 242 156Z"/>
+<path id="hind" d="M244 151C292 126 371 128 370 179Q371 204 353 214Q357 240 328 243Q319 268 295 255Q278 277 260 251C245 230 237 186 244 151Z"/>
+<g id="wing" stroke-linecap="round" stroke-linejoin="round">
+<use href="#hind" fill="var(--rim)" stroke="var(--rim)" stroke-width="2"/>
+<path fill="var(--d)" d="M244 168Q294 129 354 165Q367 180 345 198Q343 222 318 225Q311 244 292 235Q265 253 253 218Z"/>
+<g fill="var(--a)" stroke="var(--rim)" stroke-width="3">
+<path d="M245 162Q304 129 348 161C372 182 328 197 245 162Z"/>
+<path d="M246 163Q351 181 329 207C306 231 280 201 246 163Z"/>
+<path d="M245 165Q312 215 302 226C282 250 263 215 245 165Z"/>
+<path d="M244 165Q284 226 277 231C260 244 248 224 244 165Z"/>
+</g>
+<path fill="var(--b)" d="M257 173Q316 192 319 201Q285 192 257 173M258 175Q289 199 294 220Q275 203 258 175M254 173Q268 198 269 223Q257 209 254 173"/>
+<path fill="var(--c)" d="M271 171Q326 155 343 174Q318 182 271 171Z"/>
+<g fill="var(--dot)">
+<circle cx="357" cy="188" r="4.3"/><circle cx="346" cy="206" r="3.1"/><circle cx="340" cy="223" r="5.6"/><circle cx="325" cy="233" r="3.4"/><circle cx="310" cy="245" r="6.8"/><circle cx="283" cy="252" r="4.5"/><circle cx="268" cy="247" r="3.2"/>
+</g>
+<use href="#hind" fill="url(#cross)"/>
+<use href="#fore" fill="var(--rim)" stroke="var(--rim)" stroke-width="2"/>
+<g stroke="var(--rim)" stroke-width="3">
+<path fill="var(--a)" d="M247 150Q277 69 366 39Q391 31 375 56Q343 97 247 150Z"/>
+<path fill="var(--b)" d="M250 150Q307 98 352 82Q372 88 340 112Q306 134 250 150Z"/>
+<path fill="var(--a)" d="M250 152Q313 128 343 113Q364 105 359 123Q346 149 250 152Z"/>
+<path fill="var(--d)" d="M248 154Q339 145 352 136Q335 161 248 154Z"/>
+</g>
+<path fill="var(--c)" d="M256 130Q286 65 348 49Q310 64 306 88Q299 104 256 130Z"/>
+<path fill="var(--b)" d="M270 116Q321 53 347 58Q324 84 270 116Z"/>
+<path fill="var(--d)" d="M263 124Q325 92 340 69Q329 97 263 124Z"/>
+<path fill="var(--rim)" d="M353 35Q339 48 344 70Q347 85 329 94Q367 81 373 113L392 82 408 38Z"/>
+<g fill="var(--dot)">
+<ellipse cx="372" cy="55" rx="8" ry="17" transform="rotate(42 372 55)"/>
+<ellipse cx="364" cy="80" rx="6" ry="11" transform="rotate(47 364 80)"/>
+<ellipse cx="377" cy="103" rx="6" ry="13" transform="rotate(34 377 103)"/>
+<circle cx="396" cy="39" r="4.5"/><circle cx="396" cy="55" r="3"/><circle cx="390" cy="73" r="5"/><circle cx="362" cy="129" r="4.8"/>
+</g>
+<use href="#fore" fill="url(#silk)"/>
+<path d="M245 154C298 123 362 170 393 98L411 44M249 174Q252 249 278 258" fill="none" stroke="#fff4dd" stroke-dasharray="2 5" stroke-width="1.5" opacity=".8"/>
+</g>
+</defs>
+<g fill="none" stroke="var(--accent)" stroke-linecap="round">
+<path stroke-width="1.7" stroke-dasharray="6 7" d="M-830 173C-439 104-459 226-275 189S-214 40-256 96S-69 274 115 148M359 142Q489 236 560 164"/>
+<path stroke-width="2.3" d="M560 164C633 85 486 61 529 160S725 246 942 95"/>
+</g>
+<g class="needle" transform="translate(560 164) rotate(140)">
+<path d="M-9 0Q-9 -4 -1 -4L143 0 -1 4Q-9 4 -9 0Z M-5 0Q-5 -2 0 -2L13 0 0 2Q-5 2 -5 0Z" fill-rule="evenodd" fill="url(#needle)" stroke="#594b47" stroke-width=".6"/>
+</g>
+<path class="needle" d="M560 164Q570 152 571 147" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"/>
+<g transform="rotate(-7 240 147)">
+<use href="#wing"/>
+<use href="#wing" transform="translate(480 0) scale(-1 1)"/>
+<g fill="var(--rim)" stroke="var(--rim)" stroke-linecap="round">
+<path d="M240 118Q234 73 202 49M240 118Q246 73 278 49" stroke-width="2.7" fill="none"/>
+<ellipse cx="201" cy="48" rx="3" ry="7" transform="rotate(-45 201 48)"/>
+<ellipse cx="279" cy="48" rx="3" ry="7" transform="rotate(45 279 48)"/>
+<circle cx="240" cy="117" r="8"/><ellipse cx="240" cy="143" rx="11" ry="21"/>
+<path d="M233 156Q230 200 240 233Q250 200 247 156Z"/>
+<path d="M236 133L237 151M236 167Q240 169 244 167M236 179Q240 181 244 179M237 191H243M238 203H242" stroke="var(--dot)" stroke-width="2.3" opacity=".8"/>
+</g>
+</g>
+</svg>
+<h1>DaDa<em>Stitch</em></h1>
+<p id="status" class="soon">即将上线</p>
+</main>
+<footer>
+<span>© 2026 DaDaStitch</span>
+<div class="sample"><span id="choose">切换绣线</span>
+<div class="palette" role="group" aria-labelledby="choose">
+<button data-tone="red" style="--swatch:#c93f20" aria-label="朱红" aria-pressed="true"></button>
+<button data-tone="blue" style="--swatch:#1a658e" aria-label="湖蓝" aria-pressed="false"></button>
+<button data-tone="green" style="--swatch:#347252" aria-label="松绿" aria-pressed="false"></button>
+</div></div>
+</footer>
+</div>
+<script>
+const root=document.documentElement;
+const swatches=document.querySelectorAll('button[data-tone]');
+const languages=document.querySelectorAll('button[data-lang]');
+function setLanguage(lang){
+  const en=lang==='en';
+  root.lang=lang;
+  const labels=en?['Embroidery design software','Coming soon','Thread color','Embroidered butterfly and needle','Vermilion','Lake blue','Pine green']:['刺绣设计软件','即将上线','切换绣线','刺绣蝴蝶与针线','朱红','湖蓝','松绿'];
+  ['category','status','choose','illustration'].forEach((id,i)=>document.getElementById(id).textContent=labels[i]);
+  document.title='DaDaStitch · '+labels[1];
+  swatches.forEach((s,i)=>s.setAttribute('aria-label',labels[i+4]));
+  languages.forEach(s=>s.setAttribute('aria-pressed',String(s.dataset.lang===lang)));
+}
+languages.forEach(s=>s.onclick=()=>setLanguage(s.dataset.lang));
+swatches.forEach(s=>s.onclick=()=>{
+  root.dataset.tone=s.dataset.tone;
+  swatches.forEach(option=>option.setAttribute('aria-pressed',String(option===s)));
+});
+setLanguage(/^zh/i.test(navigator.language)?'zh-CN':'en');
+</script>
+</body>
+</html>
