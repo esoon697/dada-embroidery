@@ -1,5 +1,5 @@
 /**
- * @ai-embroidery/core — pure, framework-free domain library.
+ * @aemb/core — pure, framework-free domain library.
  *
  * Layers: units/geometry/color primitives → design & embroidery documents →
  * digitizing → stitch/DST → project container → quality → engine adapter →

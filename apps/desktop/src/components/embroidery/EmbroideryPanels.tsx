@@ -17,9 +17,9 @@ import { DST_STATUS } from '../../application/WorkbenchWorkflow';
 import { StitchPlanService } from '../../application/StitchPlanService';
 import { StitchSwatch } from './StitchSwatch';
 import { useWorkspace } from '../../state/workspace';
-import { Badge, Button, EmptyState, NumberField, SelectField, Toggle } from '../Controls';
+import { Badge, Button, EmptyState, NumberField, SelectField, SwatchRow, Toggle } from '../Controls';
 import { Icon } from '../Icons';
-import { formatDuration, formatMm, formatNumber, STITCH_LABELS, threadHex } from '../../lib/format';
+import { formatDuration, formatMm, formatNumber, STITCH_LABELS, threadHex, threadLabel } from '../../lib/format';
 import {
   availableEngineChoices,
   parameterSpecsFor,
@@ -61,6 +61,14 @@ function specDisabled(spec: ParameterSpec | undefined): boolean {
   return !spec || spec.engineSupport === 'unavailable';
 }
 
+const STITCH_SAMPLE: Record<StitchType, string> = {
+  tatami: 'M3 9l5-5m-5 10 5-5m2-2 3-3M3 19l10-10m2-2 3-3M7 20l5-5m2-2 9-9M12 20l10-10m2-2 4-4M17 20l6-6m2-2 8-8M22 20l11-11m-6 11 6-6m-1 6 1-1',
+  fill: 'M2 19 10 5M7 19 15 5M12 19 20 5M17 19 25 5M22 19 30 5M27 19 35 5',
+  satin: 'M2 19l2-10m1 8L7 7m1 9 2-10m1 10 2-10m1 11 2-10m1 12 2-10m1 12 2-10m1 10 2-10m1 9 2-10m1 8 2-10m1 7 2-10',
+  running: 'M2 16q4-6 7-6m4 0 7 4m5 1q5-1 9-7',
+  bean: 'M2 14l4-4 4 1m3 1 4 3 4 1m4-1 4-3 4-5',
+};
+
 function StitchTypeGrid({
   value,
   onChange,
@@ -86,10 +94,11 @@ function StitchTypeGrid({
             className={value === type ? 'stitch-type-card is-active' : 'stitch-type-card'}
             onClick={() => onChange(type)}
           >
-            <span className="stitch-type-icon"><Icon name={type === 'tatami' ? 'grid' : type === 'fill' ? 'layers' : type === 'satin' ? 'nodes' : 'move'} size={16} /></span>            <span>
-              <strong>{STITCH_LABELS[type]}</strong>
-              <small>{available ? STITCH_DESCRIPTIONS[type] : '当前引擎未开放'}</small>
-            </span>
+            <svg width="35" height="24" viewBox="0 0 36 24" fill="none" stroke="currentColor"
+              strokeWidth={type === 'bean' ? 4 : 2.4} strokeLinecap="round" aria-hidden="true">
+              <path d={STITCH_SAMPLE[type]}/>
+            </svg>
+            <strong>{STITCH_LABELS[type]}</strong>
           </button>
         );
       })}
@@ -173,20 +182,37 @@ export function StitchParamsPanel({
   const angleSpec = specFor(specs, 'angleDeg');
   const underlaySpec = specFor(specs, 'underlay');
   const supportsDirection = embroidery.stitchType === 'fill' || embroidery.stitchType === 'tatami';
+  const { threadPalette, objects } = project.embroidery;
+  // Keep the quick choices in palette order and always include the selected spool.
+  const used = new Set(objects.map(item => item.threadColorId));
+  const swatches = threadPalette.filter(thread => used.has(thread.id)).slice(0, 6);
+  const current = threadPalette.find(thread => thread.id === embroidery.threadColorId);
+  if (current && !swatches.includes(current)) swatches[5] = current;
 
   return (
     <div className="studio-inspector studio-stitch-panel">
       <header className="studio-inspector-head">
         <div>
-          <span className="studio-kicker">选中刺绣对象</span>
           <h3>{designObject.name}</h3>
           <p className="muted small">
-            绣序 #{embroidery.sequence + 1} · {STITCH_LABELS[embroidery.stitchType]} · {threadHex(project.embroidery.threadPalette, embroidery.threadColorId)}
+            绣序 #{embroidery.sequence + 1} · {STITCH_LABELS[embroidery.stitchType]}
             {embroidery.manuallyEdited ? ' · 已手工设置' : ' · 建议值'}
           </p>
         </div>
         <Badge tone={embroidery.manuallyEdited ? 'warn' : 'info'}>{embroidery.manuallyEdited ? '手工' : '建议'}</Badge>
       </header>
+
+      <section className="studio-inspector-section studio-thread-picker">
+        <SelectField<string>
+          label="绣线颜色"
+          value={embroidery.threadColorId}
+          options={threadPalette.map(thread => ({ value: thread.id, label: threadLabel(thread) }))}
+          onChange={id => actions.setObjectsThreadColor([designObject.id], id)}
+        />
+        <SwatchRow colors={swatches} selectedColorId={embroidery.threadColorId}
+          value={threadHex(threadPalette, embroidery.threadColorId)} paletteNames
+          onChange={(_, id) => actions.setObjectsThreadColor([designObject.id], id)}/>
+      </section>
 
       <section className="studio-inspector-section">
         <h4>针法类型</h4>
@@ -201,17 +227,6 @@ export function StitchParamsPanel({
             <div><strong>当前针法未被引擎声明</strong><p>请选择当前引擎能力清单中的针法后再生成针迹。</p></div>
           </div>
         ) : null}
-      </section>
-
-      <section className="studio-inspector-section">
-        <h4>绣线</h4>
-        <SelectField<string>
-          label="绣线颜色"
-          value={embroidery.threadColorId}
-          options={project.embroidery.threadPalette.map((thread) => ({ value: thread.id, label: `${thread.name} · ${thread.hex}` }))}
-          onChange={(threadColorId) => actions.setObjectsThreadColor([designObject.id], threadColorId)}
-        />
-        <p className="muted small">修改绣线会同步对象颜色。更新针迹后可查看新的绣线效果。</p>
       </section>
 
       <section className="studio-inspector-section">

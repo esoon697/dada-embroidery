@@ -383,7 +383,7 @@ function registerIpc(): void {
   ipcMain.handle('project:open', async (): Promise<OpenProjectResult | null> => {
     const result = await dialog.showOpenDialog({
       title: '打开刺绣项目',
-      filters: [{ name: 'Embroidery project', extensions: ['aemb'] }],
+      filters: [{ name: 'DaDaStitch 项目', extensions: ['aemb'] }],
       properties: ['openFile'],
     });
     const filePath = result.filePaths[0];
@@ -421,7 +421,7 @@ function registerIpc(): void {
         const result = await dialog.showSaveDialog({
           title: '保存刺绣项目',
           defaultPath: suggested,
-          filters: [{ name: 'Embroidery project', extensions: ['aemb'] }],
+          filters: [{ name: 'DaDaStitch 项目', extensions: ['aemb'] }],
         });
         if (result.canceled || !result.filePath) return { saved: false, filePath: null, warnings: [] };
         target = result.filePath.toLowerCase().endsWith('.aemb') ? result.filePath : `${result.filePath}.aemb`;
@@ -815,16 +815,18 @@ async function createWindow(): Promise<void> {
     height: 940,
     minWidth: 1180,
     minHeight: 760,
-    backgroundColor: '#F7F6F2',
+    backgroundColor: '#FBF7EF',
     show: false,
     autoHideMenuBar: true,
-    title: 'AI Embroidery Studio',
+    title: 'DaDaStitch（哒哒）',
+    icon: app.isPackaged ? undefined : path.join(__dirname, '..', 'build', 'icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      backgroundThrottling: !smokeDir,
     },
   });
   mainWindow = win;
@@ -851,6 +853,9 @@ async function createWindow(): Promise<void> {
 
   if (smokeDir) {
     const shoot = async (name: string) => {
+      // Wait until Chromium has painted the new view, even when the test window is covered.
+      await win.webContents.executeJavaScript(`new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
       const image = await win.webContents.capturePage();
       await fsp.mkdir(smokeDir, { recursive: true });
       const target = path.join(smokeDir, `${name}-${Date.now()}.png`);

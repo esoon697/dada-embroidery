@@ -1,8 +1,8 @@
 {
-  "name": "ai-embroidery",
+  "name": "dadastitch",
   "version": "0.2.0",
   "private": true,
-  "description": "Desktop-first AI embroidery design and digitizing application",
+  "description": "DaDaStitch desktop embroidery design and digitizing application",
   "workspaces": [
     "packages/*",
     "apps/*"

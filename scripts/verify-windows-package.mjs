@@ -76,8 +76,8 @@ if (existsSync(asarPath)) {
 }
 
 const artifacts = {
-  nsis: join(releaseDir, `AI-Embroidery-Setup-${version}-x64.exe`),
-  portable: join(releaseDir, `AI-Embroidery-${version}-x64.exe`),
+  nsis: join(releaseDir, `${appPackage.build.executableName}-Setup-${version}-x64.exe`),
+  portable: join(releaseDir, `${appPackage.build.executableName}-${version}-x64.exe`),
 };
 for (const [kind, file] of Object.entries(artifacts)) {
   check(existsSync(file), `${kind} artifact missing: ${file}`);

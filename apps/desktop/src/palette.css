@@ -1,19 +1,24 @@
 :root {
   color-scheme: light;
-  --bg: #f7f6f2;
-  --bg-raised: #faf9f6;
-  --bg-panel: #fffefb;
-  --bg-panel-2: #f4f3ef;
-  --bg-input: #fff;
-  --linen: #ede7db;
-  --border: #e6e3dc;
-  --border-strong: #ceccc4;
-  --text: #302f2b;
-  --text-dim: #56554f;
-  --text-faint: #706d65;
-  --gold: #526c60;
-  --gold-strong: #3e594d;
-  --gold-soft: #e4ece6;
+  --bg: #fbf7ef;
+  --bg-raised: #faf4ea;
+  --bg-panel: #fffdf8;
+  --bg-panel-2: #f4eee4;
+  --bg-input: #fffefb;
+  --linen: #f3e7d0;
+  --border: #e4d9c9;
+  --border-strong: #d4c3b0;
+  --text: #392923;
+  --text-dim: #604d43;
+  --text-faint: #79675a;
+  --accent-rgb: 148, 59, 43;
+  --gold: rgb(var(--accent-rgb));
+  --gold-strong: #792d21;
+  --gold-soft: #f4e3d8;
+  --flax: url('./assets/flax.webp');
+  --work-surface: linear-gradient(#f5eee3bb,#f5eee3bb), var(--flax) 0 0/200px;
+  --hoop: url('./assets/hoop.webp');
+  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
   --blue: #426983;
   --green: #376849;
   --red: #a2493e;
@@ -23,6 +28,6 @@
   --radius: 10px;
   --radius-lg: 14px;
   --shadow: 0 4px 16px #473c2510;
-  --font: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  --font: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
   --mono: 'Cascadia Code', ui-monospace, monospace;
 }

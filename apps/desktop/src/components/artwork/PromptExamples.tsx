@@ -47,25 +47,32 @@ export const examples = [
   },
 ];
 
+export function BadgeArt({ item }: { item: typeof examples[number] }) {
+  const { key, fabric, edge, motif } = item;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 160 160">
+      <defs>
+        <clipPath id={`rim-${key}`}><circle cx="80" cy="80" r="65"/></clipPath>
+        <pattern id={`thread-${key}`} width="3" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+          <path d="M0 0V4" stroke="#0d131e" strokeOpacity=".32" strokeWidth="1.5"/>
+          <path d="M1 0V4" stroke="#fff" strokeOpacity=".18"/>
+        </pattern>
+      </defs>
+      <circle cx="80" cy="80" r="71" fill={fabric} stroke={edge} strokeWidth="8"/>
+      <circle cx="80" cy="80" r="71" fill="none" stroke="#19212d" strokeOpacity=".4" strokeWidth="7" strokeDasharray="1 2"/>
+      <g clipPath={`url(#rim-${key})`}>{motif}</g>
+      <circle cx="80" cy="80" r="65" fill={`url(#thread-${key})`} stroke={edge} strokeWidth="1.6" strokeDasharray="4 3"/>
+    </svg>
+  );
+}
+
 export function Badges({ onChoose }: { onChoose: (prompt: string) => void }) {
   return (
     <div className="prompt-badges">
-      {examples.map(({ key, name, fabric, edge, motif, prompt }) => (
-        <button type="button" key={key} title={`填入示例描述 · ${name}`} onClick={() => onChoose(prompt)} data-testid={`example-${key}`}>
-          <svg aria-hidden="true" viewBox="0 0 160 160">
-            <defs>
-              <clipPath id={`rim-${key}`}><circle cx="80" cy="80" r="65"/></clipPath>
-              <pattern id={`thread-${key}`} width="3" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
-                <path d="M0 0V4" stroke="#0d131e" strokeOpacity=".32" strokeWidth="1.5"/>
-                <path d="M1 0V4" stroke="#fff" strokeOpacity=".18"/>
-              </pattern>
-            </defs>
-            <circle cx="80" cy="80" r="71" fill={fabric} stroke={edge} strokeWidth="8"/>
-            <circle cx="80" cy="80" r="71" fill="none" stroke="#19212d" strokeOpacity=".4" strokeWidth="7" strokeDasharray="1 2"/>
-            <g clipPath={`url(#rim-${key})`}>{motif}</g>
-            <circle cx="80" cy="80" r="65" fill={`url(#thread-${key})`} stroke={edge} strokeWidth="1.6" strokeDasharray="4 3"/>
-          </svg>
-          <span>{name}</span>
+      {examples.map(item => (
+        <button type="button" key={item.key} title={`填入示例描述 · ${item.name}`} onClick={() => onChoose(item.prompt)} data-testid={`example-${item.key}`}>
+          <i className={'sample-' + item.key} aria-hidden="true"/>
+          <span>{item.name}</span>
         </button>
       ))}
     </div>

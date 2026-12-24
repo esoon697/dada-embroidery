@@ -1,4 +1,4 @@
-import { Fabric, ThreadLayer } from './StitchSurface';
+import { Fabric, ThreadLayer, useRoundHoop } from './StitchSurface';
 import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   assetDataUrl,
@@ -109,6 +109,7 @@ export function DesignCanvas({
   selectedId,
   selectedIds,
   zoom = 1,
+  pan = false,
   nodeEdit = false,
   tool = 'select',
   onSelect,
@@ -139,6 +140,7 @@ export function DesignCanvas({
   /** Additional selected objects highlighted while a batch (e.g. thread group) is selected. */
   selectedIds?: string[];
   zoom?: number;
+  pan?: boolean;
   nodeEdit?: boolean;
   tool?: CanvasTool;
   onSelect: (id: string | null, additive?: boolean) => void;
@@ -265,13 +267,16 @@ export function DesignCanvas({
     setSelectedNode(null);
   }, [selectedId]);
 
-  // 100% zoom means "fit the canvas into the visible stage"; user zoom multiplies it.
+  const panStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const round = useRoundHoop(project, renderStyle === 'thread' && linen && !showGrid && !showTravel);
+
+  // The frame asset has a 598px opening in a 666 × 688px image.
   const fitScale = useMemo(() => {
     if (viewport.width <= 0 || viewport.height <= 0) return 4;
-    const availableWidth = Math.max(20, viewport.width - 12);
-    const availableHeight = Math.max(20, viewport.height - 12);
+    const availableWidth = Math.max(20, viewport.width - (round ? 94 : 20)) * (round ? 598 / 666 : 1);
+    const availableHeight = Math.max(20, viewport.height - 20) * (round ? 598 / 688 : 1);
     return Math.max(0.2, Math.min(availableWidth / canvas.widthMm, availableHeight / canvas.heightMm));
-  }, [viewport.width, viewport.height, canvas.widthMm, canvas.heightMm]);
+  }, [viewport.width, viewport.height, canvas.widthMm, canvas.heightMm, round]);
   const displayWidth = canvas.widthMm * fitScale * zoom;
   const displayHeight = canvas.heightMm * fitScale * zoom;
   const ordered = useMemo(() => sortedObjects(project.design), [project.design]);
@@ -821,14 +826,34 @@ export function DesignCanvas({
   return (
     <div className={cn('canvas-wrap', className)}>
       <div
-        className="canvas-scroll"
+        className={cn('canvas-scroll', pan && 'is-panning')}
         ref={scrollRef}
+        onPointerDownCapture={event => {
+          if (!pan || event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const el = event.currentTarget;
+          el.setPointerCapture(event.pointerId);
+          panStart.current = { id: event.pointerId, x: el.scrollLeft + event.clientX, y: el.scrollTop + event.clientY };
+        }}
+        onPointerMove={event => {
+          const start = panStart.current;
+          if (start?.id === event.pointerId) event.currentTarget.scrollTo(start.x - event.clientX, start.y - event.clientY);
+        }}
+        onLostPointerCapture={() => { panStart.current = null; }}
         onWheel={(event) => {
           if (!onZoom || (!event.ctrlKey && !event.metaKey)) return;
           event.preventDefault();
           onZoom(event.deltaY < 0 ? 1 : -1);
         }}
       >
+        <div className={cn('canvas-sheet', round && 'is-hooped')} style={round ? {
+          padding: `${displayWidth * 65 / 598}px ${displayWidth * 34 / 598}px ${displayWidth * 25 / 598}px`,
+        } : undefined}>
+        {round && <div className="hoop-scale" aria-hidden="true">
+          {Array.from({ length: 11 }, (_, i) =>
+            <span key={i}>{Number((i * canvas.heightMm / 10).toFixed(1))}</span>)}
+        </div>}
         <svg
           ref={svgRef}
           className={cn('design-canvas', isDrawingTool && 'is-drawing-tool')}
@@ -866,7 +891,7 @@ export function DesignCanvas({
               <path d="M 5 0 L 0 0 0 5" fill="none" stroke="rgba(65,75,60,0.22)" strokeWidth="0.2" />
             </pattern>
           </defs>
-          <Fabric width={canvas.widthMm} height={canvas.heightMm} linen={linen} />
+          <Fabric width={canvas.widthMm} height={canvas.heightMm} linen={linen} round={round} />
           {showGrid ? (
             <>
               <rect x={0} y={0} width={canvas.widthMm} height={canvas.heightMm} data-grid="" fill="url(#design-grid-fine)" />
@@ -1222,20 +1247,7 @@ export function DesignCanvas({
           {shapePreview}
           {penPreview}
         </svg>
-      </div>
-      <div className="canvas-ruler">
-        <span>{canvas.widthMm} × {canvas.heightMm} mm</span>
-        <span>
-          {isDrawingTool
-            ? isPenTool
-              ? '单击添加锚点；双击 / Enter / 点击起点闭合；Esc 取消'
-              : '按住拖动绘制；Esc 取消'
-            : stitchEditActive
-              ? '单击选针 · Shift/Ctrl 多选 · 拖动框选或移动 · 双击线段插针 · Esc 取消'
-              : effectiveNodeEdit
-                ? '拖动节点；双击路径段插入节点；双击节点或 Del 删除节点'
-                : showGrid ? '5 mm 网格' : ''}
-        </span>
+        </div>
       </div>
     </div>
   );

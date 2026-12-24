@@ -57,12 +57,13 @@ function VersionsPanel({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
-export function Workbench(): JSX.Element {
+export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElement | null) => void }): JSX.Element {
   const state = useWorkspace();
   const { project, shell, busy, actions } = state;
   const workflow = workbenchWorkflow(state);
   const [destination, setDestination] = useState<StudioStage | 'craft' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [viewSlot, setViewSlot] = useState<HTMLDivElement | null>(null);
   const creationOpen = shell.creationOpen;
   const pendingAdoptSource = state.pendingAdoptSource;
 
@@ -152,6 +153,7 @@ export function Workbench(): JSX.Element {
           ) : null}
         </div>
 
+        {!creationOpen && <div className="studio-view-slot" ref={setViewSlot}/>}
         {creationOpen && <>
           <button type="button" className="studio-back-btn" onClick={actions.closeCreation} data-testid="creation-back">
             <Icon name="chevronLeft" size={14} /> 返回画布
@@ -175,7 +177,7 @@ export function Workbench(): JSX.Element {
           </div>
           {!creationOpen && <button className={'plan-summary tone-' + statusChip.tone} title={statusChip.detail} data-testid="plan-status-chip"
             onClick={() => workflow.fresh ? navigate('quality') : actions.openOverlay('export')}>
-            <Icon name={workflow.canExport ? 'check' : 'info'} size={15}/>{statusChip.label}
+            <Icon name={statusChip.tone === 'warn' ? 'alert' : workflow.canExport ? 'check' : 'info'} size={15}/>{statusChip.label}
           </button>}
           {!creationOpen && <Button
             variant={!creationOpen && workflow.canExport ? 'gold' : 'secondary'}
@@ -194,7 +196,7 @@ export function Workbench(): JSX.Element {
       <main className="studio-main">
         {creationOpen ? <CreationWorkspace /> : (
           <Suspense fallback={<div className="studio-loading" role="status"><span className="studio-spinner" /> 正在准备画布…</div>}>
-            <StudioWorkspace workflow={workflow} destination={destination} onNavigate={navigate}
+            <StudioWorkspace viewSlot={viewSlot} onNoticeSlot={onNoticeSlot} workflow={workflow} destination={destination} onNavigate={navigate}
               onArrive={setDestination} />
           </Suspense>
         )}

@@ -307,7 +307,7 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     if (format !== 'dst') {
       throw new Error(`Engine ${BUILTIN_ENGINE_ID} cannot export ${format}; supported: dst.`);
     }
-    const bytes = encodeDst(stitches, { name: 'AI EMBROIDERY' });
+    const bytes = encodeDst(stitches);
     const warnings: string[] = [];
     const stats = computeStatistics(stitches, []);
     if (stats.total === 0) warnings.push('Exporting an empty stitch list.');

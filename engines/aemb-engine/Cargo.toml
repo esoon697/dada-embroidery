@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Single Rust digitizing engine sidecar for AI Embroidery Studio"
+description = "Single Rust digitizing engine sidecar for DaDaStitch"
 
 [dependencies]
 aemb-geometry = { path = "../aemb-geometry" }

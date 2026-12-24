@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AEMB_ENGINE_REF,
@@ -69,13 +70,15 @@ function sourceStatusText(source: ArtworkSource, rawDocumentId?: string | null):
 }
 
 type StudioProps = {
+  viewSlot: HTMLDivElement | null;
+  onNoticeSlot: (slot: HTMLDivElement | null) => void;
   workflow: WorkbenchWorkflow;
   destination: StudioStage | 'craft' | null;
   onNavigate: (stage: StudioStage) => void;
   onArrive: (destination: null) => void;
 };
 
-export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }: StudioProps): JSX.Element {
+export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination, onNavigate, onArrive }: StudioProps): JSX.Element {
   const state = useWorkspace();
   const {
     project,
@@ -102,6 +105,8 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
 
   const [viewMode, setViewMode] = useState<StudioView>(workflow.source || project.embroidery.objects.length ? 'thread' : 'shape');
 
+  const [pan, setPan] = useState(false);
+  useEffect(() => { setPan(false); }, [viewMode]);
   const [canvasTool, setCanvasTool] = useState<StudioTool>('select');
   const [objectZoom, setObjectZoom] = useState(1);
   const [centerRequest, setCenterRequest] = useState<{ x: number; y: number } | null>(null);
@@ -633,11 +638,18 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
   const patternCanvas = (
     <div className="studio-pattern-canvas" data-view-mode={viewMode}>
       <div className="studio-tool-rail" role="toolbar" aria-label="画布工具">
-        <span className="studio-tool-mode-label">
-          {viewMode === 'shape' ? '形状 · 编辑' : viewMode === 'thread' ? '绣线 · 针迹着色' : '针迹线 · 结构线'}
-        </span>
+        {viewMode === 'thread' && (
+          <div className="studio-tool-group">
+            <button type="button" className="studio-tool-btn" aria-label="选择对象" title="选择对象" aria-pressed={!pan} onClick={() => setPan(false)}>
+              <Icon name="cursor" size={19}/>
+            </button>
+            <button type="button" className="studio-tool-btn" aria-label="平移画布" title="放大后拖动画布" aria-pressed={pan} onClick={() => setPan(true)}>
+              <Icon name="hand" size={19}/>
+            </button>
+          </div>
+        )}
         {viewMode === 'shape' ? (
-          <>
+          <div className="studio-tool-group">
             {TOOL_BUTTONS.map((item) => (
               <button
                 key={item.id}
@@ -651,37 +663,35 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
               </button>
             ))}
             <span className="studio-tool-sep" />
-          </>
-        ) : null}
-        <button type="button" className="studio-tool-btn" title="放大 (+)" aria-label="放大" onClick={() => zoomBy(1)}>
-          <Icon name="zoomIn" size={17} />
-        </button>
-        <span className="studio-zoom-label">{Math.round(objectZoom * 100)}%</span>
-        <button type="button" className="studio-tool-btn" title="缩小 (-)" aria-label="缩小" onClick={() => zoomBy(-1)}>
-          <Icon name="zoomOut" size={17} />
-        </button>
-        <button type="button" className="studio-tool-btn" title="适合窗口 (Ctrl+0)" aria-label="适合窗口" onClick={() => setObjectZoom(1)}>
-          <Icon name="fit" size={17} />
-        </button>
-        <button type="button" className={'studio-tool-btn' + (linen ? ' is-active' : '')} title="棉麻 / 纯色布面" aria-label="棉麻布面" aria-pressed={linen} onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/></button>
-        <button type="button" className={showGrid ? 'studio-tool-btn is-active' : 'studio-tool-btn'} title="显示/隐藏网格" aria-label="切换网格" onClick={() => setShowGrid((value) => !value)}>
-          <Icon name="grid" size={17} />
-        </button>
-        {viewMode !== 'shape' && (
-          <button type="button" className="studio-tool-btn studio-tool-btn--wide"
-            aria-pressed={viewMode === 'thread' ? showTravel : showUnderlay}
-            onClick={() => viewMode === 'thread' ? setShowTravel(v => !v) : setShowUnderlay(v => !v)}>
-            {viewMode === 'thread' ? '跳针路径' : '打底线'}
-          </button>
-        )}
-        {viewMode === 'shape' ? (
-          <>
-            <span className="studio-tool-sep" />
             <button type="button" className="studio-tool-btn" title="简化设计…" aria-label="简化设计" onClick={() => actions.openOverlay('simplify')} disabled={project.embroidery.objects.length === 0}>
               <Icon name="refresh" size={17} />
             </button>
-          </>
+          </div>
         ) : null}
+        <div className="studio-tool-group studio-tool-group--zoom">
+          <button type="button" className="studio-tool-btn" title="缩小 (-)" aria-label="缩小" onClick={() => zoomBy(-1)}>
+            <Icon name="minus" size={18} />
+          </button>
+          <span className="studio-zoom-label">{Math.round(objectZoom * 100)}%</span>
+          <button type="button" className="studio-tool-btn" title="放大 (+)" aria-label="放大" onClick={() => zoomBy(1)}>
+            <Icon name="plus" size={18} />
+          </button>
+          <span className="studio-tool-sep" />
+          <button type="button" className="studio-tool-btn" title="适合窗口 (Ctrl+0)" aria-label="适合窗口" onClick={() => setObjectZoom(1)}>
+            <Icon name="fit" size={17} />
+          </button>
+          <button type="button" className={'studio-tool-btn' + (linen ? ' is-active' : '')} title="棉麻 / 纯色布面" aria-label="棉麻布面" aria-pressed={linen} onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/></button>
+          <button type="button" className={showGrid ? 'studio-tool-btn is-active' : 'studio-tool-btn'} title="显示/隐藏网格" aria-label="切换网格" onClick={() => setShowGrid((value) => !value)}>
+            <Icon name="grid" size={17} />
+          </button>
+          {viewMode !== 'shape' && (
+            <button type="button" className="studio-tool-btn studio-tool-btn--wide"
+              aria-pressed={viewMode === 'thread' ? showTravel : showUnderlay}
+              onClick={() => viewMode === 'thread' ? setShowTravel(v => !v) : setShowUnderlay(v => !v)}>
+              {viewMode === 'thread' ? '跳针路径' : '打底线'}
+            </button>
+          )}
+        </div>
       </div>
       <div className="studio-pattern-stage">
         <DesignCanvas
@@ -689,6 +699,7 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
           selectedId={selectedId}
           selectedIds={state.selectedIds}
           zoom={objectZoom}
+          pan={pan && viewMode === 'thread'}
           nodeEdit={viewMode === 'shape' && canvasTool === 'node'}
           tool={viewMode === 'shape' ? (canvasTool as CanvasTool) : 'select'}
           selectOnly={viewMode !== 'shape'}
@@ -746,114 +757,113 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
           onDirectionChange={(objectId, angleDeg, center) => actions.setFillDirection(objectId, angleDeg, center)}
         />
       </div>
-        {hasStitchHistory && !planStatus.fresh ? (
-          <div className="studio-canvas-lock-tag" role="status">
-            <Icon name="alert" size={14} />
-            <span>已保留 {manualEdits} 次手工修针{redoEdits ? '，可重做 ' + redoEdits + ' 次' : ''}，自动更新已暂停。</span>
-          </div>
-        ) : staleLocked && viewMode !== 'shape' ? (
-          <div className="studio-canvas-lock-tag" role="status">
-            <Icon name="alert" size={14} />
-            <span>
-              {viewMode === 'thread'
-                ? '当前针迹为旧版；绣线视图锁定回放，更新针迹后可继续'
-                : '当前针迹为旧版；针迹线与回放锁定，更新针迹后可继续'}
-            </span>
-          </div>
-        ) : null}
-        {viewMode === 'stitch' && hasStitches && planStatus.fresh && cursor < total ? (
-          <div className="studio-canvas-lock-tag" role="status">
-            <Icon name="info" size={14} />
-            <span>回放中暂时无法修针</span>
-            <Button size="sm" variant="secondary" onClick={() => { setStatus('idle'); setCursorValue(total); }}>返回完整针迹</Button>
-          </div>
-        ) : null}
-        {!planStatus.plan && viewMode !== 'shape' ? (
-          <div className="studio-canvas-view-building" role="status">
-            {activeJobDigitize ? (
-              <><span className="studio-spinner" /> 正在生成针迹以显示{viewMode === 'thread' ? '绣线' : '针迹线'}… {Math.round(state.progress * 100)}%</>
-            ) : (
-              <>{autoAllowed ? '正在准备' : '生成针迹后即可查看'}{viewMode === 'thread' ? '绣线' : '针迹线'}。</>
-            )}
-          </div>
-        ) : null}
-
-        {selectedDesign && viewMode !== 'stitch' ? (
-          <div
-            className="studio-quickbar"
-            role="toolbar"
-            aria-label="选中对象快捷操作"
-            data-testid="object-quickbar"
-          >
-            <span className="studio-quickbar-grip" title="快捷工具栏"><Icon name="move" size={14} /></span>
-            <span className="studio-quickbar-name ellipsis" title={selectedDesign.name}>{selectedDesign.name}</span>
-            {selectedPath && selectedEmb ? (
-              <>
-                <span className="studio-quickbar-sep" />
-                <span className="studio-quick-color" style={{ background: selectedPath.fillColor }} title="对象颜色（同步到绣线）" />
-                <select
-                  className="quick-select studio-quick-select"
-                  aria-label="对象颜色（同步到绣线）"
-                  title="对象颜色（同步到绣线）"
-                  value={selectedEmb.threadColorId}
-                  disabled={selectedDesign.locked}
-                  onChange={event => actions.setObjectsThreadColor([selectedDesign.id], event.target.value)}
-                >
-                  {project.embroidery.threadPalette.map((thread) => (
-                    <option key={thread.id} value={thread.id}>{thread.name}</option>
-                  ))}
-                </select>
-                <select
-                  className="quick-select studio-quick-select"
-                  aria-label="针法类型"
-                  title="针法类型"
-                  value={selectedEmb.stitchType}
-                  disabled={selectedDesign.locked}
-                  onChange={(event) => actions.updateObjectStyles([selectedDesign.id], { stitchType: event.target.value as StitchType })}
-                >
-                  {(Object.keys(STITCH_LABELS) as StitchType[]).map((type) => (
-                    <option key={type} value={type} disabled={!engineTypes.includes(type) || (!!selectedPath.openContours && !['running', 'bean'].includes(type))}>
-                      {STITCH_LABELS[type]}{engineTypes.includes(type) ? '' : '（未开放）'}
-                    </option>
-                  ))}
-                </select>
-                <span className="studio-quickbar-sep" />
-              </>
-            ) : (
-              <span className="studio-quickbar-sep" />
-            )}
-            {selectedDesign.locked ? <Badge tone="warn">已锁定</Badge> : null}
-            {activeSourceId === null && canvasTool === 'direction' ? (
-              <button type="button" className="studio-quick-icon is-active" title="退出方向线工具" onClick={() => setCanvasTool('select')}>
-                <Icon name="direction" size={15} />
-              </button>
-            ) : null}
-            <button type="button" className="studio-quick-icon" title="显示 / 隐藏" aria-label="显示或隐藏对象" onClick={() => actions.toggleVisible(selectedDesign.id)}>
-              <Icon name={selectedDesign.visible ? 'eye' : 'eyeOff'} size={15} />
-            </button>
-            <button type="button" className="studio-quick-icon" title="锁定 / 解锁" aria-label="锁定或解锁对象" onClick={() => actions.toggleLocked(selectedDesign.id)}>
-              <Icon name={selectedDesign.locked ? 'lock' : 'unlock'} size={15} />
-            </button>
-            {selectedPath ? (
-              <>
-                <button type="button" className="studio-quick-icon" title="水平翻转" aria-label="水平翻转" onClick={() => actions.flipObject(selectedPath.id, 'horizontal')}>
-                  <Icon name="flipH" size={15} />
-                </button>
-                <button type="button" className="studio-quick-icon" title="复制对象 (Ctrl+D)" aria-label="复制对象" onClick={() => actions.duplicateObject(selectedPath.id)}>
-                  <Icon name="copy" size={15} />
-                </button>
-              </>
-            ) : null}
-            <button type="button" className="studio-quick-icon studio-quick-icon--danger" title="删除对象 (Delete)" aria-label="删除对象" onClick={() => actions.deleteObject(selectedDesign.id)}>
-              <Icon name="trash" size={15} />
-            </button>
-          </div>
-        ) : null}
     </div>
   );
 
-  const stageHint = drawing
-    ? canvasTool === 'pen' || canvasTool === 'curve' ? '单击加点，双击或按 Enter 闭合' : '在画布上拖动绘制，按 Esc 退出'
+  const quickBar = selectedDesign && viewMode !== 'stitch' ? (
+    <div
+      className="studio-quickbar"
+      role="toolbar"
+      aria-label="选中对象快捷操作"
+      data-testid="object-quickbar"
+    >
+      <span className="studio-quickbar-name ellipsis" title={selectedDesign.name}>{selectedDesign.name}</span>
+      {selectedPath && selectedEmb ? (
+        <>
+          <span className="studio-quickbar-sep" />
+          <span className="studio-quick-color" style={{ background: selectedPath.fillColor }} title="对象颜色（同步到绣线）" />
+          <select
+            className="quick-select studio-quick-select"
+            aria-label="对象颜色（同步到绣线）"
+            title="对象颜色（同步到绣线）"
+            value={selectedEmb.threadColorId}
+            disabled={selectedDesign.locked}
+            onChange={event => actions.setObjectsThreadColor([selectedDesign.id], event.target.value)}
+          >
+            {project.embroidery.threadPalette.map((thread) => (
+              <option key={thread.id} value={thread.id}>{thread.name}</option>
+            ))}
+          </select>
+          <select
+            className="quick-select studio-quick-select"
+            aria-label="针法类型"
+            title="针法类型"
+            value={selectedEmb.stitchType}
+            disabled={selectedDesign.locked}
+            onChange={(event) => actions.updateObjectStyles([selectedDesign.id], { stitchType: event.target.value as StitchType })}
+          >
+            {(Object.keys(STITCH_LABELS) as StitchType[]).map((type) => (
+              <option key={type} value={type} disabled={!engineTypes.includes(type) || (!!selectedPath.openContours && !['running', 'bean'].includes(type))}>
+                {STITCH_LABELS[type]}{engineTypes.includes(type) ? '' : '（未开放）'}
+              </option>
+            ))}
+          </select>
+          <span className="studio-quickbar-sep" />
+        </>
+      ) : (
+        <span className="studio-quickbar-sep" />
+      )}
+      {selectedDesign.locked ? <Badge tone="warn">已锁定</Badge> : null}
+      {activeSourceId === null && canvasTool === 'direction' ? (
+        <button type="button" className="studio-quick-icon is-active" title="退出方向线工具" onClick={() => setCanvasTool('select')}>
+          <Icon name="direction" size={15} />
+        </button>
+      ) : null}
+      <button type="button" className="studio-quick-icon" title="显示 / 隐藏" aria-label="显示或隐藏对象" onClick={() => actions.toggleVisible(selectedDesign.id)}>
+        <Icon name={selectedDesign.visible ? 'eye' : 'eyeOff'} size={15} />
+      </button>
+      <button type="button" className="studio-quick-icon" title="锁定 / 解锁" aria-label="锁定或解锁对象" onClick={() => actions.toggleLocked(selectedDesign.id)}>
+        <Icon name={selectedDesign.locked ? 'lock' : 'unlock'} size={15} />
+      </button>
+      {selectedPath ? (
+        <>
+          <button type="button" className="studio-quick-icon" title="水平翻转" aria-label="水平翻转" onClick={() => actions.flipObject(selectedPath.id, 'horizontal')}>
+            <Icon name="flipH" size={15} />
+          </button>
+          <button type="button" className="studio-quick-icon" title="复制对象 (Ctrl+D)" aria-label="复制对象" onClick={() => actions.duplicateObject(selectedPath.id)}>
+            <Icon name="copy" size={15} />
+          </button>
+        </>
+      ) : null}
+      <button type="button" className="studio-quick-icon studio-quick-icon--danger" title="删除对象 (Delete)" aria-label="删除对象" onClick={() => actions.deleteObject(selectedDesign.id)}>
+        <Icon name="trash" size={15} />
+      </button>
+    </div>
+  ) : null;
+
+  // Keep transient controls outside the viewport measured by DesignCanvas.
+  const playbackLocked = viewMode === 'stitch' && hasStitches && planStatus.fresh && cursor < total;
+  const canvasNotice = hasStitchHistory && !planStatus.fresh ? (
+    <div className="studio-canvas-lock-tag" role="status">
+      <Icon name="alert" size={14} />
+      <span>已保留 {manualEdits} 次手工修针{redoEdits ? '，可重做 ' + redoEdits + ' 次' : ''}，自动更新已暂停。</span>
+    </div>
+  ) : staleLocked && viewMode !== 'shape' ? (
+    <div className="studio-canvas-lock-tag" role="status">
+      <Icon name="alert" size={14} />
+      <span>当前针迹为旧版，更新后可继续{viewMode === 'thread' ? '回放' : '修针和回放'}。</span>
+    </div>
+  ) : playbackLocked ? (
+    <div className="studio-canvas-lock-tag" role="status">
+      <Icon name="info" size={14} />
+      <span>回放中暂时无法修针</span>
+      <Button size="sm" variant="secondary" onClick={() => { setStatus('idle'); setCursorValue(total); }}>返回完整针迹</Button>
+    </div>
+  ) : !planStatus.plan && viewMode !== 'shape' ? (
+    <div className="studio-canvas-view-building" role="status">
+      {activeJobDigitize ? (
+        <><span className="studio-spinner" /> 正在生成针迹以显示{viewMode === 'thread' ? '绣线' : '针迹线'}… {Math.round(state.progress * 100)}%</>
+      ) : (
+        <>{autoAllowed ? '正在准备' : '生成针迹后即可查看'}{viewMode === 'thread' ? '绣线' : '针迹线'}。</>
+      )}
+    </div>
+  ) : null;
+
+  const stageHint = !hasPattern && !hasStitches && !drawing ? '开始设计'
+    : drawing
+    ? canvasTool === 'pen' || canvasTool === 'curve' ? '单击加点，双击、Enter 或点击起点闭合，Esc 取消' : '在画布上拖动绘制，按 Esc 退出'
+    : viewMode === 'shape' && canvasTool === 'node' ? '拖动节点，双击路径段加点，双击节点或按 Del 删除'
+    : stitchEditingEnabled && panel !== 'issues' ? '单击选针 · Shift/Ctrl 多选 · 拖动框选或移动 · 双击线段插针 · Esc 取消'
     : panel === 'issues' && workflow.fresh ? (issues.length ? '点击问题定位到针位或对象' : '检查当前针迹')
     : rawMachinePlan && workflow.fresh ? (workflow.canCopyOriginal ? '原始针迹' : '当前针迹')
     : viewMode === 'shape' ? (selection.size ? `已选 ${selection.size} 个对象` : '选择对象，调整轮廓与绣线')
@@ -965,12 +975,31 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
 
   return (
     <div className={'studio-workspace studio-workspace--unified' + (expanded ? ' has-panel' : '')}>
+      {viewSlot && createPortal(
+        <div className="studio-view-toggle" role="tablist" aria-label="画布视图">
+          {VIEW_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === option.id}
+              className={viewMode === option.id ? 'studio-view-tab is-active' : 'studio-view-tab'}
+              title={option.title}
+              onClick={() => switchView(option.id)}
+              data-testid={`view-${option.id}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>,
+        viewSlot,
+      )}
       <nav className="studio-dock" aria-label="工具">
         <button onClick={() => actions.openCreation('ai')} data-testid="open-creation"><Icon name="sparkles"/>创作</button>
         <button onClick={() => actions.openCreation('import')} data-testid="tool-import"><Icon name="image"/>导入</button>
         <button onClick={() => { switchView('shape'); setCanvasTool('rectangle'); setExpanded(false); }} aria-pressed={drawing} data-testid="tool-draw"><Icon name="pen"/>绘制</button>
         <hr/>
-        {([['objects','layers','图层'],['sources','folder','素材'],['sequence','move','绣序'],['threads','grid','绣线']] as const).map(([id,icon,label]) =>
+        {([['objects','layers','图层'],['sources','folder','素材'],['sequence','order','绣序'],['threads','spool','绣线']] as const).map(([id,icon,label]) =>
           <button key={id} onClick={() => { setExpanded(!expanded || leftTab !== id); setLeftTab(id); }} data-testid={'rail-' + id}
             aria-pressed={expanded && leftTab === id}><Icon name={icon} />{label}</button>)}
         <button className="dock-settings" data-testid="tool-craft" onClick={() => actions.setEmbroideryPanel('craft')}><Icon name="settings"/>工艺</button>
@@ -1134,31 +1163,20 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
       </aside>
 
       <main className="studio-center">
-        <div className="studio-target-bar studio-target-bar--embroidery">
-          <div className="studio-target-copy">
-            <strong className="ellipsis">{hasPattern || hasStitches || drawing ? stageHint : '开始设计'}</strong>
+        <div className="studio-stage studio-stage--embroidery">
+          {!hasPattern && !hasStitches && !drawing ? emptyState : patternCanvas}
+        </div>
+        <div className="studio-target-bar">
+          {quickBar}
+          <div className="studio-target-copy" ref={canvasNotice || adoptSource ? null : onNoticeSlot}>
+            {canvasNotice ?? <strong className="ellipsis" title={stageHint}>{stageHint}</strong>}
             <span className="studio-target-stats muted small ellipsis">
               {rawMachinePlan
                 ? `${rawMachinePlan.format.toUpperCase()} · ${formatNumber(total)} 条针迹`
                 : `${formatNumber(designObjects.length)} 个对象${total ? ' · ' + formatNumber(total) + (workflow.fresh ? ' 条针迹' : ' 条旧针迹') : ''}`}
+              {showGrid && ' · 5 mm 网格'}
             </span>
           </div>
-      <div className="studio-view-toggle studio-view-toggle--footer" role="tablist" aria-label="画布视图">
-        {VIEW_OPTIONS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="tab"
-            aria-selected={viewMode === option.id}
-            className={viewMode === option.id ? 'studio-view-tab is-active' : 'studio-view-tab'}
-            title={option.title}
-            onClick={() => switchView(option.id)}
-            data-testid={`view-${option.id}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
           {machineSource && workflow.fresh && panel !== 'issues' ? (
             <Button size="sm" variant="secondary" onClick={() => continueSource(machineSource)} data-testid="convert-machine-preview">
               预览转换为对象 <Icon name="chevronRight" size={13} />
@@ -1174,9 +1192,6 @@ export function StudioWorkspace({ workflow, destination, onNavigate, onArrive }:
           ) : null}
         </div>
 
-        <div className="studio-stage studio-stage--embroidery">
-          {!hasPattern && !hasStitches && !drawing ? emptyState : patternCanvas}
-        </div>
         {canvasFooter}
       </main>
 

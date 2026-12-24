@@ -239,7 +239,22 @@ async function main() {
   }[id] ?? "!!document.querySelector('[data-testid=" + id + "][aria-pressed=true]')", 4000, id);
 
   await step('home prompt, local examples and single primary action', async () => {
+    const branded = await evalInPage(sessionId, `(async () => {
+      const logo = document.querySelector('.home-brand');
+      const icon = document.querySelector('link[rel="icon"]');
+      if (logo?.alt !== 'DaDaStitch' || !icon?.href || document.querySelector('.home-header').textContent.includes('哒哒')) return false;
+      const favicon = new Image();
+      favicon.src = icon.href;
+      await Promise.all([logo.decode(), favicon.decode()]);
+      return document.title === 'DaDaStitch（哒哒）' && logo.clientWidth > logo.clientHeight;
+    })()`);
+    if (!branded) throw Error('home logo, favicon or window title mismatch');
     if (!await evalInPage(sessionId, "document.querySelectorAll('.home .btn-gold').length === 1 && !!document.querySelector('[data-testid=home-local-example]')")) throw Error('missing home actions');
+    await setValue(sessionId, '[data-testid=home-prompt]', '保留草稿');
+    await clickSelector(sessionId, '[aria-label="下一个示例"]');
+    await waitFor(sessionId, "document.querySelector('.home-hoop')?.dataset.testid === 'example-moon'", 2000, 'next sample');
+    if (!await evalInPage(sessionId, "document.querySelector('[data-testid=home-prompt]').value === '保留草稿'")) throw Error('browsing samples replaced the draft');
+    await clickSelector(sessionId, '[aria-label="上一个示例"]');
     await go('example-flowers');
     if (!await evalInPage(sessionId, "document.querySelector('[data-testid=home-prompt]').value.includes('雏菊')")) throw Error('example not editable');
     await setValue(sessionId, '[data-testid=home-prompt]', '');
@@ -482,16 +497,39 @@ async function main() {
     }
   });
 
+  const canvasGeometry = () => evalInPage(sessionId, `(async () => {
+    // Let ResizeObserver and the resulting fit-to-window render both complete.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const scroll = document.querySelector('.canvas-scroll');
+    const {x, y, width, height} = document.querySelector('svg.design-canvas').getBoundingClientRect();
+    return [scroll.clientWidth, scroll.clientHeight, scroll.scrollLeft, scroll.scrollTop, x, y, width, height];
+  })()`);
+  const checkCanvas = async (before, action) => {
+    const after = await canvasGeometry();
+    if (String(before) !== String(after)) throw Error(`canvas moved on ${action}: ${before} -> ${after}`);
+  };
+  const clearSelection = () => evalInPage(sessionId, `document.querySelector('.canvas-fabric')
+    .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
+
   await step('toolbar, timeline and inspector stay accessible on compact desktops', async () => {
     const resize = (width, height, deviceScaleFactor = 1) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false }, sessionId);
     try {
       for (const [width,height,scale] of [[1180,760,1],[1366,768,1.25],[1440,900,1.5],[1920,1080,1],[1280,768,1],[1100,768,1],[1024,768,1]]) {
         await resize(width, height, scale);
         await sleep(250);
+        await clearSelection();
+        await waitFor(sessionId, "!document.querySelector('[data-testid=object-quickbar]')", 2000, 'deselect');
+        const cleared = await canvasGeometry();
+        await clickSelector(sessionId, '.studio-object-main');
+        await waitFor(sessionId, "!!document.querySelector('[data-testid=object-quickbar]')", 2000, 'select');
+        await checkCanvas(cleared, 'selection at ' + width);
+        await clickSelector(sessionId, '[aria-label="节点"]');
+        await checkCanvas(cleared, 'node hint at ' + width);
+        await clickSelector(sessionId, '[aria-label="选择"]');
         await shot(sessionId, 'compact-' + width);
         const hidden = await evalInPage(sessionId, `(() => {
           if (document.querySelector('.studio-center').clientWidth < innerWidth * .6) return ['canvas narrower than 60%'];
-          const targets = document.querySelectorAll('.studio-dock button, .studio-history-actions button, .studio-export-btn, .studio-tool-btn, .studio-quick-icon, .studio-quick-select, .studio-view-tab, .studio-footer-play, .studio-rail--right .studio-rail-tab');
+          const targets = document.querySelectorAll('.studio-dock button, .studio-history-actions button, .studio-export-btn, .studio-tool-btn, .studio-target-bar button, .studio-quick-select, .studio-view-tab, .studio-footer-play, .studio-rail--right .studio-rail-tab');
           return [...targets].filter(el => {
             const r = el.getBoundingClientRect();
             const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
@@ -499,6 +537,21 @@ async function main() {
           }).map(el => el.innerText || el.title);
         })()`);
         if (hidden.length) throw Error('clipped or covered at ' + width + ': ' + JSON.stringify(hidden));
+      }
+      await resize(1100, 768);
+      await go('rail-objects');
+      try {
+        await go('view-thread');
+        const compact = await canvasGeometry();
+        await clickSelector(sessionId, '.studio-object-row:nth-child(2) .studio-object-main');
+        await checkCanvas(compact, 'switch layers with both sidebars open');
+        await shot(sessionId, 'compact-both-panels');
+        const overflow = await evalInPage(sessionId, `[...document.querySelectorAll('.studio-target-bar, .studio-quickbar, .studio-canvas-footer, .studio-footer-player')]
+          .filter(row => row.scrollWidth > row.clientWidth || row.scrollHeight > row.clientHeight).map(row => row.className)`);
+        if (overflow.length) throw Error('overflow with both sidebars open: ' + overflow);
+      } finally {
+        await go('rail-objects');
+        await go('view-shape');
       }
     } finally { await resize(1440, 940); }
     return '7 viewport and density combinations';
@@ -509,6 +562,21 @@ async function main() {
     await waitFor(sessionId, "!!document.querySelector('.stitch-overlay--thread path')", 12000, 'thread paths');
     await clickSelector(sessionId, '.studio-rail--right .studio-rail-tab:nth-child(2)');
     await waitFor(sessionId, "!!document.querySelector('.stitch-swatch svg')", 3000, 'parameter sample');
+    if (!await evalInPage(sessionId, "!!document.querySelector('.studio-thread-picker .swatch[aria-pressed=true]')")) throw Error('missing active spool');
+    await clickSelector(sessionId, '[aria-label="放大"]');
+    await clickSelector(sessionId, '[aria-label="平移画布"]');
+    const scrollY = () => evalInPage(sessionId, "document.querySelector('.canvas-scroll').scrollTop");
+    const before = await scrollY();
+    await drag(sessionId, 'svg.design-canvas', 0, -40);
+    if (await scrollY() <= before) throw Error('canvas did not pan');
+    await clickSelector(sessionId, '[aria-label="选择对象"]');
+    const panned = await canvasGeometry();
+    await clearSelection();
+    await checkCanvas(panned, 'deselect after pan');
+    await clickSelector(sessionId, '.studio-object-main');
+    await clickSelector(sessionId, '.studio-rail--right .studio-rail-tab:nth-child(2)');
+    await checkCanvas(panned, 'reselect and inspect after pan');
+    await clickSelector(sessionId, '[aria-label="适合窗口"]');
     if (await evalInPage(sessionId, "!!document.querySelector('.stitch-overlay-jumps')")) throw Error('travel initially visible');
     await clickByText(sessionId, '跳针路径');
     await waitFor(sessionId, "!!document.querySelector('.stitch-overlay-jumps')", 2000, 'travel on');
@@ -557,17 +625,20 @@ async function main() {
   });
 
   await step('scrubbing through cached ranges locks edits and restores the complete plan', async () => {
+    const initial = await canvasGeometry();
     await clickSelector(sessionId, '[data-testid="view-stitch"]');
     const paths = () => evalInPage(sessionId, "[...document.querySelectorAll('.stitch-overlay--lines path')].map(e=>e.getAttribute('d')).join('|')");
     const complete = await paths();
     await setValue(sessionId, '.studio-timeline-range', 2049);
     await waitFor(sessionId, "!!document.querySelector('.stitch-overlay-needle') && !document.querySelector('.stitch-edit-point') && document.querySelector('.stitch-locator input')?.matches(':disabled')", 3000, 'editing locked');
     const middle = await paths();
+    await checkCanvas(initial, 'playback notice');
     await setValue(sessionId, '.studio-timeline-range', 1023);
     await sleep(140);
     if ((await paths()).length >= middle.length || middle.length >= complete.length) throw Error('wrong playback prefix');
     await clickByText(sessionId, '返回完整针迹');
     await waitFor(sessionId, "!!document.querySelector('.stitch-edit-point')", 3000, 'restored handles');
+    await checkCanvas(initial, 'dismiss playback notice');
     if ((await paths()) !== complete) throw Error('incomplete path after scrub');
     return 'full → 2049 → 1023 → full, same paths';
   });
@@ -595,12 +666,14 @@ async function main() {
       await clickSelector(sessionId, '[data-testid="view-shape"]');
       await evalInPage(sessionId, `[...document.querySelectorAll('.studio-object-row')].find(row =>
         (row.dataset.objectId === '${target.object}') === ${same}).querySelector('.studio-object-main').click()`);
+      const selected = await canvasGeometry();
       await evalInPage(sessionId, `(() => {
         const field = document.querySelector('[data-testid="object-quickbar"] select');
         field.value = field.value === 'th_red' ? 'th_blue' : 'th_red';
         field.dispatchEvent(new Event('change', {bubbles:true}));
       })()`);
       await waitFor(sessionId, `!!document.querySelector('[data-testid="discard-stitch-edits"]')`, 3000, 'rework choices');
+      await checkCanvas(selected, 'manual stitch protection notice');
     };
     try {
       await changeColor(false);
@@ -911,6 +984,7 @@ async function main() {
       })()`,
     );
     if (!card.thumb) throw new Error('recent card thumbnail missing');
+    if (!await evalInPage(sessionId, "document.querySelector('.home-gallery article').offsetHeight < 160")) throw Error('recent card overflow');
     if (!card.text.includes('mm')) throw new Error('recent continue button missing');
     if (card.gold !== 1) throw new Error(`home gold primary after recent = ${card.gold}`);
     await shot(sessionId, '09-home-with-recent');

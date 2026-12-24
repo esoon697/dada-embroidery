@@ -83,7 +83,7 @@ export function buildExportReport(input: ReportBuilderInput): AuditReport {
     kind: 'aemb-quality-export-report',
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     app: {
-      name: input.app?.name ?? 'AI Embroidery Studio',
+      name: input.app?.name ?? 'DaDaStitch（哒哒）',
       version: input.app?.version ?? '0.2.0',
       electron: input.app?.electron ?? null,
       node: input.app?.node ?? null,

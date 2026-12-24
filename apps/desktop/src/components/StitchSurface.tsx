@@ -2,28 +2,43 @@ import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ProjectSnapshot } from '@aemb/core';
 import { createOverlayRenderer, type StitchOverlayBlock } from '../lib/stitchOverlay';
 
+/** Only decorate the preview when the complete stitch-out fits inside the ring. */
+export function useRoundHoop(project: ProjectSnapshot, enabled: boolean) {
+  const { widthMm, heightMm } = project.design.canvas;
+  const { stitches } = project;
+  return useMemo(() => {
+    if (!enabled || widthMm !== heightMm || !stitches.length) return false;
+    const r = widthMm / 2;
+    return stitches.every(({ x, y, kind }, i) =>
+      (kind !== 'normal' && stitches[i + 1]?.kind !== 'normal') ||
+      (x - r) ** 2 + (y - r) ** 2 <= (r - 0.4) ** 2);
+  }, [enabled, widthMm, heightMm, stitches]);
+}
+
 /** Repeating over-under warp and weft in millimetres. Kept out of artwork and export data. */
-export function Fabric({ width, height, linen = true }: {width: number; height: number; linen?: boolean}) {
+export function Fabric({ width, height, linen = true, round = false }: {
+  width: number; height: number; linen?: boolean; round?: boolean;
+}) {
   const patternId = useId().replaceAll(':', '') + '-linen';
   return <>
     {linen && <defs>
       <pattern id={patternId} width="1.84" height="1.84" patternUnits="userSpaceOnUse">
-        <rect width="1.84" height="1.84" fill="#ede7db"/>
+        <rect width="1.84" height="1.84" fill="var(--linen)"/>
         <path d="M.12 0v1.84M.58 0v1.84M1.05 0v1.84M1.5 0v1.84M0 .18h1.84M0 .64h1.84M0 1.09h1.84M0 1.55h1.84" stroke="#95866c" strokeOpacity=".15" strokeWidth=".085"/>
         <path d="M.27 0v1.84M.73 0v1.84M1.2 0v1.84M1.65 0v1.84M0 .31h1.84M0 .78h1.84M0 1.22h1.84M0 1.68h1.84" stroke="white" strokeOpacity=".35" strokeWidth=".12"/>
         <path d="M.29 .2v.32M.29 1.14v.31M.74 .7v.27M.74 1.58v.23M1.22 .21v.31M1.22 1.16v.32M1.69 .68v.33M1.69 1.57v.24" stroke="white" strokeOpacity=".22" strokeWidth=".23"/>
       </pattern>
     </defs>}
-    <rect width={width} height={height} rx={1} className="canvas-fabric"
+    <rect width={width} height={height} rx={round ? width / 2 : 1} className="canvas-fabric"
       style={{fill: linen ? 'url(#' + patternId + ')' : 'var(--linen)'}} />
   </>;
 }
 
 const ThreadRun = memo(function ThreadRun({block}: {block: StitchOverlayBlock}) {
   return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-    <path d={block.threadPath} stroke={block.shadow} transform="translate(.046 .068)" opacity=".64" strokeWidth=".489"/>
-    <path d={block.threadPath} stroke={block.color} strokeWidth=".418"/>
-    <path d={block.threadPath} stroke={block.highlight} transform="translate(-.047 -.078)" strokeWidth=".093" opacity=".82"/>
+    <path d={block.threadPath} stroke={block.shadow} transform="translate(.046 .068)" opacity=".81" strokeWidth=".489"/>
+    <path d={block.threadPath} stroke={block.color} strokeWidth=".353"/>
+    <path d={block.threadPath} stroke={block.highlight} transform="translate(-.047 -.078)" strokeWidth=".108" opacity=".82"/>
   </g>;
 });
 
@@ -83,9 +98,9 @@ function CompletedThreadLayer({blocks, width, height}: {
         target.globalAlpha = alpha;
         target.stroke(path);
       };
-      paint(block.shadow, .489, .64, .046, .068);
-      paint(block.color, .418, 1, 0, 0);
-      paint(block.highlight, .093, .82, -.047, -.078);
+      paint(block.shadow, .489, .81, .046, .068);
+      paint(block.color, .353, 1, 0, 0);
+      paint(block.highlight, .108, .82, -.047, -.078);
       if (tile && layer) {
         while (tiles.size >= 256 || pixels.current + tw * th > limit) {
           const first = tiles.keys().next().value!;
@@ -123,9 +138,11 @@ export function ThreadLayer({blocks, project}: {
 export function SampleSurface({project, linen}: {project: ProjectSnapshot; linen: boolean}) {
   const { widthMm, heightMm } = project.design.canvas;
   const overlay = useMemo(() => createOverlayRenderer(project, 'thread')({points:false}), [project]);
-  return <svg className="sample-surface" role="img" aria-label="试算绣效" data-testid="sample-surface"
+  const round = useRoundHoop(project, linen);
+  const surface = <svg className="sample-surface" role="img" aria-label="试算绣效" data-testid="sample-surface"
     viewBox={'0 0 ' + widthMm + ' ' + heightMm}>
-    <Fabric width={widthMm} height={heightMm} linen={linen}/>
+    <Fabric width={widthMm} height={heightMm} linen={linen} round={round}/>
     <ThreadLayer blocks={overlay.blocks} project={project}/>
   </svg>;
+  return round ? <div className="sample-hoop">{surface}</div> : surface;
 }

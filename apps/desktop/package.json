@@ -2,8 +2,8 @@
   "name": "@aemb/desktop",
   "version": "0.2.0",
   "private": true,
-  "description": "AI embroidery desktop shell",
-  "author": "AI Embroidery",
+  "description": "DaDaStitch desktop shell",
+  "author": "DaDaStitch",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"npm:dev:renderer\" \"npm:dev:electron\"",
@@ -37,8 +37,9 @@
   },
   "build": {
     "appId": "com.aemb.embroidery",
-    "productName": "AI Embroidery",
-    "copyright": "Copyright © 2026 AI Embroidery",
+    "productName": "DaDaStitch（哒哒）",
+    "executableName": "DaDaStitch",
+    "copyright": "Copyright © 2026 DaDaStitch",
     "asar": true,
     "extraResources": [
       {
@@ -75,18 +76,18 @@
           ]
         }
       ],
-      "artifactName": "AI-Embroidery-${version}-${arch}.${ext}"
+      "artifactName": "DaDaStitch-${version}-${arch}.${ext}"
     },
     "nsis": {
-      "artifactName": "AI-Embroidery-Setup-${version}-${arch}.${ext}",
+      "artifactName": "DaDaStitch-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI Embroidery",
-      "uninstallDisplayName": "AI Embroidery ${version}",
+      "shortcutName": "DaDaStitch（哒哒）",
+      "uninstallDisplayName": "DaDaStitch（哒哒） ${version}",
       "deleteAppDataOnUninstall": false
     }
   }

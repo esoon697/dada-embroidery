@@ -77,7 +77,7 @@
 }
 
 .creation-session:hover { background: rgba(83,81,69,0.04); color: var(--text); }
-.creation-session.is-active { border-color: rgba(82,108,96,0.45); background: rgba(82,108,96,0.1); color: var(--text); }
+.creation-session.is-active { border-color: rgba(var(--accent-rgb),0.45); background: rgba(var(--accent-rgb),0.1); color: var(--text); }
 .creation-session small { color: var(--text-faint); }
 
 .creation-turns { display: flex; flex-direction: column; gap: 10px; }
@@ -280,11 +280,11 @@
   text-align: left;
   gap: 12px;
   padding: 8px;
-  border: 1px dashed #526c6073;
+  border: 1px dashed rgba(var(--accent-rgb),.45);
   border-radius: 10px;
   width: 100%;
   margin-bottom: 12px;
-  background: #526c600a;
+  background: rgba(var(--accent-rgb),.04);
   color: var(--text-dim);
 }
 .preview-ai-version:hover { background: var(--gold-soft); }
@@ -292,7 +292,7 @@
 .preview-ai-version strong { display: flex; align-items: center; gap: 4px; color: var(--gold-strong); margin-top: 5px; }
 .creation-muted { line-height: 1.8; max-width: 30ch; color: var(--text-dim); }
 .creation-body--ai .creation-canvas:has(.prompt-examples) {
-  background: var(--bg);
+  background: var(--work-surface);
   overflow-y: auto;
 }
 .prompt-examples { width: min(94%, 610px); text-align: center; margin: auto; }
@@ -313,20 +313,23 @@
   border-radius: 12px;
   font-size: 12.5px;
 }
-.prompt-badges button svg {
+.prompt-badges button i {
   display: block;
+  background: var(--art) center/contain no-repeat;
+  aspect-ratio: 1;
+  margin-inline: auto;
   width: 100%;
   margin-bottom: 20px;
   filter: drop-shadow(0 11px 9px #51351d18);
   transition: transform .18s ease;
 }
-.prompt-badges button:first-child svg { transform: rotate(-9deg) scale(.9); }
-.prompt-badges button:last-child svg { transform: rotate(9deg) scale(.9); }
-.prompt-badges button:hover svg, .prompt-badges button:focus-visible svg { transform: translateY(-5px); }
+.prompt-badges button:first-child i { transform: rotate(-9deg) scale(.9); }
+.prompt-badges button:last-child i { transform: rotate(9deg) scale(.9); }
+.prompt-badges button:hover i, .prompt-badges button:focus-visible i { transform: translateY(-5px); }
 .prompt-badges button:hover, .prompt-badges button:focus-visible { color: var(--gold-strong); }
 .prompt-badges span { border-bottom: 1px dashed #d9e3ed47; padding-bottom: 4px; }
 @media (prefers-reduced-motion: reduce) {
-  .prompt-badges button svg { transition: none; }
+  .prompt-badges button i { transition: none; }
 }
 .trace-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .trace-presets button {
@@ -338,7 +341,7 @@
   color: var(--text-dim);
 }
 .trace-presets button:hover { color: var(--text); border-color: var(--gold); }
-.trace-presets button[aria-pressed=true] { border-color: #526c6073; background: var(--gold-soft); color: var(--gold-strong); }
+.trace-presets button[aria-pressed=true] { border-color: rgba(var(--accent-rgb),.45); background: var(--gold-soft); color: var(--gold-strong); }
 .trace-presets small { grid-column: 1 / -1; }
 .creation-preview-toolbar { flex-wrap: wrap; }
 .creation-rail, .creation-panel { min-width: 0; }
@@ -385,7 +388,7 @@
   font-size: 12.5px;
 }
 
-.creation-edit-tab.is-active { background: rgba(82,108,96,0.16); color: var(--gold-strong); font-weight: 600; }
+.creation-edit-tab.is-active { background: rgba(var(--accent-rgb),0.16); color: var(--gold-strong); font-weight: 600; }
 
 .creation-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 
@@ -414,7 +417,7 @@
   font-size: 12px;
 }
 
-.creation-chips button.is-active { border-color: var(--gold); color: var(--gold-strong); background: rgba(82,108,96,0.1); }
+.creation-chips button.is-active { border-color: var(--gold); color: var(--gold-strong); background: rgba(var(--accent-rgb),0.1); }
 
 .creation-warning { margin: 6px 0 0; color: var(--yellow); font-size: 12px; }
 
@@ -464,7 +467,7 @@
   background: var(--bg);
 }
 
-.creation-import-item.is-active { border-color: rgba(82,108,96,0.5); background: rgba(82,108,96,0.08); }
+.creation-import-item.is-active { border-color: rgba(var(--accent-rgb),0.5); background: rgba(var(--accent-rgb),0.08); }
 
 .creation-import-item > button:first-child {
   flex: 1;
@@ -504,7 +507,18 @@
 
 .creation-body { grid-template-columns:clamp(212px,17vw,270px) minmax(0,1fr) clamp(304px,23vw,358px); }
 .creation-body .creation-rail, .creation-body .creation-panel, .creation-panel-actions { background:var(--bg-panel); }
-.creation-body .creation-canvas { background:var(--bg); padding:22px; }
+.creation-body .creation-canvas { background: var(--work-surface); padding: 22px; }
+.creation-body .creation-canvas .sample-board { background: transparent; container-type: size; }
+.sample-hoop {
+  position: relative; width: min(100cqw, 96.8cqh); aspect-ratio: 666/688;
+  background: var(--hoop) center/contain no-repeat;
+  filter: drop-shadow(2px 6px 6px #542a113d);
+}
+.sample-hoop .sample-surface {
+  position: absolute; width: 89.8%; height: 86.92%; top: 9.45%; left: 5.1%; filter: none;
+}
+.creation-body .prompt-examples h2 { font-family: var(--serif); }
+.creation-body .creation-rail-head { font-family: var(--serif); font-weight: 650; }
 .creation-body .creation-preview-wrap { min-height:0; max-height:100%; align-self:stretch; }
 .creation-body .creation-preview { min-height:0; background:var(--bg); border:none; border-radius:6px; }
 .creation-body .creation-preview.is-checker { background:repeating-conic-gradient(#f4f2ee 0 25%,#ebe8e3 0 50%) 0 0/24px 24px; }
@@ -524,7 +538,7 @@
 .creation-body .creation-panel-actions { padding:14px; background:var(--bg-panel); }
 .creation-body .creation-panel-actions .btn-gold { font-size:14px; min-height:40px; }
 .creation-body .prompt-examples h2 { font-size:30px; color:var(--text); }
-.creation-body .prompt-badges svg { width:clamp(92px,10vw,148px); }
+.creation-body .prompt-badges i { width:clamp(92px,10vw,148px); }
 .creation-body .prompt-badges { gap:24px; }
 .creation-body .creation-chips .is-active,.creation-body .creation-edit-tab.is-active { color:var(--gold-strong); background:var(--gold-soft); }
 .creation-body .creation-preview-caption { font-size:12px; color:var(--text-faint); }

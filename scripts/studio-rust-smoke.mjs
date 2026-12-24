@@ -59,12 +59,49 @@ export async function checkLocalDesign({evaluate, click, capture, binary}) {
     await evaluate("document.querySelector('.toast-close')?.click();true");
     await new Promise(resolve => setTimeout(resolve,300));
     await capture('24-rust-editor');
+    if (!await evaluate("!!document.querySelector('.is-hooped .stitch-overlay--thread path')")) throw Error('missing live hoop');
+    await click('rail-objects');
+    await evaluate("document.querySelectorAll('.studio-object-main')[2].click()");
+    await click('rail-objects');
+    await evaluate("document.querySelector('.studio-rail--right [role=tab]:nth-child(2)').click()");
+    await pumpUntil("!!document.querySelector('.studio-thread-picker .swatch[aria-pressed=true]')");
+    await capture('24a-rust-needle');
     await click('open-export-modal');
     await pumpUntil("document.querySelector('[data-testid=export-dst-button]')?.disabled === false");
     await click('export-dst-button');
     await pumpUntil("!!document.querySelector('.export-result-card.is-ok')");
     await capture('25-rust-export');
     if (runs.length < 2 || runs[0].records !== runs[1].records) throw Error('Trial and adopted stitch counts differ');
+
+    // Sample every frame, including the stale-plan message between an edit and automatic refresh.
+    await evaluate("document.querySelector('[aria-label=关闭导出弹窗]').click()");
+    await pumpUntil("!document.querySelector('.export-modal') && !!document.querySelector('.is-hooped')");
+    await evaluate(`(() => {
+      const positions = new Set();
+      const sample = () => {
+        const scroll = document.querySelector('.canvas-scroll');
+        const {x, y, width, height} = document.querySelector('svg.design-canvas').getBoundingClientRect();
+        positions.add([scroll.clientWidth, scroll.clientHeight, scroll.scrollLeft, scroll.scrollTop, x, y, width, height].join());
+        frame = requestAnimationFrame(sample);
+      };
+      let frame;
+      sample();
+      window.finishCanvasCheck = () => { cancelAnimationFrame(frame); return [...positions]; };
+    })()`);
+    for (const index of [0, 1]) {
+      await evaluate(`(() => {
+        const field = document.querySelectorAll('[data-testid=object-quickbar] select')[${index}];
+        field.value = [...field.options].find(option => !option.disabled && !option.selected).value;
+        field.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
+      await pumpUntil("!!document.querySelector('.studio-canvas-lock-tag')");
+      await pumpUntil("!document.querySelector('[data-testid=workflow-quality]').disabled && !!document.querySelector('.is-hooped')");
+    }
+    const positions = await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      resolve(window.finishCanvasCheck());
+      delete window.finishCanvasCheck;
+    })))`);
+    if (positions.length !== 1) throw Error('Hoop moved during thread or stitch changes: ' + JSON.stringify(positions));
     return JSON.stringify(runs);
   } finally {
     engine.disposeNow();

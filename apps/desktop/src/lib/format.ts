@@ -86,6 +86,11 @@ export function threadHex(palette: ThreadColor[], id: string): string {
   return palette.find((thread) => thread.id === id)?.hex ?? '#8b98a8';
 }
 
+export function threadLabel({ name, hex }: { name?: string; hex: string }): string {
+  if (!name) return hex;
+  return name.toLowerCase().includes(hex.toLowerCase()) ? name : `${name} · ${hex.toUpperCase()}`;
+}
+
 export function objectLabel(object: PathObject): string {
   return object.name || object.id;
 }

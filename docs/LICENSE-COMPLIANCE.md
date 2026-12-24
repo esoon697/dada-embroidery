@@ -1,6 +1,6 @@
 # LICENSE-COMPLIANCE
 
-AI Embroidery Studio · Phase 5 / P5.2 许可证合规分析
+DaDaStitch · Phase 5 / P5.2 许可证合规分析
 
 | 项目 | 值 |
 |---|---|

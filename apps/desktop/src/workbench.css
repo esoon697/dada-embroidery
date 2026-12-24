@@ -62,8 +62,8 @@
 }
 
 .project-switch:hover {
-  border-color: rgba(82,108,96,0.36);
-  background: rgba(82,108,96,0.06);
+  border-color: rgba(var(--accent-rgb),0.36);
+  background: rgba(var(--accent-rgb),0.06);
 }
 
 .brand-mark--small {
@@ -165,7 +165,7 @@
 }
 
 .flow-step.is-current {
-  border-color: rgba(82,108,96,0.36);
+  border-color: rgba(var(--accent-rgb),0.36);
   background: var(--gold-soft);
   color: var(--gold-strong);
 }
@@ -184,7 +184,7 @@
 }
 
 .plan-status-chip:hover {
-  border-color: rgba(82,108,96,0.4);
+  border-color: rgba(var(--accent-rgb),0.4);
 }
 
 .plan-status-chip.tone-ok {
@@ -298,8 +298,8 @@
 }
 
 .version-row.is-current {
-  border-color: rgba(82,108,96,0.35);
-  background: rgba(82,108,96,0.04);
+  border-color: rgba(var(--accent-rgb),0.35);
+  background: rgba(var(--accent-rgb),0.04);
 }
 
 .version-row div {

@@ -42,7 +42,7 @@ export function engineCapabilitiesFromDescriptor(descriptor: EngineDescriptor): 
   ];
   return {
     id: descriptor.engine.id,
-    displayName: 'AI Embroidery Engine',
+    displayName: 'DaDaStitch Engine',
     version: descriptor.engine.version,
     stitchTypes,
     exportFormats,
@@ -64,7 +64,7 @@ export function engineCapabilitiesFromDescriptor(descriptor: EngineDescriptor): 
 export function unavailableEngineCapabilities(message: string): EngineCapabilities {
   return {
     id: AEMB_ENGINE_REF.id,
-    displayName: 'AI Embroidery Engine (unavailable)',
+    displayName: 'DaDaStitch Engine (unavailable)',
     version: AEMB_ENGINE_REF.version,
     stitchTypes: [],
     exportFormats: [],

@@ -365,7 +365,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
   }
   files[PROJECT_ENTRY.readme] = strToU8(
     [
-      'AI Embroidery project package',
+      'DaDaStitch project package',
       `format=${PROJECT_FORMAT} schemaVersion=${PROJECT_SCHEMA_VERSION}`,
       `name=${project.manifest.name}`,
       `created=${project.manifest.createdAt}`,

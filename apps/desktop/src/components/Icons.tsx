@@ -1,6 +1,7 @@
 import type { SVGProps } from 'react';
 
 export type IconName =
+  | 'list' | 'spool' | 'hand' | 'help' | 'order'
   | 'settings' | 'arrowRight' | 'fabric'
   | 'home'
   | 'sparkles'
@@ -60,11 +61,16 @@ export type IconName =
   | 'stop';
 
 const paths: Record<IconName, string> = {
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
+  spool: 'M4 3h16v3H4zM4 18h16v3H4zM6 6v12M18 6v12M6 10l12-4M6 14l12-4M6 18l12-4',
+  hand: 'M5 12V7q1.5-2 3 0v4-8q2-2 4 0v7-6q2-2 4 0v7-4q2-2 4 0v7q0 8-7 8-5 0-7-4l-4-5q-1-3 3-1Z',
+  help: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 2.8q-1 .4-1 2.2M12 17v.4',
+  order: 'M7 3v18M3 7l4-4 4 4M17 3v18m-4-4 4 4 4-4',
   settings: 'M4 7h3m4 0h9M4 17h9m4 0h3M7 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   arrowRight: 'M4 12h16m-7-7 7 7-7 7',
   fabric: 'M5 3v18M12 3v18M19 3v18M3 5h18M3 12h18M3 19h18',
   home: 'M3 10.5 12 3l9 7.5M5.5 9v11h13V9',
-  sparkles: 'M12 3v4M12 17v4M3 12h4M17 12h4M6.2 6.2l2.6 2.6M15.2 15.2l2.6 2.6M17.8 6.2l-2.6 2.6M8.8 15.2l-2.6 2.6',
+  sparkles: 'M10 4C11.5 11 12 11.5 19 13 12 14.5 11.5 15 10 22 8.5 15 8 14.5 1 13 8 11.5 8.5 11 10 4ZM19 1v7m-3.5-3.5h7',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   editor: 'M4 20l4-1 10-10-3-3L5 16l-1 4zM14 6l3 3',
   play: 'M8 5v14l11-7z',
@@ -73,8 +79,8 @@ const paths: Record<IconName, string> = {
   undo: 'M9 7 4 12l5 5M4 12h9a6 6 0 0 1 6 6',
   redo: 'M15 7l5 5-5 5M20 12h-9a6 6 0 0 0-6 6',
   save: 'M5 3h11l3 3v15H5zM8 3v6h8V3M8 14h8v7H8z',
-  folder: 'M3 6h6l2 2h10v11H3z',
-  image: 'M3 4h18v16H3zM3 15l5-5 4 4 3-3 6 6',
+  folder: 'M2 18V6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20',
+  image: 'M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3ZM2 18l5-4 4 3 6-6 5 5M7 9a1.6 1.6 0 1 0 3.2 0A1.6 1.6 0 1 0 7 9',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',

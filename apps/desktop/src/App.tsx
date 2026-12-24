@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { WorkspaceProvider, useWorkspace } from './state/workspace';
 import { LauncherView, HelpDialog } from './views/LauncherView';
 import { Icon } from './components/Icons';
@@ -10,6 +11,7 @@ const Workbench = lazy(() => import('./views/Workbench').then(module => ({ defau
 function AppShell(): JSX.Element {
   const state = useWorkspace();
   const [help, setHelp] = useState(false);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const open = () => setHelp(true);
     window.addEventListener('aemb:help', open);
@@ -170,32 +172,35 @@ function AppShell(): JSX.Element {
     );
   }
 
+  const toast = notice ? (
+    <div className={`toast toast--${notice.kind}`} role="status">
+      <Icon
+        name={
+          notice.kind === 'error' || notice.kind === 'warn'
+            ? 'alert'
+            : notice.kind === 'success'
+              ? 'check'
+              : 'info'
+        }
+      />
+      <span>{notice.text}</span>
+      <button type="button" className="toast-close" onClick={() => actions.dismissNotice()} aria-label="关闭提示">
+        <Icon name="cross" size={13} />
+      </button>
+    </div>
+  ) : null;
+  const dialogOpen = shell.overlay || state.pendingAdoptSource || recoveryOffer || closePromptOpen || help;
+
   return (
     <div className={`app-shell app-shell--${shell.screen}`}>
       {shell.screen === 'launcher' ? <LauncherView /> : (
         <Suspense fallback={<div className="boot-splash" role="status">正在打开工作台…</div>}>
-          <Workbench key={project.manifest.id} />
+          <Workbench key={project.manifest.id} onNoticeSlot={setNoticeSlot} />
         </Suspense>
       )}
 
       {help && <HelpDialog onClose={() => setHelp(false)} />}
-      {notice ? (
-        <div className={`toast toast--${notice.kind}`} role="status">
-          <Icon
-            name={
-              notice.kind === 'error' || notice.kind === 'warn'
-                ? 'alert'
-                : notice.kind === 'success'
-                  ? 'check'
-                  : 'info'
-            }
-          />
-          <span>{notice.text}</span>
-          <button type="button" className="toast-close" onClick={() => actions.dismissNotice()} aria-label="关闭提示">
-            <Icon name="cross" size={13} />
-          </button>
-        </div>
-      ) : null}
+      {toast && noticeSlot && !dialogOpen ? createPortal(toast, noticeSlot) : toast}
 
       {recoveryOffer ? (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="恢复自动保存草稿">

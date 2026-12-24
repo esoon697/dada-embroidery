@@ -1,6 +1,6 @@
 # Rust Engine Workspace
 
-Single production engine sidecar for AI Embroidery Studio (P5.7 global path/quality optimization).
+Single production engine sidecar for DaDaStitch (P5.7 global path/quality optimization).
 
 ## Crates
 

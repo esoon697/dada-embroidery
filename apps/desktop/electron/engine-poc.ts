@@ -112,7 +112,7 @@ function createWindow(): BrowserWindow {
     width: 860,
     height: 520,
     show: false,
-    title: 'AI Embroidery · Engine Sidecar PoC',
+    title: 'DaDaStitch · Engine Sidecar PoC',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -141,7 +141,7 @@ app.whenReady().then(async () => {
     }, 30_000);
     try {
       const html =
-        '<!doctype html><html><head><meta charset="utf-8"><title>Engine Sidecar PoC</title></head><body><pre id="out">AI Embroidery · aemb-engine sidecar PoC</pre></body></html>';
+        '<!doctype html><html><head><meta charset="utf-8"><title>Engine Sidecar PoC</title></head><body><pre id="out">DaDaStitch · aemb-engine sidecar PoC</pre></body></html>';
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
       await runSmoke(win, scheduler);
       clearTimeout(timeout);
@@ -155,7 +155,7 @@ app.whenReady().then(async () => {
 
   win.once('ready-to-show', () => win.show());
   const html =
-    '<!doctype html><html><head><meta charset="utf-8"><title>Engine Sidecar PoC</title></head><body style="font-family:sans-serif;padding:24px"><h1>AI Embroidery · aemb-engine</h1><p>P5.6 production basic stitch engine (running / fill / tatami / satin / bean + underlay) with the explicit running demo endpoint. Use <code>npm run test:engine-poc</code> for the automated IPC roundtrip.</p></body></html>';
+    '<!doctype html><html><head><meta charset="utf-8"><title>Engine Sidecar PoC</title></head><body style="font-family:sans-serif;padding:24px"><h1>DaDaStitch · aemb-engine</h1><p>P5.6 production basic stitch engine (running / fill / tatami / satin / bean + underlay) with the explicit running demo endpoint. Use <code>npm run test:engine-poc</code> for the automated IPC roundtrip.</p></body></html>';
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 });
 

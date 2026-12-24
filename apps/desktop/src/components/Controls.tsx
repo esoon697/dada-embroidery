@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cn } from '../lib/format';
+import { cn, threadLabel } from '../lib/format';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold';
 
@@ -354,17 +354,21 @@ export function SwatchRow({
 }): JSX.Element {
   return (
     <div className="swatch-row">
-      {colors.map((color) => (
-        <button
-          key={color.id}
-          type="button"
-          className={cn('swatch', (selectedColorId ? selectedColorId === color.id : value.toLowerCase() === color.hex.toLowerCase()) && 'is-active')}
-          style={{ background: color.hex }}
-          title={paletteNames && color.name ? `${color.name} ${color.hex}` : color.hex}
-          aria-label={color.name ?? color.hex}
-          onClick={() => onChange(color.hex, color.id)}
-        />
-      ))}
+      {colors.map((color) => {
+        const selected = selectedColorId ? selectedColorId === color.id : value.toLowerCase() === color.hex.toLowerCase();
+        return (
+          <button
+            key={color.id}
+            type="button"
+            className={cn('swatch', selected && 'is-active')}
+            style={{ backgroundColor: color.hex }}
+            aria-pressed={selected}
+            title={paletteNames ? threadLabel(color) : color.hex}
+            aria-label={color.name ?? color.hex}
+            onClick={() => onChange(color.hex, color.id)}
+          />
+        );
+      })}
     </div>
   );
 }

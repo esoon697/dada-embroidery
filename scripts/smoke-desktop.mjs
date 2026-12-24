@@ -17,10 +17,10 @@ const env = { ...process.env, AEMB_SMOKE_DIR:output, AEMB_SMOKE_FLOW:'full' };
 delete env.AEMB_MODE;
 delete env.AEMB_DEV_URL;
 delete env.ELECTRON_RUN_AS_NODE;
-const {version} = require('../apps/desktop/package.json');
+const {version, build: {executableName}} = require('../apps/desktop/package.json');
 const release = process.env.AEMB_TEST_RELEASE || 'apps/desktop/release';
-const binary = portable ? resolve(release, 'AI-Embroidery-' + version + '-x64.exe')
-  : packaged ? resolve(release, 'win-unpacked/AI Embroidery.exe')
+const binary = portable ? resolve(release, executableName + '-' + version + '-x64.exe')
+  : packaged ? resolve(release, 'win-unpacked', executableName + '.exe')
   : process.env.AEMB_ELECTRON_PATH || require('electron');
 const result = spawnSync(binary, [
   ...(packaged || portable ? [] : [resolve('apps/desktop')]),

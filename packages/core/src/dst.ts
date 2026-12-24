@@ -221,7 +221,7 @@ function padNumber(value: number, width: number): string {
  */
 export function encodeDst(stitches: readonly Stitch[], options: DstEncodeOptions = {}): Uint8Array {
   const emitColorChanges = options.emitColorChanges ?? true;
-  const name = sanitizeHeaderName(options.name ?? 'AI EMBROIDERY');
+  const name = sanitizeHeaderName(options.name ?? 'DaDaStitch');
   const records: Uint8Array[] = [];
   let machineX = 0;
   let machineY = 0;

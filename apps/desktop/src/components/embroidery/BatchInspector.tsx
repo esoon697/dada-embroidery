@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { StitchType } from '@aemb/core';
 import { planObjectStyle, type ObjectStylePatch } from '../../application/ObjectStyleService';
 import { useWorkspace } from '../../state/workspace';
+import { threadLabel } from '../../lib/format';
 import { Button } from '../Controls';
 
 export function BatchInspector({ types, labels }: {
@@ -32,7 +33,7 @@ export function BatchInspector({ types, labels }: {
         <div className="studio-kv"><span>当前选区</span><strong>{colors.size} 种绣线 · {stitches.size} 种针法</strong></div>
         <div className="studio-batch-swatches">
           {palette.filter(thread => colors.has(thread.id)).map(thread => (
-            <span key={thread.id} title={thread.name} style={{ background: thread.hex }} />
+            <span key={thread.id} title={thread.name} className="thread-spool" style={{ backgroundColor: thread.hex }} />
           ))}
         </div>
         {hidden > 0 && <p className="muted small">含 {hidden} 个隐藏对象。</p>}
@@ -51,7 +52,7 @@ export function BatchInspector({ types, labels }: {
               <select className="input" data-testid="batch-thread" value={patch.threadColorId ?? ''}
                 onChange={event => setPatch({ ...patch, threadColorId: event.target.value || undefined })}>
                 <option value="">保持原线色</option>
-                {palette.map(thread => <option key={thread.id} value={thread.id}>{thread.name} · {thread.hex}</option>)}
+                {palette.map(thread => <option key={thread.id} value={thread.id}>{threadLabel(thread)}</option>)}
               </select>
             </label>
             <label className="field">
