@@ -5,6 +5,7 @@ import { previewArtworkCommit, type RegionLink } from '../../application/Artwork
 import { useWorkspace } from '../../state/workspace';
 import { Badge, Button, Toggle } from '../Controls';
 import { Icon } from '../Icons';
+import { useLeaving } from '../Motion';
 import { formatNumber } from '../../lib/format';
 import type { ArtworkSource } from '../../state/artworkTypes';
 
@@ -19,6 +20,7 @@ function modeLabel(mode: AdoptMode, hasExisting: boolean, hasPattern: boolean): 
 
 export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose: () => void }): JSX.Element | null {
   const state = useWorkspace();
+  const leaving = useLeaving();
   const candidate = source.candidate;
   const hasPattern = state.project.design.objects.length > 0;
   const adoptedBefore = hasSourceObjects(state.project, source);
@@ -35,7 +37,9 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
   }, [source.id, candidate?.digest, state.project.design.revision, defaultMode]);
 
   useEffect(() => {
+    if (leaving) return;
     const handler = (event: KeyboardEvent): void => {
+      if (event.target instanceof HTMLSelectElement && event.target.getAttribute('aria-expanded') === 'true') return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -44,7 +48,7 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [onClose]);
+  }, [onClose, leaving]);
 
   const preview = useMemo(() => {
     if (!candidate) return null;

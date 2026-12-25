@@ -14,6 +14,9 @@ import {
 import { coloredTrace, canJoinDraft, traceFitsCanvas } from '../state/importDraftSlice';
 import { useWorkspace } from '../state/workspace';
 import { Button, NumberField, Segmented, Toggle } from '../components/Controls';
+import { Disclosure } from '../components/Disclosure';
+import { Fade, switchTab } from '../components/Motion';
+import { Select } from '../components/Select';
 import { Icon } from '../components/Icons';
 import { formatNumber, openRingsToPathD, ringsToPathD } from '../lib/format';
 import type { ImageSourcePayload, ImageTraceOptions } from '../shared/contracts';
@@ -471,7 +474,7 @@ export function CreationWorkspace(): JSX.Element {
             </div>
             <div className="creation-panel-scroll">
               <div className="creation-model-row">
-                <select
+                <Select
                   className="input select" disabled={!providers.length}
                   value={selectedProvider?.id ?? ''}
                   onChange={(event) => actions.setAiProvider(event.target.value)}
@@ -481,7 +484,7 @@ export function CreationWorkspace(): JSX.Element {
                   {providers.map((provider) => (
                     <option key={provider.id} value={provider.id}>{providerLabel(provider)}</option>
                   ))}
-                </select>
+                </Select>
                 {!needsModel && <Button size="sm" variant="ghost" onClick={() => setShowModelDialog(true)} data-testid="ai-open-model-setup">
                   配置模型
                 </Button>}
@@ -511,7 +514,7 @@ export function CreationWorkspace(): JSX.Element {
                     role="tab"
                     aria-selected={aiDraft.editTab === 'image-to-image'}
                     className={aiDraft.editTab === 'image-to-image' ? 'creation-edit-tab is-active' : 'creation-edit-tab'}
-                    onClick={() => actions.updateAiDraft({ editTab: 'image-to-image' })}
+                    onClick={() => aiDraft.editTab !== 'image-to-image' && switchTab('edit', () => actions.updateAiDraft({ editTab: 'image-to-image' }))}
                   >
                     图生图
                   </button>
@@ -520,7 +523,7 @@ export function CreationWorkspace(): JSX.Element {
                     role="tab"
                     aria-selected={aiDraft.editTab === 'image-edit'}
                     className={aiDraft.editTab === 'image-edit' ? 'creation-edit-tab is-active' : 'creation-edit-tab'}
-                    onClick={() => actions.updateAiDraft({ editTab: 'image-edit' })}
+                    onClick={() => aiDraft.editTab !== 'image-edit' && switchTab('edit', () => actions.updateAiDraft({ editTab: 'image-edit' }))}
                   >
                     指令修图
                   </button>
@@ -597,7 +600,7 @@ export function CreationWorkspace(): JSX.Element {
                 </div>
               ) : null}
 
-              <details className="creation-advanced" open={showAdvanced} onToggle={(event) => setShowAdvanced((event.target as HTMLDetailsElement).open)}>
+              <Disclosure className="creation-advanced" open={showAdvanced} onToggle={(event) => setShowAdvanced((event.target as HTMLDetailsElement).open)}>
                 <summary>高级设置</summary>
                 <div className="creation-form">
                   {!hasBase ? (
@@ -619,17 +622,17 @@ export function CreationWorkspace(): JSX.Element {
                   ) : null}
                   <label className="studio-field">
                     <span>数量</span>
-                    <select className="input select" value={aiDraft.count} onChange={(event) => actions.updateAiDraft({ count: Number(event.target.value) })}>
+                    <Select className="input select" value={aiDraft.count} onChange={(event) => actions.updateAiDraft({ count: Number(event.target.value) })}>
                       {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count}</option>)}
-                    </select>
+                    </Select>
                   </label>
                 </div>
-              </details>
+              </Disclosure>
             </div>
             <div className="creation-panel-actions">
               {sample.session && canTraceAi && !draftText.trim() && aiItem?.id === importDraft.activeId ? <>
                 <Button variant="gold" disabled={joining} data-testid="ai-primary-action" onClick={() => void joinImport()}>采用绣版</Button>
-                <Button variant="secondary" data-testid="ai-adjust" onClick={() => actions.setCreationModule('import')}>调整绣版</Button>
+                <Button variant="secondary" data-testid="ai-adjust" onClick={() => switchTab('creation', () => actions.setCreationModule('import'))}>调整绣版</Button>
               </> : primaryAiAction()}
             </div>
           </aside>
@@ -795,7 +798,7 @@ export function CreationWorkspace(): JSX.Element {
                           onChange={(event) => updateImport({ maxColors: Math.max(2, Math.min(16, Number(event.target.value) || 8)) })}
                         />
                       </label>
-                      <details className="creation-advanced"><summary>高级设置</summary>
+                      <Disclosure className="creation-advanced"><summary>高级设置</summary>
                       <label className="studio-field">
                         <span>细节 {activeImport.traceOptions.detail ?? 80}</span>
                         <input
@@ -836,7 +839,7 @@ export function CreationWorkspace(): JSX.Element {
                           />
                         </label>
                       ) : null}
-                      </details>
+                      </Disclosure>
                       {preview ? (
                         <div className="creation-color-strip" aria-label="分区颜色">
                           <small>实际分区 · {preview.colors.length} 色</small>
@@ -876,7 +879,7 @@ export function CreationWorkspace(): JSX.Element {
                   {joining ? '正在加入…' : linked && activeImport.status === 'done' ? '已加入画布' : linked ? '更新画布' : '采用绣版'}
                 </Button>
                 {activeImport.aiSource ? (
-                  <Button variant="ghost" onClick={() => actions.setCreationModule('ai')}>返回 AI 生图</Button>
+                  <Button variant="ghost" onClick={() => switchTab('creation', () => actions.setCreationModule('ai'))}>返回 AI 生图</Button>
                 ) : activeImport.kind === 'image' && activeImport.source ? (
                   <Button
                     variant="ghost"
@@ -893,7 +896,7 @@ export function CreationWorkspace(): JSX.Element {
         </div>
       )}
 
-      {showModelDialog ? <ModelSetupDialog onClose={() => setShowModelDialog(false)} /> : null}
+      <Fade>{showModelDialog ? <ModelSetupDialog onClose={() => setShowModelDialog(false)} /> : null}</Fade>
     </div>
   );
 }

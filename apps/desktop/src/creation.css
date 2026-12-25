@@ -325,12 +325,11 @@
 }
 .prompt-badges button:first-child i { transform: rotate(-9deg) scale(.9); }
 .prompt-badges button:last-child i { transform: rotate(9deg) scale(.9); }
-.prompt-badges button:hover i, .prompt-badges button:focus-visible i { transform: translateY(-5px); }
+@media (prefers-reduced-motion: no-preference) {
+  .prompt-badges button:hover i, .prompt-badges button:focus-visible i { transform: translateY(-5px); }
+}
 .prompt-badges button:hover, .prompt-badges button:focus-visible { color: var(--gold-strong); }
 .prompt-badges span { border-bottom: 1px dashed #d9e3ed47; padding-bottom: 4px; }
-@media (prefers-reduced-motion: reduce) {
-  .prompt-badges button i { transition: none; }
-}
 .trace-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .trace-presets button {
   font-size: 12px;

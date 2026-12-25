@@ -755,7 +755,7 @@ export function WorkspaceProvider({
   useEffect(() => {
     const handleMenu = (action: MenuAction) => {
       const { shell } = stateRef.current;
-      if (document.querySelector('[role="dialog"], .overlay-backdrop')) return;
+      if (document.querySelector('[role=dialog]:not([inert] *)')) return;
       if (['undo', 'redo', 'export', 'digitize'].includes(action) &&
           (shell.screen !== 'workbench' || shell.creationOpen || shell.overlay)) return;
       switch (action) {

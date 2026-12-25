@@ -18,7 +18,10 @@ import { StitchPlanService } from '../../application/StitchPlanService';
 import { StitchSwatch } from './StitchSwatch';
 import { useWorkspace } from '../../state/workspace';
 import { Badge, Button, EmptyState, NumberField, SelectField, SwatchRow, Toggle } from '../Controls';
+import { Disclosure } from '../Disclosure';
+import { Select } from '../Select';
 import { Icon } from '../Icons';
+import { switchTab } from '../Motion';
 import { formatDuration, formatMm, formatNumber, STITCH_LABELS, threadHex, threadLabel } from '../../lib/format';
 import {
   availableEngineChoices,
@@ -244,7 +247,7 @@ export function StitchParamsPanel({
 
         <div className="studio-field-block">
           <span className="field-label">打底 {underlaySpec && specDisabled(underlaySpec) && underlaySpec.reason ? <small className="studio-spec-reason"> · {underlaySpec.reason}</small> : null}</span>
-          <select
+          <Select
             className="input select"
             value={embroidery.parameters.underlay}
             disabled={specDisabled(underlaySpec)}
@@ -254,7 +257,7 @@ export function StitchParamsPanel({
             {(Object.keys(UNDERLAY_LABELS) as UnderlayType[]).map((type) => (
               <option key={type} value={type}>{UNDERLAY_LABELS[type]}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {angleSpec ? (
@@ -308,7 +311,7 @@ export function StitchParamsPanel({
         ) : null}
       </section>
 
-      <details className="studio-details">
+      <Disclosure className="studio-details">
         <summary>起终点、剪线与停机（写入制版事件）</summary>
         <div className="studio-details-body">
           <div className="studio-form-grid">
@@ -327,7 +330,7 @@ export function StitchParamsPanel({
           <Toggle checked={Boolean(embroidery.stopAfter)} onChange={(value) => actions.setEmbroideryConnection(embroidery.id, { stopAfter: value })} label="出针后停机" />
           <p className="muted small">起终点作为对象间连接锚点写入跳针/剪线事件，不改变轮廓内部的填充排序；换线时始终剪线。</p>
         </div>
-      </details>
+      </Disclosure>
 
       <div className="button-row studio-params-foot">
         <Button size="sm" variant="ghost" onClick={() => actions.resetEmbroideryParameters(embroidery.id)}>
@@ -440,13 +443,13 @@ export function CraftPanel(): JSX.Element {
               {exportReadiness.ready && currentQuality ? `通过 · ${currentQuality.score} 分` :
                 exportReadiness.reason === 'blocking-checks' ? `阻断 ${failCount} 项` : '待检测'}
             </strong></div>
-            <details className="export-technical">
+            <Disclosure className="export-technical">
               <summary>查看制版信息</summary>
               <div className="studio-kv"><span>计划</span><code>{planStatus.plan.id.slice(0, 16)}</code></div>
               <div className="studio-kv"><span>引擎 / 版本</span><strong>{planStatus.plan.engine.id} {planStatus.plan.engine.version}</strong></div>
               <div className="studio-kv"><span>指纹</span><code>{planStatus.plan.fingerprint.slice(0, 12)}</code></div>
               <div className="studio-kv"><span>输入摘要</span><code>{planStatus.plan.inputDigest.slice(0, 12)}</code></div>
-            </details>
+            </Disclosure>
           </>
         ) : null}
         <div className="studio-kv"><span>DST 导出</span><strong>{DST_STATUS[exportReadiness.reason]}</strong></div>
@@ -516,7 +519,7 @@ export function IssuesPanel({
             role="tab"
             aria-selected={filter === key}
             className={filter === key ? 'studio-filter-chip is-active' : 'studio-filter-chip'}
-            onClick={() => setFilter(key)}
+            onClick={() => filter !== key && switchTab('issues', () => setFilter(key))}
           >
             {key === 'all' ? '全部' : ISSUE_CATEGORY_LABEL[key]}
             <span>{key === 'all' ? issues.length : counts.byCategory[key]}</span>

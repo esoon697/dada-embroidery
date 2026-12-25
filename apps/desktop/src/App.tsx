@@ -5,6 +5,7 @@ import { LauncherView, HelpDialog } from './views/LauncherView';
 import { Icon } from './components/Icons';
 import { Button } from './components/Controls';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { Fade } from './components/Motion';
 
 const Workbench = lazy(() => import('./views/Workbench').then(module => ({ default: module.Workbench })));
 
@@ -21,9 +22,11 @@ function AppShell(): JSX.Element {
     const focus = (dialog: HTMLElement) => {
       const previous = document.activeElement;
       const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), textarea, select, summary, [tabindex="0"]'
+        'button:enabled, input:enabled, textarea:enabled, select:enabled, summary, [tabindex="0"]'
       )).filter(el => el.getClientRects().length > 0);
-      if (!dialog.contains(previous)) controls()[0]?.focus({ preventScroll: true });
+      if (!dialog.contains(previous)) {
+        (dialog.querySelector<HTMLElement>('[data-autofocus]:enabled') ?? controls()[0])?.focus({ preventScroll: true });
+      }
       const cycle = (event: KeyboardEvent) => {
         if (event.key === 'Escape' && dialog.matches('[data-testid="help-dialog"]')) setHelp(false);
         if (event.key !== 'Tab') return;
@@ -43,7 +46,7 @@ function AppShell(): JSX.Element {
     let active: HTMLElement | undefined;
     let clean: (() => void) | undefined;
     const update = () => {
-      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+      const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]:not([inert] *)');
       const current = dialogs[dialogs.length - 1];
       if (current === active) return;
       clean?.();
@@ -51,7 +54,7 @@ function AppShell(): JSX.Element {
       clean = current ? focus(current) : undefined;
     };
     const observer = new MutationObserver(update);
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['inert'] });
     update();
     return () => { observer.disconnect(); clean?.(); };
   }, []);
@@ -77,7 +80,7 @@ function AppShell(): JSX.Element {
 
       // Any modal / drawer open: only close-confirm Escape is handled globally;
       // modal components own their focus trap and Esc behavior.
-      if (document.querySelector('.modal-backdrop, .overlay-backdrop')) {
+      if (document.querySelector('[role=dialog]:not([inert] *)')) {
         if (key === 'escape' && closePromptOpen) {
           event.preventDefault();
           actions.cancelClosePrompt();
@@ -172,8 +175,8 @@ function AppShell(): JSX.Element {
     );
   }
 
-  const toast = notice ? (
-    <div className={`toast toast--${notice.kind}`} role="status">
+  const toast = <Fade>{notice && (
+    <div key={notice.id} className={`toast toast--${notice.kind}`} role="status">
       <Icon
         name={
           notice.kind === 'error' || notice.kind === 'warn'
@@ -188,7 +191,7 @@ function AppShell(): JSX.Element {
         <Icon name="cross" size={13} />
       </button>
     </div>
-  ) : null;
+  )}</Fade>;
   const dialogOpen = shell.overlay || state.pendingAdoptSource || recoveryOffer || closePromptOpen || help;
 
   return (
@@ -199,10 +202,10 @@ function AppShell(): JSX.Element {
         </Suspense>
       )}
 
-      {help && <HelpDialog onClose={() => setHelp(false)} />}
-      {toast && noticeSlot && !dialogOpen ? createPortal(toast, noticeSlot) : toast}
+      <Fade>{help && <HelpDialog onClose={() => setHelp(false)} />}</Fade>
+      {noticeSlot && !dialogOpen ? createPortal(toast, noticeSlot) : toast}
 
-      {recoveryOffer ? (
+      <Fade>{recoveryOffer ? (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="恢复自动保存草稿">
           <div className="modal modal--compact">
             <header className="modal-head">
@@ -231,9 +234,9 @@ function AppShell(): JSX.Element {
             </footer>
           </div>
         </div>
-      ) : null}
+      ) : null}</Fade>
 
-      {closePromptOpen ? (
+      <Fade>{closePromptOpen ? (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="关闭应用">
           <div className="modal modal--compact">
             <header className="modal-head">
@@ -258,7 +261,7 @@ function AppShell(): JSX.Element {
             </footer>
           </div>
         </div>
-      ) : null}
+      ) : null}</Fade>
     </div>
   );
 }

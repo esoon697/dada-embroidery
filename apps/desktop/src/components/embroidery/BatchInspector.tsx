@@ -4,6 +4,7 @@ import { planObjectStyle, type ObjectStylePatch } from '../../application/Object
 import { useWorkspace } from '../../state/workspace';
 import { threadLabel } from '../../lib/format';
 import { Button } from '../Controls';
+import { Select } from '../Select';
 
 export function BatchInspector({ types, labels }: {
   types: StitchType[];
@@ -49,19 +50,19 @@ export function BatchInspector({ types, labels }: {
           <>
             <label className="field">
               <span className="field-label">绣线</span>
-              <select className="input" data-testid="batch-thread" value={patch.threadColorId ?? ''}
+              <Select className="input" data-testid="batch-thread" value={patch.threadColorId ?? ''}
                 onChange={event => setPatch({ ...patch, threadColorId: event.target.value || undefined })}>
                 <option value="">保持原线色</option>
                 {palette.map(thread => <option key={thread.id} value={thread.id}>{threadLabel(thread)}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="field">
               <span className="field-label">针法</span>
-              <select className="input" data-testid="batch-stitch" value={patch.stitchType ?? ''}
+              <Select className="input" data-testid="batch-stitch" value={patch.stitchType ?? ''}
                 onChange={event => setPatch({ ...patch, stitchType: (event.target.value || undefined) as StitchType | undefined })}>
                 <option value="">保持原针法</option>
                 {types.map(type => <option key={type} value={type} disabled={hasOpen && type !== 'running' && type !== 'bean'}>{labels[type]}</option>)}
-              </select>
+              </Select>
             </label>
             {hasOpen && <p className="muted small">开放路径限平针或豆针。</p>}
             {plan.error && <p role="alert">{plan.error}</p>}

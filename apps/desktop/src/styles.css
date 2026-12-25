@@ -1965,5 +1965,5 @@ body .toast > span { max-height: 40px; overflow-y:auto; }
 body .toast--warn { color: var(--yellow); }
 body .toast--success { color: var(--green); }
 
-.app-shell:has(.creation-mode) > .toast { left:auto; right:152px; translate:none; max-width:min(340px, calc(50vw - 280px)); }
+.app-shell:has(.creation-mode) > .fade-slot > .toast { left:auto; right:152px; translate:none; max-width:min(340px, calc(50vw - 280px)); }
 body .toast>span { pointer-events:auto; overflow-wrap:anywhere; }

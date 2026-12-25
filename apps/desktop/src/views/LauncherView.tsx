@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useWorkspace } from '../state/workspace';
 import { Button } from '../components/Controls';
+import { Fade } from '../components/Motion';
 import { Icon } from '../components/Icons';
 import type { RecentEntry, ImageSourcePayload } from '../shared/contracts';
 import { ModelSetupDialog } from '../components/ModelSetupDialog';
@@ -193,13 +194,17 @@ export function LauncherView(): JSX.Element {
           <button type="button" className="home-hoop" title={'填入示例描述 · ' + sample.name}
             data-testid={'example-' + sample.key} aria-label={'填入示例描述 · ' + sample.name}
             onClick={() => fillPrompt(sampleIndex)}>
-            <span className={'sample-design sample-' + sample.key}/>
+            <span className="sample-design" aria-hidden="true">
+              {examples.map(item => (
+                <span key={item.key} className={'sample-art sample-' + item.key + (item === sample ? ' is-active' : '')}/>
+              ))}
+            </span>
           </button>
           {/* Keep fabric, lighting and decorative stitches out of the local digitizer. */}
           <span ref={source} hidden><BadgeArt item={sample}/></span>
           <div className="sample-nav">
             <button type="button" aria-label="上一个示例" onClick={() => cycle(-1)}><Icon name="chevronLeft"/></button>
-            <strong aria-live="polite">{sample.name}</strong>
+            <strong aria-live="polite"><span key={sample.key}>{sample.name}</span></strong>
             <button type="button" className="example-open" disabled={disabled} onClick={() => void localExample()}
               aria-label={'用「' + sample.name + '」体验本地制版'} data-testid="home-local-example">
               体验本地制版 <Icon name="arrowRight" size={18}/>
@@ -241,6 +246,6 @@ export function LauncherView(): JSX.Element {
       </section>
     </main>
     {dragging && <div className="home-drop">松开以打开文件</div>}
-    {modelDialogOpen && <ModelSetupDialog onClose={() => setModelDialogOpen(false)}/>}
+    <Fade>{modelDialogOpen && <ModelSetupDialog onClose={() => setModelDialogOpen(false)}/>}</Fade>
   </div>;
 }

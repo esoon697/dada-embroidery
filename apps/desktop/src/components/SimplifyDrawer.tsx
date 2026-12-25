@@ -4,6 +4,7 @@ import type { SimplifyPreviewResult } from '../shared/contracts';
 import { useWorkspace } from '../state/workspace';
 import { Button, NumberField, Toggle } from './Controls';
 import { Icon } from './Icons';
+import { useLeaving } from './Motion';
 
 const DEFAULT_OPTIONS: SimplifyOptions = {
   mergeSimilarColors: true,
@@ -40,6 +41,7 @@ export function SimplifyDrawer({
   colorBlocks: ColorBlock[];
 }): JSX.Element {
   const workspace = useWorkspace();
+  const leaving = useLeaving();
   const actions = workspace.actions;
   // Freeze the starting design for the whole drawer session: live previews update
   // the project prop, but every option set is always evaluated against this base.
@@ -52,8 +54,8 @@ export function SimplifyDrawer({
 
   // Begin one preview session (controller guards against StrictMode double-invoke).
   useEffect(() => {
-    actions.beginSimplifySession();
-  }, [actions]);
+    if (!leaving) actions.beginSimplifySession();
+  }, [actions, leaving]);
 
   const update = useCallback((patch: Partial<SimplifyOptions>) => {
     setOptions((prev) => ({ ...prev, ...patch }));
@@ -63,6 +65,7 @@ export function SimplifyDrawer({
   // actual canvas draft via the controller, no manual preview step.
   useEffect(() => {
     const request = ++requestRef.current;
+    if (leaving) return;
     setBusy(true);
     setError(null);
     const timer = window.setTimeout(() => {
@@ -87,7 +90,7 @@ export function SimplifyDrawer({
         });
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [actions, options]);
+  }, [actions, options, leaving]);
 
   const cancel = useCallback(() => {
     requestRef.current += 1;
@@ -103,6 +106,7 @@ export function SimplifyDrawer({
   }, [actions, busy, preview]);
 
   useEffect(() => {
+    if (leaving) return;
     const handler = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -111,7 +115,7 @@ export function SimplifyDrawer({
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [cancel]);
+  }, [cancel, leaving]);
 
   const rows = useMemo(
     () =>

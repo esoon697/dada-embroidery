@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn, threadLabel } from '../lib/format';
+import { switchTab } from './Motion';
+import { Select } from './Select';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold';
 
@@ -218,8 +220,9 @@ export function SelectField<T extends string>({
 }): JSX.Element {
   return (
     <Field label={label} hint={hint} inline>
-      <select
+      <Select
         className="input select"
+        aria-label={label}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value as T)}
@@ -229,7 +232,7 @@ export function SelectField<T extends string>({
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }
@@ -254,7 +257,7 @@ export function Segmented<T extends string>({
           role="tab"
           aria-selected={value === option.value}
           className={cn('segmented-item', value === option.value && 'is-active')}
-          onClick={() => onChange(option.value)}
+          onClick={() => value === option.value ? onChange(option.value) : switchTab('preview', () => onChange(option.value))}
         >
           {option.label}
         </button>

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { computeStitchMetrics } from '@aemb/core';
 import { useWorkspace } from '../state/workspace';
 import { Badge, Button } from './Controls';
+import { Disclosure } from './Disclosure';
 import { Icon } from './Icons';
 import { formatNumber } from '../lib/format';
 import { DST_STATUS, type WorkbenchWorkflow } from '../application/WorkbenchWorkflow';
@@ -13,14 +14,10 @@ export function ExportModal({ onClose, workflow, onFix }: {
 }): JSX.Element {
   const state = useWorkspace();
   const { project, planStatus, exportReadiness, activeJob } = state;
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const restoreFocusRef = useRef<Element | null>(null);
   const [exporting, setExporting] = useState<'dst' | 'raw' | null>(null);
   const [savingReport, setSavingReport] = useState(false);
   const [result, setResult] = useState<typeof state.lastExport>(null);
   const [showAllBlockers, setShowAllBlockers] = useState(false);
-  const [showWarnings, setShowWarnings] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [showVerification, setShowVerification] = useState(false);
   const metrics = useMemo(
     () => computeStitchMetrics(project.stitches, project.colorBlocks),
@@ -40,47 +37,6 @@ export function ExportModal({ onClose, workflow, onFix }: {
     : project.stitches.length > 0
       ? 512 + project.stitches.length * 3
       : 0;
-
-  useEffect(() => {
-    restoreFocusRef.current = document.activeElement;
-    const first = dialogRef.current?.querySelector<HTMLElement>('[data-autofocus]');
-    (first ?? dialogRef.current)?.focus();
-    return () => {
-      const element = restoreFocusRef.current;
-      if (element instanceof HTMLElement && document.contains(element)) element.focus();
-    };
-  }, []);
-
-  const focusables = (): HTMLElement[] => {
-    const root = dialogRef.current;
-    if (!root) return [];
-    return [...root.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )].filter((element) => element.offsetParent !== null);
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      if (!saving) onClose();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const items = focusables();
-    if (items.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = items[0]!;
-    const last = items[items.length - 1]!;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
 
   const handleExport = async (): Promise<void> => {
     if (!exportReadiness.ready || exportingBlocked) return;
@@ -123,13 +79,14 @@ export function ExportModal({ onClose, workflow, onFix }: {
       }}
     >
       <div
-        ref={dialogRef}
         className="modal export-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-modal-title"
         tabIndex={-1}
-        onKeyDown={handleKeyDown}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !saving) onClose();
+        }}
       >
         <header className="modal-head export-modal-head">
           <div>
@@ -186,18 +143,14 @@ export function ExportModal({ onClose, workflow, onFix }: {
             </div>
           ) : null}
           {exportReadiness.warnings.length > 0 ? (
-            <div className="export-warnings">
-              <button type="button" className="link-btn" onClick={() => setShowWarnings((value) => !value)}>
-                {exportReadiness.warnings.length} 类警告（可继续导出）{showWarnings ? '▾' : '▸'}
-              </button>
-              {showWarnings ? (
-                <ul>
-                  {exportReadiness.warnings.map((warning, index) => (
-                    <li key={`${warning.checkId}-${index}`}>{warning.detail}</li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
+            <Disclosure className="export-warnings">
+              <summary className="link-btn">{exportReadiness.warnings.length} 类警告（可继续导出）</summary>
+              <ul>
+                {exportReadiness.warnings.map((warning, index) => (
+                  <li key={`${warning.checkId}-${index}`}>{warning.detail}</li>
+                ))}
+              </ul>
+            </Disclosure>
           ) : null}
         </div>
 
@@ -259,12 +212,12 @@ export function ExportModal({ onClose, workflow, onFix }: {
             </div>
             <p className="muted small">导出 DST 时会回读文件，核对普通针数及剪线、换色、停机次数。</p>
             {plan && (
-              <details className="export-technical">
+              <Disclosure className="export-technical">
                 <summary>查看制版信息</summary>
                 <div className="kv"><span>计划</span><code>{plan.id}</code></div>
                 <div className="kv"><span>指纹</span><code>{plan.fingerprint}</code></div>
                 <div className="kv"><span>输入摘要</span><code>{plan.inputDigest}</code></div>
-              </details>
+              </Disclosure>
             )}
           </section>
 
@@ -280,14 +233,12 @@ export function ExportModal({ onClose, workflow, onFix }: {
                 <>
                   <div className="kv"><span>文件路径</span><strong className="ellipsis">{result.filePath}</strong></div>
                   <div className="kv"><span>字节 / 针数</span><strong>{formatNumber(result.bytes)} B · {formatNumber(result.stitchCount)} 针</strong></div>
-                  <button type="button" className="link-btn" onClick={() => setShowVerification((value) => !value)}>
-                    {showVerification ? '收起完整回读' : '查看完整回读'}
-                  </button>
-                  {showVerification ? (
+                  <Disclosure onToggle={event => setShowVerification(event.currentTarget.open)}>
+                    <summary className="link-btn">{showVerification ? '收起完整回读' : '查看完整回读'}</summary>
                     <ul className="export-verification-list">
                       {result.verification.map((line) => <li key={line}>{line}</li>)}
                     </ul>
-                  ) : null}
+                  </Disclosure>
                   <div className="button-row">
                     <Button size="sm" variant="secondary" onClick={onClose} disabled={saving}>完成</Button>
                   </div>
@@ -317,29 +268,25 @@ export function ExportModal({ onClose, workflow, onFix }: {
             </section>
           )}
 
-          <section className="export-history">
-            <button type="button" className="link-btn" onClick={() => setShowHistory((value) => !value)}>
-              历史导出 {historyRecords.length} 条 {showHistory ? '▾' : '▸'}
-            </button>
-            {showHistory ? (
-              historyRecords.length === 0 ? (
-                <p className="muted small">还没有历史导出记录。</p>
-              ) : (
-                <ul className="export-history-list">
-                  {historyRecords.map((record) => (
-                    <li key={record.id}>
-                      <div>
-                        <strong>{new Date(record.exportedAt).toLocaleString('zh-CN')}</strong>
-                        <span className="ellipsis">{record.filePath}</span>
-                      </div>
-                      <Badge tone={record.verified ? 'ok' : 'warn'}>{record.verified ? '已验证' : '未验证'}</Badge>
-                      <code>{(record.planId ?? '').slice(0, 12)}</code>
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : null}
-          </section>
+          <Disclosure className="export-history">
+            <summary className="link-btn">历史导出 {historyRecords.length} 条</summary>
+            {historyRecords.length === 0 ? (
+              <p className="muted small">还没有历史导出记录。</p>
+            ) : (
+              <ul className="export-history-list">
+                {historyRecords.map((record) => (
+                  <li key={record.id}>
+                    <div>
+                      <strong>{new Date(record.exportedAt).toLocaleString('zh-CN')}</strong>
+                      <span className="ellipsis">{record.filePath}</span>
+                    </div>
+                    <Badge tone={record.verified ? 'ok' : 'warn'}>{record.verified ? '已验证' : '未验证'}</Badge>
+                    <code>{(record.planId ?? '').slice(0, 12)}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Disclosure>
         </div>
       </div>
     </div>

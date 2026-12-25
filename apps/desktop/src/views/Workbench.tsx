@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { workbenchWorkflow, type StudioStage, type WorkflowStage } from '../application/WorkbenchWorkflow';
 import { useWorkspace } from '../state/workspace';
 import { Button, EmptyState } from '../components/Controls';
+import { Fade, switchTab } from '../components/Motion';
 import { Icon } from '../components/Icons';
 import { ExportModal } from '../components/ExportModal';
 import { SimplifyDrawer } from '../components/SimplifyDrawer';
@@ -107,9 +108,9 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
               <strong>{project.design.metadata.name || project.manifest.name}</strong>
               <small>{busy === 'save' ? '保存中…' : state.dirty || !state.filePath ? '未保存' : '已保存'}</small>
             </span>
-            <Icon name={menuOpen ? 'chevronUp' : 'chevronDown'} size={14} />
+            <Icon name="chevronDown" size={14} />
           </button>
-          {menuOpen ? (
+          <Fade>{menuOpen ? (
             <div className="project-menu" role="menu">
               <label className="project-name-field">项目名称
                 <input className="input" defaultValue={project.design.metadata.name || project.manifest.name}
@@ -150,7 +151,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
                 <Icon name="cross" /> 关闭项目
               </button>
             </div>
-          ) : null}
+          ) : null}</Fade>
         </div>
 
         {!creationOpen && <div className="studio-view-slot" ref={setViewSlot}/>}
@@ -159,8 +160,8 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
             <Icon name="chevronLeft" size={14} /> 返回画布
           </button>
           <div className="creation-mode">
-            <button type="button" aria-pressed={shell.creationModule === 'ai'} onClick={() => navigate('ai')} data-testid="creation-tab-ai"><Icon name="sparkles"/>AI 创作</button>
-            <button type="button" aria-pressed={shell.creationModule === 'import'} onClick={() => navigate('import')} data-testid="creation-tab-import"><Icon name="image"/>导入</button>
+            <button type="button" aria-pressed={shell.creationModule === 'ai'} onClick={() => shell.creationModule !== 'ai' && switchTab('creation', () => navigate('ai'))} data-testid="creation-tab-ai"><Icon name="sparkles"/>AI 创作</button>
+            <button type="button" aria-pressed={shell.creationModule === 'import'} onClick={() => shell.creationModule !== 'import' && switchTab('creation', () => navigate('import'))} data-testid="creation-tab-import"><Icon name="image"/>导入</button>
           </div>
         </>}
         <div className="studio-topbar-right">
@@ -202,18 +203,18 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
         )}
       </main>
 
-      {shell.overlay === 'export' ? <ExportModal workflow={workflow} onFix={() => navigate(workflow.fixStage)} onClose={actions.closeOverlay} /> : null}
-      {shell.overlay === 'versions' ? <VersionsPanel onClose={() => actions.closeOverlay()} /> : null}
-      {shell.overlay === 'simplify' ? (
+      <Fade>{shell.overlay === 'export' ? <ExportModal workflow={workflow} onFix={() => navigate(workflow.fixStage)} onClose={actions.closeOverlay} /> : null}</Fade>
+      <Fade>{shell.overlay === 'versions' ? <VersionsPanel onClose={() => actions.closeOverlay()} /> : null}</Fade>
+      <Fade>{shell.overlay === 'simplify' ? (
         <SimplifyDrawer
           design={project.design}
           embroidery={project.embroidery}
           colorBlocks={project.colorBlocks}
         />
-      ) : null}
-      {pendingAdoptSource ? (
+      ) : null}</Fade>
+      <Fade>{pendingAdoptSource ? (
         <AdoptPanel source={pendingAdoptSource} onClose={() => actions.closePendingAdopt()} />
-      ) : null}
+      ) : null}</Fade>
     </div>
   );
 }

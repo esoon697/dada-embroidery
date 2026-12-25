@@ -81,11 +81,16 @@
 }
 .sample-design {
   position: absolute; left: 4%; top: 8.3%; width: 91%; aspect-ratio: 1;
-  background: var(--art) center/89% no-repeat, var(--flax) 0 0/170px;
+  background: var(--flax) 0 0/170px;
   border-radius: 50%; transform: rotate(11deg);
   box-shadow: inset 6px 12px 20px #59300c73, 4px 12px 25px #582a0d39;
 }
-.sample-design.sample-flowers { background-size: 99%,170px; }
+.sample-art {
+  position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  background: var(--art) center/89% no-repeat;
+}
+.sample-art.is-active { opacity: 1; }
+.sample-art.sample-flowers { background-size: 99%; }
 .sample-flowers { --art: url('./assets/botanical.webp'); }
 .sample-moon { --art: url('./assets/moon.webp'); }
 .sample-peaks { --art: url('./assets/peaks.webp'); }

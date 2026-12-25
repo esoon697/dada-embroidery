@@ -1,0 +1,195 @@
+.fade-slot { display: contents; }
+.fade-slot[inert] > * { opacity: 0; pointer-events: none; }
+
+/* Popups live outside scrolling rails. Their anchors remain native form controls. */
+body select[aria-expanded], .studio-quickbar select.studio-quick-select[aria-expanded] {
+  appearance: none; padding-right: 22px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%237d6756' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 11px; background-repeat: no-repeat; background-position: right 7px center;
+}
+body select[aria-expanded]:disabled { cursor: not-allowed; }
+body select[aria-expanded]:enabled:hover { border-color: rgba(var(--accent-rgb), .55); }
+body select[aria-expanded=true]:enabled {
+  border-color: var(--gold); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .1);
+  background-position: right 7px top 64%;
+}
+.select-popup {
+  position: fixed; z-index: 400; width: max-content; max-width: min(390px, 100vw - 16px);
+  overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  padding: 4px; background: var(--bg-panel); border: 1px solid var(--border-strong);
+  border-radius: 10px; box-shadow: 0 8px 26px #48280c24, 0 2px 6px #48280c0b;
+  font-size: 13px; color: var(--text); user-select: none;
+}
+.select-popup [role=option] {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 9px; min-height: 31px; border-radius: 6px; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.select-popup [aria-selected=true] { color: var(--gold-strong); font-weight: 650; }
+.select-popup [aria-selected=true]::after {
+  content: ''; width: 9px; height: 5px; flex: none; border: solid var(--gold); border-width: 0 0 1.5px 1.5px;
+  rotate: -45deg;
+}
+.select-popup .is-highlighted { background: var(--gold-soft); color: var(--gold-strong); }
+.select-popup [aria-disabled=true] { opacity: .48; cursor: not-allowed; }
+details[data-collapsing] { overflow: clip; }
+details > summary { list-style: none; }
+details > summary::before {
+  content: ''; display: inline-block; vertical-align: 2px; margin: 0 9px 0 2px;
+  width: 6px; height: 6px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; rotate: 45deg;
+}
+details[open]:not([data-collapsing=true]) > summary::before { rotate: 135deg; }
+.toggle input:focus-visible + .toggle-track { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-out: cubic-bezier(.2, .75, .25, 1);
+    --ease-slide: cubic-bezier(.3, 0, .15, 1);
+    --feedback: 180ms var(--ease-out);
+    --switch: 280ms var(--ease-slide);
+  }
+
+  @keyframes appear { from { opacity: 0; } }
+  @keyframes pane-in { from { opacity: 0; } 30% { opacity: .06; } to { opacity: 1; } }
+  @keyframes rise { from { opacity: 0; translate: 0 7px; } }
+  @keyframes reveal-left { from { opacity: .4; translate: -6px 0; } }
+  @keyframes reveal-right { from { opacity: .4; translate: 6px 0; } }
+  @keyframes select-spool { from { outline-offset: 4px; outline-color: transparent; } }
+  @keyframes home-gather {
+    from { opacity: 0; translate: var(--home-from); }
+    55% { opacity: 1; }
+  }
+
+  /* The two sides move together. The gallery starts a beat later and lands with them. */
+  .home-header { animation: appear 420ms ease-out; }
+  .home-create { --home-shift: clamp(32px, 4.6vw, 78px); }
+  .home-intro { --home-from: calc(-1 * var(--home-shift)) 0; }
+  .home-examples { --home-from: var(--home-shift) 0; }
+  .home-intro, .home-examples, .home-recent {
+    animation: home-gather 680ms cubic-bezier(.25, .65, .25, 1) backwards;
+  }
+  .home-recent {
+    --home-from: 0 clamp(26px, 4.6vh, 38px);
+    animation-duration: 600ms;
+    animation-delay: 80ms;
+  }
+
+  /* The hoop and linen stay in place while the embroidered motif changes. */
+  .sample-art { transition: opacity 540ms ease-in-out, scale 340ms var(--ease-out); }
+  .home-hoop:is(:hover, :focus-visible) .sample-art.is-active { scale: 1.018; }
+  .sample-nav strong > span { animation: appear 320ms ease-out; }
+  .home-gallery.is-list { animation: reveal-left var(--switch); }
+  .home-gallery:not(.is-list) { animation: appear var(--switch); }
+  .home-reference, .home-drop { animation: appear var(--feedback); }
+  .home-composer, .home-gallery article > button:first-child {
+    transition: border-color var(--feedback), box-shadow var(--switch);
+  }
+  .home-gallery article > button:first-child > svg, .home-compose-actions .btn-gold svg, .example-open svg {
+    transition: translate var(--switch);
+  }
+  .home-gallery article > button:first-child:is(:hover, :focus-visible):enabled > svg,
+  .home-compose-actions .btn-gold:is(:hover, :focus-visible):enabled svg { translate: 3px 0; }
+  .example-open:is(:hover, :focus-visible):enabled svg { translate: 2px -2px; }
+  .btn.btn-gold::after { transition: border-color var(--feedback); }
+  .btn.btn-gold:is(:hover, :focus-visible):enabled::after { border-color: #ffddbcdf; }
+
+  /* Reused panes enter from the same side as the selected creation mode. */
+  .creation-body--ai :is(.creation-scroll, .creation-panel-scroll) { animation: reveal-left var(--switch); }
+  .creation-body--import :is(.creation-scroll, .creation-panel-scroll) { animation: reveal-right var(--switch); }
+  .prompt-examples, .creation-canvas > .creation-empty, .creation-turn, .creation-error {
+    animation: rise 220ms var(--ease-out);
+  }
+  .creation-preview > img, .sample-hoop {
+    animation: appear var(--switch);
+  }
+
+  /* Only the outgoing pane is a snapshot. All incoming controls stay live. */
+  :root[data-switching] { view-transition-name: none; --pane-fade: pane-in 300ms ease-in-out; }
+  :root:is([data-switching=view], [data-switching=preview]) { --pane-fade: appear 300ms ease-in-out; }
+  :root[data-switching]:not([data-live]) { --pane-name: tab-pane; }
+  :root[data-switching][data-live] { --pane-enter: var(--pane-fade); }
+  :root[data-switching=inspector] .studio-rail-scroll,
+  :root[data-switching=rail] .studio-rail--left,
+  :root[data-switching=creation] .creation-body,
+  :root[data-switching=preview] .creation-preview-wrap > :is(.creation-preview, .creation-compare, .creation-empty),
+  :root[data-switching=edit] .creation-edit-tabs ~ label.studio-field,
+  :root[data-switching=issues] .studio-issue-filter + *,
+  :root[data-switching=view] .studio-pattern-stage {
+    view-transition-name: var(--pane-name, none);
+    animation: var(--pane-enter, none);
+  }
+  :root[data-switching]::view-transition { pointer-events: none; }
+  ::view-transition-group(tab-pane) { animation: none; overflow: clip; pointer-events: none; }
+  ::view-transition-old(tab-pane) { animation: var(--pane-fade) reverse both; pointer-events: none; }
+  /* Skip nested entrances when a pane is already crossfading. */
+  :root:is([data-switching=creation], [data-switching=preview]) .creation-body :is(
+    .creation-scroll, .creation-panel-scroll, .prompt-examples, .creation-empty, .creation-preview > img,
+    .creation-turn, .sample-hoop
+  ) { animation-duration: 0s; }
+
+  .studio-view-toggle::before, .studio-rail-tabs--right::before { transition: translate var(--switch); }
+  .studio-view-tab, .studio-rail-tab { transition: color var(--feedback); }
+  .studio-rail { transition: --rail-hidden 300ms var(--ease-slide), visibility 0s; }
+  .studio-rail--left[aria-hidden=true] { transition-delay: 0s, 300ms; }
+  @media (max-width: 1090px) {
+    .has-panel .studio-rail--right { transition-delay: 0s, 300ms; }
+  }
+  .export-result-card, .export-blockers li:nth-child(n+5), .studio-manual-warning { animation: rise var(--switch); }
+  /* Selecting a range can change thousands of rows at once. */
+  .studio-rail--left[aria-hidden=false]
+    :is(.studio-object-row, .studio-seq-row, .studio-thread-row, .studio-source-item):is(:hover, :focus-within) {
+    transition: background-color var(--feedback);
+  }
+  .studio-dock, .studio-quickbar, .studio-canvas-lock-tag,
+  .studio-canvas-view-building, .studio-target-copy > strong { animation: appear var(--feedback); }
+  .swatch { transition: transform var(--feedback), box-shadow var(--feedback); }
+  .studio-workspace .swatch.is-active { animation: select-spool var(--feedback); }
+
+  .home-shortcuts button, .sample-nav button, .gallery-mode button, .home-remove,
+  .icon-btn, .project-menu button, .studio-home, .plan-summary, .creation-mode button,
+  .studio-dock button, .studio-tool-btn, .studio-quick-icon, .studio-footer-play,
+  .stitch-type-card, .fabric-toggle, .segmented-item, .creation-session,
+  .creation-import-item, .creation-edit-tab, .trace-presets button, .creation-chips button {
+    transition: color var(--feedback), background-color var(--feedback), border-color var(--feedback);
+  }
+  .creation-thumb { transition: border-color var(--feedback), box-shadow var(--feedback); }
+  body select[aria-expanded], .studio-field :is(textarea, input:not([type=range])), .input,
+  .chip, .creation-quick button, .studio-filter-chip, .studio-icon-only,
+  .select-popup [role=option], .studio-issue-btn, summary, .toggle-track, .toggle-label {
+    transition: color var(--feedback), border-color var(--feedback), background-color var(--feedback),
+      box-shadow var(--feedback), background-position var(--feedback), opacity var(--feedback);
+  }
+  .toggle .toggle-thumb { transition: transform var(--switch), background-color var(--switch); }
+  .toggle:not(.is-disabled):hover .toggle-track { border-color: var(--gold); }
+  details > summary::before { transition: rotate var(--switch); }
+  details > summary:hover, details[open] > summary { color: var(--gold-strong); }
+  .studio-field input[type=range] { transition: accent-color var(--feedback); }
+  .studio-field input[type=range]:hover { accent-color: var(--gold-strong); }
+  :is(.icon-btn, .studio-tool-btn, .studio-quick-icon, .studio-dock button, .studio-footer-play) > svg {
+    transition: scale 110ms var(--ease-out);
+  }
+  :is(.icon-btn, .studio-tool-btn, .studio-quick-icon, .studio-dock button, .studio-footer-play):enabled:active > svg {
+    scale: .89;
+  }
+
+  .project-switch > svg { transition: rotate var(--switch); }
+  .fade-slot > * { transition: opacity 300ms ease-in-out; }
+  .fade-slot > .project-menu, .fade-slot > .select-popup {
+    transform-origin: top center;
+    transition: opacity 300ms ease-in-out, translate 300ms var(--ease-out), scale 300ms var(--ease-out);
+  }
+  .fade-slot > .modal-backdrop > .modal:not(.simplify-drawer) { transition: translate 300ms var(--ease-out); }
+  .fade-slot[inert] > :is(.project-menu, .select-popup) { translate: 0 var(--popup-offset, -5px); scale: .985; }
+  .fade-slot[inert] > .modal-backdrop > .modal:not(.simplify-drawer) { translate: 0 8px; }
+  @starting-style {
+    .fade-slot > * { opacity: 0; }
+    .fade-slot > :is(.project-menu, .select-popup) { translate: 0 var(--popup-offset, -5px); scale: .985; }
+    .fade-slot > .modal-backdrop > .modal:not(.simplify-drawer) { translate: 0 8px; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Also cover existing drawer, spinner, toggle and progress animations. */
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .btn:active, .swatch:hover, .studio-start-card:hover:not(:disabled) { transform: none; }
+}

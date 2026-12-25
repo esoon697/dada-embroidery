@@ -91,6 +91,8 @@
   white-space: nowrap;
 }
 
+.project-switch[aria-expanded=true] > svg { rotate: 180deg; }
+
 .project-menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -237,7 +239,7 @@
   width: min(500px, 94vw);
   margin-right: auto;
   border-right: 1px solid var(--border-strong);
-  animation: drawer-left 0.18s ease-out;
+  animation: drawer-left 300ms ease-out;
 }
 
 @keyframes drawer-left {

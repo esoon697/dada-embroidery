@@ -3,6 +3,7 @@ import { objectBounds, type PathObject, type ProjectSnapshot } from '@aemb/core'
 import type { ArtworkCommitPreview, RegionLink } from '../../application/ArtworkCommitService';
 import { ringsToPathD } from '../../lib/format';
 import { Button } from '../Controls';
+import { Select } from '../Select';
 
 function regionLabel(path: PathObject, index: number) {
   const b = objectBounds(path);
@@ -52,15 +53,15 @@ export function RegionPairing({ project, pairing, paths, links, onChange }: {
       <div>
         <label>原对象
           <Outline path={old.path} project={project} />
-          <select className="input" data-testid="region-prior" value={old.path.id} onChange={event => setPicked(event.target.value)}>
+          <Select className="input" data-testid="region-prior" value={old.path.id} onChange={event => setPicked(event.target.value)}>
             {prior.map(({ path, label, manual }) => <option key={path.id} value={path.id}>
               {assigned.has(path.id) ? '✓ ' : ''}{manual ? '手调 · ' : ''}{label}
             </option>)}
-          </select>
+          </Select>
         </label>
         <label>继承对象和手调设置的新区
           <Outline path={incoming.find(item => item.path.id === current)?.path} project={project} />
-          <select className="input" data-testid="region-target" value={current ?? ''} disabled={old.path.locked}
+          <Select className="input" data-testid="region-target" value={current ?? ''} disabled={old.path.locked}
             onChange={event => {
               const candidateId = event.target.value;
               const next = links.filter(link => link.priorId !== old.path.id);
@@ -70,7 +71,7 @@ export function RegionPairing({ project, pairing, paths, links, onChange }: {
             <option value="">不对应，移除原对象</option>
             {incoming.map(({ path, label }) => <option key={path.id} value={path.id}
               disabled={taken.has(path.id) && current !== path.id}>{label}{taken.has(path.id) && current !== path.id ? '（已占用）' : ''}</option>)}
-          </select>
+          </Select>
         </label>
       </div>
       {old.path.locked && <p role="alert">原对象已锁定。请先取消更新并解锁。</p>}

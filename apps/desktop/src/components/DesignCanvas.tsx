@@ -422,7 +422,7 @@ export function DesignCanvas({
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
-      if (document.querySelector('.modal-backdrop, .overlay-backdrop')) return;
+      if (document.querySelector('[role=dialog]:not([inert] *)')) return;
       if (stitchDragRef.current || stitchBoxRef.current) {
         if (event.key === 'Escape') {
           event.preventDefault();

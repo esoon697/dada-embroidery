@@ -4,6 +4,7 @@ import { App } from './App';
 import './styles.css';
 import './workbench.css';
 import './home.css';
+import './motion.css';
 
 async function bootstrap(): Promise<void> {
   if (!window.aemb) {

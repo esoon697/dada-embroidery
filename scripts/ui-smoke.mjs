@@ -96,7 +96,15 @@ async function evalInPage(sessionId, expression) {
   return result.result?.value;
 }
 
+// Capture the settled UI without waiting for spinners or long-running tasks.
+async function settleMotion(sessionId) {
+  await evalInPage(sessionId, `Promise.allSettled(document.getAnimations()
+    .filter(a => a.playState === 'running' && a.effect.getComputedTiming().endTime <= 1000)
+    .map(a => a.finished))`);
+}
+
 async function shot(sessionId, name) {
+  await settleMotion(sessionId);
   const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId);
   writeFileSync(join(OUT_DIR, `${name}.png`), Buffer.from(data, 'base64'));
   console.log(`[shot] ${name}.png`);
@@ -113,7 +121,19 @@ async function waitFor(sessionId, expression, timeoutMs = 20000, label = express
 }
 
 async function clickSelector(sessionId, selector) {
-  return evalInPage(sessionId, `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el || el.disabled) return false; el.click(); return true; })()`);
+  // startViewTransition commits on the next paint. Wait only for that commit,
+  // so the next action can still exercise controls during the transition.
+  return evalInPage(sessionId, `(async () => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el || el.disabled) return false;
+    el.click();
+    const start = performance.now();
+    while (document.documentElement.matches('[data-switching]:not([data-live])')) {
+      if (performance.now() - start > 4000) throw Error('tab update did not commit');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return true;
+  })()`);
 }
 
 async function clickByText(sessionId, text) {
@@ -238,6 +258,86 @@ async function main() {
     'workflow-stitches': "!!document.querySelector('[data-testid=view-stitch][aria-selected=true], [data-testid=view-thread][aria-selected=true]')"
   }[id] ?? "!!document.querySelector('[data-testid=" + id + "][aria-pressed=true]')", 4000, id);
 
+  const motionPreference = value => send('Emulation.setEmulatedMedia', {
+    features: value ? [{ name: 'prefers-reduced-motion', value }] : [],
+  }, sessionId);
+  const checkFade = async (selector, leaving = false) => {
+    const result = await evalInPage(sessionId, `(async () => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const fade = el?.getAnimations().find(a => a.transitionProperty === 'opacity');
+      if (!fade || fade.effect.getTiming().duration !== 300) return 'missing 300ms fade';
+      if (!!el.closest('[inert]') !== ${leaving}) return 'wrong interaction state';
+      fade.currentTime = 150;
+      if (Math.abs(Number(getComputedStyle(el).opacity) - .5) > .02) return 'incorrect midpoint';
+      await fade.finished;
+      // React may commit the unmount just after this frame's animation callbacks.
+      for (let frame = 0; frame < 5 && el.isConnected === ${leaving}; frame++)
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      if (el.isConnected === ${leaving}) return 'unexpected mount state';
+      return 'ok';
+    })()`);
+    if (result !== 'ok') throw Error(selector + ': ' + result);
+  };
+  await step('home sections converge from the left, right and bottom together', async () => {
+    try {
+      await motionPreference('reduce');
+      await evalInPage(sessionId, 'document.getAnimations().length');
+      await motionPreference('no-preference');
+      const gathered = await evalInPage(sessionId, `(() => {
+        const parts = ['.home-intro', '.home-examples', '.home-recent'].map(s => document.querySelector(s));
+        const moves = parts.map(el => el.getAnimations().find(a => a.animationName === 'home-gather'));
+        if (moves.some(a => !a)) return false;
+        const ends = moves.map(a => a.effect.getComputedTiming().endTime);
+        const at = ms => {
+          for (const move of moves) move.currentTime = ms;
+          return parts.map(el => el.getBoundingClientRect());
+        };
+        const start = at(0), mid = at(200), end = at(ends[0]);
+        return Math.max(...ends) - Math.min(...ends) < 0.01 &&
+          start[0].x < mid[0].x && mid[0].x < end[0].x &&
+          start[1].x > mid[1].x && mid[1].x > end[1].x &&
+          start[2].y > mid[2].y && mid[2].y > end[2].y &&
+          start[0].y === end[0].y && start[1].y === end[1].y && start[2].x === end[2].x;
+      })()`);
+      if (!gathered) throw Error('home sections did not converge');
+    } finally { await motionPreference(null); }
+  });
+  await step('dialogs fade both ways and release focus immediately on dismissal', async () => {
+    try {
+      await motionPreference('no-preference');
+      await clickByText(sessionId, '帮助');
+      await checkFade('.modal-backdrop');
+      await clickSelector(sessionId, '[data-testid=help-dialog] [aria-label=关闭]');
+      if (await evalInPage(sessionId, "!!document.activeElement?.closest('[role=dialog]')")) throw Error('focus trapped while closing');
+      await checkFade('.modal-backdrop', true);
+    } finally { await motionPreference(null); }
+  });
+  await step('rapid motif changes settle on one design and honor reduced motion', async () => {
+    const visibleArt = () => evalInPage(sessionId, `[...document.querySelectorAll('.sample-art')]
+      .filter(el => Number(getComputedStyle(el).opacity) > 0).map(el => el.className)`);
+    try {
+      await motionPreference('no-preference');
+      await settleMotion(sessionId);
+      if (!await evalInPage(sessionId, `parseFloat(getComputedStyle(document.querySelector('.sample-art')).transitionDuration) >= 0.5`))
+        throw Error('motif transition missing');
+      await clickSelector(sessionId, '[aria-label="下一个示例"]');
+      await evalInPage(sessionId, 'new Promise(resolve => requestAnimationFrame(resolve))');
+      await clickSelector(sessionId, '[aria-label="下一个示例"]');
+      await settleMotion(sessionId);
+      const art = await visibleArt();
+      if (art.length !== 1 || !art[0].includes('sample-peaks')) throw Error('stale artwork: ' + art);
+
+      await motionPreference('reduce');
+      await clickSelector(sessionId, '[aria-label="下一个示例"]');
+      const reduced = await visibleArt();
+      if (reduced.length !== 1 || !reduced[0].includes('sample-flowers') ||
+          await evalInPage(sessionId, "document.querySelector('.home').getAnimations({subtree:true}).length"))
+        throw Error('reduced motion should show the new motif immediately');
+    } finally {
+      await motionPreference(null);
+    }
+  });
+
   await step('home prompt, local examples and single primary action', async () => {
     const branded = await evalInPage(sessionId, `(async () => {
       const logo = document.querySelector('.home-brand');
@@ -261,6 +361,66 @@ async function main() {
     await go('home-start-ai');
     await atStage('creation-tab-ai');
     await shot(sessionId, '02-creation-ai');
+  });
+
+  await step('project menu fades both ways and can reopen during dismissal', async () => {
+    const toggle = () => go('project-menu-button');
+    try {
+      await motionPreference('no-preference');
+      await toggle();
+      await checkFade('.project-menu');
+      await toggle();
+      await toggle();
+      await settleMotion(sessionId);
+      if (!await evalInPage(sessionId, "document.querySelectorAll('.project-menu:not([inert] *)').length === 1"))
+        throw Error('reopening left stale menu');
+      await toggle();
+      await checkFade('.project-menu', true);
+    } finally { await motionPreference(null); }
+  });
+
+  await step('advanced settings and dropdown support animated pointer and keyboard selection', async () => {
+    const field = '.creation-advanced select';
+    const pointer = async selector => {
+      const point = await evalInPage(sessionId, `(() => {
+        const el = document.querySelector('${selector}');
+        el.scrollIntoView({block:'nearest'});
+        const r = el.getBoundingClientRect();
+        return {x:r.x+r.width/2, y:r.y+r.height/2};
+      })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 }, sessionId);
+      }
+    };
+    const key = key => send('Input.dispatchKeyEvent', {type:'keyDown', key, code:key}, sessionId);
+    const toggle = async open => {
+      await clickSelector(sessionId, '.creation-advanced summary');
+      if (!await evalInPage(sessionId, "document.querySelector('.creation-advanced').getAnimations().length > 0"))
+        throw Error('missing disclosure transition');
+      await settleMotion(sessionId);
+      if (await evalInPage(sessionId, "document.querySelector('.creation-advanced').open") !== open)
+        throw Error('wrong disclosure state');
+    };
+    try {
+      await motionPreference('no-preference');
+      await toggle(true);
+      await pointer(field);
+      await checkFade('.select-popup');
+      await pointer('.select-popup [role=option]:nth-child(2)');
+      await checkFade('.select-popup', true);
+      if (!await evalInPage(sessionId, "document.activeElement.matches('.creation-advanced select') && document.activeElement.value === '2'"))
+        throw Error('pointer selection lost value or focus');
+      await key('Enter');
+      await key('ArrowUp');
+      await key('Escape');
+      if (!await evalInPage(sessionId, "document.activeElement.value === '2' && !document.querySelector('select[aria-expanded=true]')"))
+        throw Error('Escape did not cancel');
+      await key('Enter');
+      await key('Home');
+      await key('Enter');
+      if (!await evalInPage(sessionId, "document.activeElement.value === '1'")) throw Error('keyboard selection failed');
+      await toggle(false);
+    } finally { await motionPreference(null); }
   });
 
   await step('workflow guards, editable example prompts and an empty export return path', async () => {
@@ -473,12 +633,16 @@ async function main() {
       if (dst.bytes <= 512 || !dst.header.startsWith('LA:') || !normal) throw Error('invalid DST bytes');
       await shot(sessionId, '19-dst-verified');
       await clickSelector(sessionId, '.export-result-card .link-btn');
-      await waitFor(sessionId, "!!document.querySelector('.export-verification-list')", 2000, 'readback details');
+      await waitFor(sessionId, "!!document.querySelector('details[open] .export-verification-list')", 2000, 'readback details');
       const readback = await evalInPage(sessionId, "document.querySelector('.export-verification-list').innerText");
       for (const field of ['回读普通针迹：' + normal, '回读剪线', '回读换色', '回读停机', '文件字节：' + dst.bytes]) {
         if (!readback.includes(field)) throw Error('missing DST check ' + field);
       }
+      await motionPreference('no-preference');
       await clickSelector(sessionId, 'button[aria-label="关闭导出弹窗"]');
+      await checkFade('.studio-target-copy .toast');
+      await clickSelector(sessionId, '.toast-close');
+      await checkFade('.studio-target-copy .toast', true);
       await atStage('workflow-quality');
       await go('workflow-objects');
       await atStage('workflow-objects');
@@ -491,6 +655,7 @@ async function main() {
       await atStage('workflow-objects');
       return before + ' objects preserved, verified ' + dst.bytes + ' DST bytes and ' + normal + ' normal stitches';
     } finally {
+      await motionPreference(null);
       await evalInPage(sessionId, 'window.restoreDownload()');
       await clickSelector(sessionId, 'button[aria-label="关闭导出弹窗"]');
       await clickSelector(sessionId, '[data-testid=view-shape]');
@@ -510,6 +675,57 @@ async function main() {
   };
   const clearSelection = () => evalInPage(sessionId, `document.querySelector('.canvas-fabric')
     .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
+
+  await step('drawer slides behind a fixed dock, reverses and returns focus', async () => {
+    const checkSlide = async opening => {
+      const result = await evalInPage(sessionId, `(() => {
+        const rail = document.querySelector('.studio-rail--left');
+        const dock = document.querySelector('.studio-dock');
+        const center = document.querySelector('.studio-center');
+        const motion = rail.getAnimations().find(a => a.transitionProperty === '--rail-hidden');
+        if (!motion || motion.effect.getTiming().duration !== 300 || rail.inert === ${opening}) return false;
+        const width = rail.offsetWidth;
+        const edge = dock.getBoundingClientRect().right;
+        return [40, 130, 240].every(ms => {
+          motion.currentTime = ms;
+          const box = rail.getBoundingClientRect();
+          return box.width === width && box.left < edge && box.right > edge &&
+            dock.getBoundingClientRect().right === edge && getComputedStyle(rail).visibility === 'visible' &&
+            Math.abs(center.getBoundingClientRect().left - box.right) < 1;
+        });
+      })()`);
+      if (!result) throw Error('incorrect drawer movement on ' + (opening ? 'open' : 'close'));
+      await settleMotion(sessionId);
+    };
+    try {
+      await motionPreference('no-preference');
+      await settleMotion(sessionId);
+      const before = await canvasGeometry();
+      await go('rail-threads');
+      await checkSlide(true);
+      await clickSelector(sessionId, '.rail-heading button');
+      await checkSlide(false);
+      if (!await evalInPage(sessionId, "document.activeElement.matches('[data-testid=rail-threads]')"))
+        throw Error('focus did not return to the dock');
+      await checkCanvas(before, 'closing threads');
+      await go('rail-sources');
+      await evalInPage(sessionId, "document.querySelector('.studio-rail--left').getAnimations()[0].currentTime = 120");
+      await go('rail-sources');
+      await go('rail-objects');
+      await settleMotion(sessionId);
+      if (!await evalInPage(sessionId, "!!document.querySelector('[aria-hidden=false] .studio-object-main')"))
+        throw Error('interrupted drawer ended on the wrong tab');
+      await motionPreference('reduce');
+      await go('rail-objects');
+      if (!await evalInPage(sessionId, `getComputedStyle(document.querySelector('.studio-rail--left')).visibility === 'hidden'
+        && !document.querySelector('.studio-rail--left').getAnimations().length`))
+        throw Error('drawer did not close immediately with reduced motion');
+      await checkCanvas(before, 'reversing drawer');
+    } finally {
+      await clickSelector(sessionId, '.studio-dock [aria-expanded=true]');
+      await motionPreference(null);
+    }
+  });
 
   await step('toolbar, timeline and inspector stay accessible on compact desktops', async () => {
     const resize = (width, height, deviceScaleFactor = 1) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false }, sessionId);
@@ -534,7 +750,7 @@ async function main() {
             const r = el.getBoundingClientRect();
             const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
             return !r.width || r.right > innerWidth || r.bottom > innerHeight || !el.contains(top);
-          }).map(el => el.innerText || el.title);
+          }).map(el => el.innerText || el.title || el.getAttribute('aria-label') || el.className);
         })()`);
         if (hidden.length) throw Error('clipped or covered at ' + width + ': ' + JSON.stringify(hidden));
       }
@@ -542,6 +758,7 @@ async function main() {
       await go('rail-objects');
       try {
         await go('view-thread');
+        await settleMotion(sessionId);
         const compact = await canvasGeometry();
         await clickSelector(sessionId, '.studio-object-row:nth-child(2) .studio-object-main');
         await checkCanvas(compact, 'switch layers with both sidebars open');
@@ -555,6 +772,36 @@ async function main() {
       }
     } finally { await resize(1440, 940); }
     return '7 viewport and density combinations';
+  });
+
+  await step('inspector marker follows the active tab without moving the canvas', async () => {
+    const selectTab = index => clickSelector(sessionId, '.studio-rail-tabs--right > :nth-child(' + index + ')');
+    const marker = () => evalInPage(sessionId, `getComputedStyle(document.querySelector('.studio-rail-tabs--right'), '::before').translate`);
+    try {
+      await motionPreference('no-preference');
+      await selectTab(1);
+      await settleMotion(sessionId);
+      const before = await canvasGeometry();
+      const initial = await marker();
+      await selectTab(3);
+      const layers = await evalInPage(sessionId, `document.getAnimations()
+        .filter(a => a.animationName === 'pane-in' && a.effect.getTiming().duration === 300)
+        .map(a => a.effect.pseudoElement || a.effect.target.className)`);
+      if (!layers.includes('::view-transition-old(tab-pane)') || !layers.includes('studio-rail-scroll'))
+        throw Error('missing crossfade layers: ' + layers);
+      await settleMotion(sessionId);
+      if (await marker() === initial) throw Error('inspector marker did not move');
+      await checkCanvas(before, 'opening craft settings');
+      await motionPreference('reduce');
+      await selectTab(1);
+      if (await marker() !== initial ||
+          await evalInPage(sessionId, "document.querySelector('.studio-rail--right').getAnimations({subtree:true}).length"))
+        throw Error('inspector should switch immediately with reduced motion');
+      await checkCanvas(before, 'returning to properties');
+    } finally {
+      await selectTab(1);
+      await motionPreference(null);
+    }
   });
 
   await step('thread preview, travel toggle and parameter swatch reflect the current plan', async () => {

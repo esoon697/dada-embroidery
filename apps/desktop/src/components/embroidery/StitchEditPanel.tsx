@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { StitchKind } from '@aemb/core';
 import { useWorkspace } from '../../state/workspace';
 import { Badge, Button } from '../Controls';
+import { Select } from '../Select';
 import { Icon } from '../Icons';
 import { stitchIndex } from '../../lib/stitchIndex';
 import { PrecisionEditor, StitchLocator } from './PrecisionEditor';
@@ -133,7 +134,7 @@ export function StitchEditPanel({ enabled, onInspect }: { enabled: boolean; onIn
                 )}
                 <label className="field">
                   <span className="field-label">{selected.length === 1 ? '针迹类型' : `批量修改 ${selected.length} 条针迹类型`}</span>
-                  <select
+                  <Select
                     className="input select"
                     aria-label="针迹类型"
                     value={selected.length === 1 ? single!.kind : ''}
@@ -147,7 +148,7 @@ export function StitchEditPanel({ enabled, onInspect }: { enabled: boolean; onIn
                     {KIND_ORDER.map((kind) => (
                       <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <div className="button-row studio-wrap-row">
                   <Button size="sm" variant="secondary" onClick={insertAfterSelection} disabled={!selectedAnchor} data-testid="stitch-insert-after">

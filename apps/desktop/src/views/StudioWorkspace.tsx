@@ -16,6 +16,8 @@ import { extendSelection } from '../state/selectionSlice';
 import { useWorkspace } from '../state/workspace';
 import { DesignCanvas, type CanvasTool } from '../components/DesignCanvas';
 import { Badge, Button } from '../components/Controls';
+import { Fade, switchTab } from '../components/Motion';
+import { Select } from '../components/Select';
 import { Icon, type IconName } from '../components/Icons';
 import { formatNumber, STITCH_LABELS, threadHex } from '../lib/format';
 import { deriveStitchStops } from '../lib/stitchOverlay';
@@ -143,6 +145,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const selection = useMemo(() => new Set(state.selectedIds), [state.selectedIds]);
   const anchor = useRef<string | null>(null);
   const railRef = useRef<HTMLElement>(null);
+  const activeRailButton = useRef<HTMLButtonElement>(null);
   const lastRailTab = useRef(leftTab);
   const designById = useMemo(() => new Map(designObjects.map(item => [item.id, item])), [designObjects]);
   const embroideryByDesign = useMemo(() => new Map(project.embroidery.objects.map(item => [item.designObjectId, item])), [project.embroidery.objects]);
@@ -424,6 +427,11 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     }
   };
 
+  const selectView = (mode: StudioView) => {
+    if (mode === viewMode) switchView(mode);
+    else switchTab('view', () => switchView(mode));
+  };
+
   // Consume each explicit route once. A navigation must never confirm a rework,
   // adopt a preview or kick off a second digitize job alongside the debounce.
   useLayoutEffect(() => {
@@ -449,7 +457,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   useEffect(() => {
     const viewHandler = (event: Event): void => {
       const mode = (event as CustomEvent<StudioView>).detail;
-      if (mode === 'shape' || mode === 'thread' || mode === 'stitch') switchView(mode);
+      if (mode === 'shape' || mode === 'thread' || mode === 'stitch') selectView(mode);
     };
     window.addEventListener('aemb:view', viewHandler);
     return () => window.removeEventListener('aemb:view', viewHandler);
@@ -489,7 +497,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     const handler = (event: KeyboardEvent): void => {
       if (state.shell.overlay || activeSourceId) return;
       if (!planStatus.plan || !hasStitches) return;
-      if (document.querySelector('.modal-backdrop, .overlay-backdrop')) return;
+      if (document.querySelector('[role=dialog]:not([inert] *)')) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || target?.isContentEditable) return;
@@ -524,7 +532,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   useEffect(() => {
     if (activeSourceId || state.shell.overlay) return undefined;
     const handler = (event: KeyboardEvent): void => {
-      if (document.querySelector('.modal-backdrop, .overlay-backdrop')) return;
+      if (document.querySelector('[role=dialog]:not([inert] *)')) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
@@ -760,6 +768,28 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     </div>
   );
 
+  const toggleRail = (id: LeftTab) => {
+    if (!expanded) {
+      setLeftTab(id);
+      setExpanded(true);
+    } else if (leftTab === id) {
+      setExpanded(false);
+    } else if (railRef.current?.getAnimations().some(animation => animation instanceof CSSTransition)) {
+      // A stationary snapshot of a moving drawer would obscure the dock.
+      setLeftTab(id);
+    } else {
+      switchTab('rail', () => setLeftTab(id));
+    }
+  };
+
+  const inspectPanel = (next: EmbroideryPanel) => {
+    if (next === panel && next !== 'issues') return;
+    switchTab('inspector', () => {
+      if (next === 'issues') onNavigate('quality');
+      else actions.setEmbroideryPanel(next);
+    });
+  };
+
   const quickBar = selectedDesign && viewMode !== 'stitch' ? (
     <div
       className="studio-quickbar"
@@ -772,7 +802,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         <>
           <span className="studio-quickbar-sep" />
           <span className="studio-quick-color" style={{ background: selectedPath.fillColor }} title="对象颜色（同步到绣线）" />
-          <select
+          <Select
             className="quick-select studio-quick-select"
             aria-label="对象颜色（同步到绣线）"
             title="对象颜色（同步到绣线）"
@@ -783,8 +813,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             {project.embroidery.threadPalette.map((thread) => (
               <option key={thread.id} value={thread.id}>{thread.name}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             className="quick-select studio-quick-select"
             aria-label="针法类型"
             title="针法类型"
@@ -797,7 +827,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 {STITCH_LABELS[type]}{engineTypes.includes(type) ? '' : '（未开放）'}
               </option>
             ))}
-          </select>
+          </Select>
           <span className="studio-quickbar-sep" />
         </>
       ) : (
@@ -944,7 +974,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
               <strong>{formatNumber(cursor)}</strong> / {formatNumber(total)}
             </span>
             <label className="studio-footer-speed" title="播放速度">
-              <select
+              <Select
                 className="input select studio-footer-speed-select"
                 aria-label="播放速度"
                 value={speed}
@@ -954,7 +984,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 {(['0.5', '1', '2', '4', '8', '16'] as const).map((value) => (
                   <option key={value} value={value}>{value}×</option>
                 ))}
-              </select>
+              </Select>
             </label>
           </>
         ) : (
@@ -985,7 +1015,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
               aria-selected={viewMode === option.id}
               className={viewMode === option.id ? 'studio-view-tab is-active' : 'studio-view-tab'}
               title={option.title}
-              onClick={() => switchView(option.id)}
+              onClick={() => selectView(option.id)}
               data-testid={`view-${option.id}`}
             >
               {option.label}
@@ -1000,14 +1030,20 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         <button onClick={() => { switchView('shape'); setCanvasTool('rectangle'); setExpanded(false); }} aria-pressed={drawing} data-testid="tool-draw"><Icon name="pen"/>绘制</button>
         <hr/>
         {([['objects','layers','图层'],['sources','folder','素材'],['sequence','order','绣序'],['threads','spool','绣线']] as const).map(([id,icon,label]) =>
-          <button key={id} onClick={() => { setExpanded(!expanded || leftTab !== id); setLeftTab(id); }} data-testid={'rail-' + id}
+          <button key={id} onClick={() => toggleRail(id)} data-testid={'rail-' + id}
+            ref={expanded && leftTab === id ? activeRailButton : null}
+            aria-controls="studio-drawer" aria-expanded={expanded && leftTab === id}
             aria-pressed={expanded && leftTab === id}><Icon name={icon} />{label}</button>)}
-        <button className="dock-settings" data-testid="tool-craft" onClick={() => actions.setEmbroideryPanel('craft')}><Icon name="settings"/>工艺</button>
+        <button className="dock-settings" data-testid="tool-craft" onClick={() => inspectPanel('craft')}><Icon name="settings"/>工艺</button>
       </nav>
-      <aside ref={railRef} className="studio-rail studio-rail--left" aria-label="对象、素材、绣序与绣线" aria-hidden={!expanded}>
+      <aside ref={railRef} id="studio-drawer" className="studio-rail studio-rail--left"
+        aria-label="对象、素材、绣序与绣线" aria-hidden={!expanded} {...(!expanded && { inert: '' })}>
         <div className="rail-heading">
           <strong>{{objects: '图层', sources: '素材', sequence: '绣序', threads: '绣线'}[leftTab]}</strong>
-          <button className="icon-btn" aria-label="收起栏" onClick={() => setExpanded(false)}><Icon name="chevronLeft"/></button>
+          <button className="icon-btn" aria-label="收起栏" onClick={() => {
+            activeRailButton.current?.focus({ preventScroll: true });
+            setExpanded(false);
+          }}><Icon name="chevronLeft"/></button>
         </div>
         {leftTab === 'objects' ? (
           <>
@@ -1197,16 +1233,16 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
 
       <aside className="studio-rail studio-rail--right" aria-label="检查器">
             <div className="studio-rail-tabs studio-rail-tabs--right" role="tablist" aria-label="右侧检查器">
-              <button type="button" role="tab" aria-selected={panel === 'properties'} className={panel === 'properties' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('properties')}>
+              <button type="button" role="tab" aria-selected={panel === 'properties'} className={panel === 'properties' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => inspectPanel('properties')}>
                 <Icon name="pen" size={14} /> {viewMode === 'stitch' && hasStitches ? '修针' : '属性'}
               </button>
-              <button type="button" role="tab" aria-selected={panel === 'stitch'} className={panel === 'stitch' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('stitch')}>
+              <button type="button" role="tab" aria-selected={panel === 'stitch'} className={panel === 'stitch' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => inspectPanel('stitch')}>
                 <Icon name="needle" size={14} /> 针法
               </button>
-              <button type="button" role="tab" aria-selected={panel === 'craft'} className={panel === 'craft' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => actions.setEmbroideryPanel('craft')}>
+              <button type="button" role="tab" aria-selected={panel === 'craft'} className={panel === 'craft' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => inspectPanel('craft')}>
                 <Icon name="file" size={14} /> 工艺
               </button>
-              <button type="button" role="tab" data-testid="workflow-quality" disabled={!!workflow.disabled.quality} title={workflow.disabled.quality} aria-selected={panel === 'issues'} className={panel === 'issues' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => onNavigate('quality')}>
+              <button type="button" role="tab" data-testid="workflow-quality" disabled={!!workflow.disabled.quality} title={workflow.disabled.quality} aria-selected={panel === 'issues'} className={panel === 'issues' ? 'studio-rail-tab is-active' : 'studio-rail-tab'} onClick={() => inspectPanel('issues')}>
                 <Icon name="alert" size={14} /> 质检
                 {issues.length > 0 ? <span className={counts.fail > 0 ? 'studio-count is-fail' : 'studio-count'} title="检查明细数，含同类问题的多个位置">{issues.length}</span> : null}
               </button>
@@ -1304,12 +1340,12 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             </div>
       </aside>
 
-      {adoptSource ? (
+      <Fade>{adoptSource ? (
         <AdoptPanel
           source={adoptSource}
           onClose={() => setAdoptSourceId(null)}
         />
-      ) : null}
+      ) : null}</Fade>
     </div>
   );
 }
