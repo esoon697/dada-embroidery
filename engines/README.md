@@ -11,17 +11,17 @@ Single production engine sidecar for DaDaStitch (P5.7 global path/quality optimi
 
 ## Build & test
 
-Prerequisites: Rust stable toolchain (tested with 1.100.1; `rust-version = 1.80`), Cargo. No system libraries beyond the platform linker are required.
+Prerequisites: Rust stable toolchain (tested with 1.101.0; `rust-version = 1.80`), Cargo. No system libraries beyond the platform linker are required.
 
 ```bash
 # from repository root
-npm run build:engine      # cargo build --release --locked --manifest-path engines/Cargo.toml -p aemb-engine
-npm run test:engine       # cargo test --locked --manifest-path engines/Cargo.toml --workspace
+npm run build:engine      # cargo build --manifest-path engines/Cargo.toml --release --locked --target-dir engines/target -p aemb-engine
+npm run test:engine       # cargo test --manifest-path engines/Cargo.toml --locked --workspace
 ```
 
 Output binary: `engines/target/release/aemb-engine[.exe]`.
 
-`scripts/build-engine.mjs` also points `TMP`/`TEMP` at the workspace-local `.tmp-build/` so sandboxed Windows shells without a writable OS temp directory can still link the MSVC target. Direct `cargo` invocations need a normal writable temp directory (or set `TMP`/`TEMP` yourself).
+Both npm commands use Cargo from `PATH`. The release target directory is fixed so electron-builder always picks up the binary produced by this build.
 
 ## CLI
 

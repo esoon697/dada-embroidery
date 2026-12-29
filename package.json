@@ -16,20 +16,21 @@
     "electron": "node scripts/run-electron.mjs",
     "smoke:desktop": "node scripts/smoke-desktop.mjs",
     "smoke:ui": "node scripts/ui-smoke.mjs",
-    "build:engine": "node scripts/build-engine.mjs",
-    "test:engine": "node scripts/test-engine.mjs",
+    "build:engine": "cargo build --manifest-path engines/Cargo.toml --release --locked --target-dir engines/target -p aemb-engine",
+    "test:engine": "cargo test --manifest-path engines/Cargo.toml --locked --workspace",
     "test:sidecar": "node scripts/engine-sidecar-smoke.mjs",
     "test:engine-poc": "node scripts/engine-poc-electron-smoke.mjs",
     "test:golden": "vitest run packages/core/test/goldenCorpus.test.ts",
     "bench:engine": "node scripts/bench-engine-sidecar.mjs",
     "golden:update": "node scripts/golden-corpus.mjs",
-    "dist": "npm run build:engine && npm run build --workspace @aemb/core && npm run dist --workspace @aemb/desktop",
+    "dist": "npm run build:engine && npm run build && npm run package:win --workspace @aemb/desktop --",
     "verify:package": "node scripts/verify-windows-package.mjs"
   },
   "devDependencies": {
     "typescript": "^5.5.4",
     "vitest": "^1.6.0"
   },
+  "packageManager": "npm@11.7.0",
   "engines": {
     "node": ">=18.18"
   }

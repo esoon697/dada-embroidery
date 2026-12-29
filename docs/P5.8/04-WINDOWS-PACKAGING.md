@@ -5,12 +5,15 @@
 ## 构建
 
 ```powershell
+cargo --version
+npm ci
 npm run dist
 npm run verify:package
 node scripts/smoke-desktop.mjs --packaged
+node scripts/smoke-desktop.mjs --portable
 ```
 
-根命令依次构建 release 引擎、核心库、主进程与预加载脚本、渲染页面，再生成 Windows 包。输出位于 `apps/desktop/release/`，包括 NSIS 安装版、便携版及 `win-unpacked/` 解包目录。安装版允许选择安装路径，卸载时保留用户数据。
+以上命令从仓库根目录运行。`npm ci` 用于首次安装或按锁文件重装依赖。日常在根目录或 `apps/desktop` 执行 `npm run dist` 即可。此命令通过 PATH 中的 Cargo 构建 release 引擎，再构建核心库、主进程、预加载脚本和渲染页面，最后调用 electron-builder 直接生成 Windows 包。输出位于 `apps/desktop/release/`，包括 NSIS 安装版、便携版及 `win-unpacked/` 解包目录。安装版允许选择安装路径，卸载时保留用户数据。
 
 ## 文件与运行时
 

@@ -73,7 +73,11 @@
 
 ## 从源码运行
 
-开发需要 Node.js 18.18 或以上、npm 和 Rust stable。Windows 构建还需 MSVC 链接工具与 Windows SDK。在仓库根目录执行以下命令。
+开发需要 Node.js 18.18 或以上、npm 和 Rust stable。先用 `cargo --version` 确认当前终端能找到 Cargo。Windows 构建还需 MSVC 链接工具与 Windows SDK。
+
+仓库根目录的 `.npmrc` 指定 npm 官方源，并将缓存与日志放在执行目录下的 `.cache/npm/`。根目录的 `package.json` 记录已验证的 npm 版本，所有工作区共用一份 `package-lock.json`。变更依赖时，请同时提交对应工作区的 `package.json` 和根锁文件。个人令牌只保存在用户配置或环境变量中。
+
+在仓库根目录执行以下命令。
 
 ```powershell
 npm ci
@@ -101,7 +105,7 @@ node scripts/smoke-desktop.mjs --packaged
 node scripts/smoke-desktop.mjs --portable
 ```
 
-安装包、便携版和解包应用位于 `apps/desktop/release/`。包结构检查、窗口验证、实际绣机试绣分开记录，当前验证情况见[测试说明](docs/TESTING.md)。本次 Windows 验证在系统盘运行通过。项目所在的 D 盘目录出现过启动错误，请优先使用系统盘交付副本。
+在根目录或 `apps/desktop` 执行 `npm run dist` 都会构建 Rust 引擎和桌面应用。安装版、便携版和解包应用直接生成到 `apps/desktop/release/`。首次安装依赖和验证命令在仓库根目录执行。详见 [Windows 打包](docs/P5.8/04-WINDOWS-PACKAGING.md)和[测试说明](docs/TESTING.md)。
 
 ## 项目资料
 
