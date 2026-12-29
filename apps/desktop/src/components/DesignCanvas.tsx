@@ -477,6 +477,7 @@ export function DesignCanvas({
   useEffect(() => {
     if (!isPenTool && !selectedNode) return undefined;
     const handler = (event: KeyboardEvent): void => {
+      if (event.isComposing || document.querySelector('[role=dialog]:not([inert] *)')) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
@@ -937,7 +938,7 @@ export function DesignCanvas({
                   onPointerEnter={() => setHoverId(path.id)}
                   onPointerLeave={() => setHoverId((current) => (current === path.id ? null : current))}
                   onDoubleClick={(event) => {
-                    if (!effectiveNodeEdit || !onInsertPoint) return;
+                    if (!effectiveNodeEdit || !onInsertPoint || path.lettering) return;
                     event.stopPropagation();
                     const point = toSvgPoint(event);
                     if (!point) return;
@@ -1213,7 +1214,7 @@ export function DesignCanvas({
               </circle>
             </g>
           ) : null}
-          {effectiveNodeEdit && selected && selected.type === 'path' ? (
+          {effectiveNodeEdit && selected && selected.type === 'path' && !selected.lettering ? (
             <g className="node-overlay">
               {selected.rings.map((ring, ringIndex) =>
                 ring.map((point, pointIndex) => {

@@ -65,6 +65,30 @@ describe('svg import', () => {
     expect(result.warnings.some((warning) => warning.includes('stroke'))).toBe(true);
   });
 
+  it('distinguishes explicit no-fill shapes from missing paint and reports skipped closed outlines', () => {
+    const result = importSvg(svg(
+      '<rect width="8" height="8"/>' +
+      '<circle cx="25" cy="25" r="10" stroke="red" fill="none"/>' +
+      '<g fill="blue"><rect width="8" height="8" style="fill: none; stroke: red"/>' +
+      '<circle r="5" cx="70" cy="70"/></g>' +
+      '<rect width="8" height="8" fill="none"/>'
+    ), { ...canvas, fallbackColors: ['#123456'] });
+    expect(result.objects.map(object => object.fillColor)).toEqual(['#123456', '#0000ff']);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('stroke-only <circle>'), expect.stringContaining('stroke-only <rect>'),
+    ]);
+  });
+
+  it('inherits group no-fill and stroke while permitting a child fill or stroke override', () => {
+    const result = importSvg(svg(
+      '<g fill="none" stroke="green"><g><path d="M1 1L4 2L5 9Z"/></g>' +
+      '<rect width="8" height="8" stroke="none"/>' +
+      '<circle r="5" cx="30" cy="30" fill="#aa0000" stroke="none"/></g>'
+    ), canvas);
+    expect(result.objects.map(object => object.fillColor)).toEqual(['#aa0000']);
+    expect(result.warnings).toEqual([expect.stringContaining('stroke-only <path>')]);
+  });
+
   it('is deterministic and keeps object ids unique', () => {
     const text = svg(
       '<rect x="0" y="0" width="40" height="40" fill="#aa0000"/>' +

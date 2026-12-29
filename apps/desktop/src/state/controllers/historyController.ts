@@ -3,6 +3,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ProjectSnapshot } from '@aemb/core';
 import {
   MAX_HISTORY_VERSIONS,
+  VerificationService,
   cloneProjectLight,
   createLightweightSnapshot,
   createProjectVersion,
@@ -20,12 +21,53 @@ export function snapshotOfState(
   state: Pick<WorkspaceInternalState, 'project' | 'quality' | 'run' | 'warnings' | 'validation'>,
 ): Snapshot {
   return {
-    project: createLightweightSnapshot(state.project),
+    // Image jobs and conversations progress independently of canvas edits.
+    project: createLightweightSnapshot({ ...state.project, aiWorkspace: undefined }),
     quality: state.quality,
     run: state.run,
     warnings: [...state.warnings],
     validation: [...state.validation],
   };
+}
+
+export function restoreCanvasSnapshot(snapshot: ProjectSnapshot, current: ProjectSnapshot): ProjectSnapshot {
+  const { project } = restoreLightweightSnapshot(snapshot, current.design.assets, {
+    keepVersionsFrom: current.versions, keepMachinesFrom: current.machineDocuments,
+  });
+  // Machine settings and files already written do not participate in canvas undo.
+  if (current.runtime) {
+    project.runtime = {
+      ...(project.runtime ?? { schemaVersion: 2, run: null, quality: null, validation: [], warnings: [], plan: null }),
+      selectedHoopId: current.runtime.selectedHoopId,
+      machineName: current.runtime.machineName,
+      exports: current.runtime.exports,
+    };
+    project.runtime.quality = VerificationService.reportForCurrentPlan(project);
+    project.reports = current.reports;
+  }
+  project.aiWorkspace = structuredClone(current.aiWorkspace);
+  reconcileCandidateAdoptions(project);
+  return project;
+}
+
+/** Only adoption follows the restored design. Keep all other image job state live. */
+export function reconcileCandidateAdoptions(project: ProjectSnapshot): void {
+  if (!project.aiWorkspace) return;
+  const sources = new Map(project.design.artworkCatalog?.sources.filter(source => source.aiCandidateId)
+    .map(source => [source.aiCandidateId, source]));
+  for (const candidate of project.aiWorkspace.candidates) {
+    if (candidate.status !== 'adopted' && candidate.status !== 'completed') continue;
+    const source = sources.get(candidate.id);
+    if (source) {
+      candidate.status = 'adopted';
+      candidate.artworkSourceId = source.id;
+      candidate.adoptedAt = source.adopted?.adoptedAt ?? source.createdAt;
+    } else if (candidate.status === 'adopted') {
+      candidate.status = 'completed';
+      delete candidate.artworkSourceId;
+      delete candidate.adoptedAt;
+    }
+  }
 }
 
 /** Append a project version using the single HistoryService implementation. */
@@ -96,11 +138,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
       const previous = prev.past[prev.past.length - 1];
       if (!previous) return prev;
       const currentSnapshot = snapshotOfState(prev);
-      const { project: restored } = restoreLightweightSnapshot(
-        previous.project,
-        prev.project.design.assets,
-        { keepVersionsFrom: prev.project.versions },
-      );
+      const restored = restoreCanvasSnapshot(previous.project, prev.project);
       pushProjectVersion(restored, '撤销');
       // Freshness is never written here: planStatus derives from inputDigest, so
       // undoing back to the planned input naturally restores fresh and redoing
@@ -112,7 +150,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
         project: restored,
         artworkSources: reconcileSourcesWithProject(prev.artworkSources, restored),
         lastAdoption: null,
-        quality: previous.quality,
+        quality: restored.runtime?.quality ?? null,
         run: previous.run,
         warnings: previous.warnings,
         validation: previous.validation,
@@ -128,9 +166,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
       const next = prev.future[0];
       if (!next) return prev;
       const currentSnapshot = snapshotOfState(prev);
-      const { project: restored } = restoreLightweightSnapshot(next.project, prev.project.design.assets, {
-        keepVersionsFrom: prev.project.versions,
-      });
+      const restored = restoreCanvasSnapshot(next.project, prev.project);
       pushProjectVersion(restored, '重做');
       return {
         ...prev,
@@ -139,7 +175,7 @@ export function useHistoryController({ stateRef, setState }: HistoryHookInput): 
         project: restored,
         artworkSources: reconcileSourcesWithProject(prev.artworkSources, restored),
         lastAdoption: null,
-        quality: next.quality,
+        quality: restored.runtime?.quality ?? null,
         run: next.run,
         warnings: next.warnings,
         validation: next.validation,

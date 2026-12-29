@@ -14,6 +14,7 @@ import { sewingRows } from '../application/SequenceService';
 import { BatchInspector } from '../components/embroidery/BatchInspector';
 import { extendSelection } from '../state/selectionSlice';
 import { useWorkspace } from '../state/workspace';
+import { pendingImports } from '../state/pendingImports';
 import { DesignCanvas, type CanvasTool } from '../components/DesignCanvas';
 import { Badge, Button } from '../components/Controls';
 import { Fade, switchTab } from '../components/Motion';
@@ -35,6 +36,8 @@ import { AdoptPanel } from '../components/artwork/AdoptPanel';
 import { PatternInspector } from '../components/artwork/ArtworkInspector';
 import { StitchParamsPanel, CraftPanel, IssuesPanel } from '../components/embroidery/EmbroideryPanels';
 import { StitchEditPanel } from '../components/embroidery/StitchEditPanel';
+import { LetteringDialog } from '../components/embroidery/LetteringDialog';
+import { NameBatchDialog } from '../components/embroidery/NameBatchDialog';
 
 type LeftTab = 'objects' | 'sources' | 'sequence' | 'threads';
 type StudioTool = 'select' | 'node' | 'rectangle' | 'ellipse' | 'pen' | 'curve' | 'direction';
@@ -99,6 +102,13 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const stitches = finalDocument?.stitches ?? project.stitches;
   const colorBlocks = finalDocument?.colorBlocks ?? project.colorBlocks;
   const total = stitches.length;
+  const normalCount = useMemo(() => finalDocument?.statistics.normal ??
+    stitches.reduce((count, stitch) => count + Number(stitch.kind === 'normal'), 0), [finalDocument, stitches]);
+  const blocksByThread = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { threadColorId } of colorBlocks) counts.set(threadColorId, (counts.get(threadColorId) ?? 0) + 1);
+    return counts;
+  }, [colorBlocks]);
   const hasStitches = total > 0;
   const designObjects = project.design.objects;
   const hasPattern = designObjects.length > 0;
@@ -126,6 +136,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const [speed, setSpeed] = useState<'0.5' | '1' | '2' | '4' | '8' | '16'>('1');
   const [leftTab, setLeftTab] = useState<LeftTab>(workflow.source ? 'sources' : 'objects');
   const [adoptSourceId, setAdoptSourceId] = useState<string | null>(null);
+  const [lettering, setLettering] = useState<{ target: PathObject | null } | null>(null);
+  const [batchTarget, setBatchTarget] = useState<PathObject | null>(null);
 
   const floatRef = useRef(0);
   const cursorRef = useRef(0);
@@ -136,7 +148,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const lastAutoStartRef = useRef('');
   const canPlay = hasStitches && planStatus.fresh;
   const canScrub = hasStitches && planStatus.fresh;
-  const autoAllowed = StitchPlanService.canAutoDigitize(project);
+  const autoAllowed = state.shell.overlay !== 'simplify' && StitchPlanService.canAutoDigitize(project);
   const manualEdits = StitchPlanService.stitchEditCount(project);
   const redoEdits = project.stitchEditing?.editLayer.redo.length ?? 0;
   const hasStitchHistory = workflow.hasHistory;
@@ -578,7 +590,9 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     actions.selectObjects(extendSelection(state.selectedIds, id, event.ctrlKey || event.metaKey, range));
     if (viewMode === 'stitch') setViewMode('shape');
     setCanvasTool('select');
-    actions.setEmbroideryPanel(inSequence || viewMode === 'stitch' ? 'stitch' : 'properties');
+    const object = designById.get(id);
+    actions.setEmbroideryPanel(inSequence || (viewMode === 'stitch' && !(object?.type === 'path' && object.lettering))
+      ? 'stitch' : 'properties');
   };
 
   const continueSource = (source: ArtworkSource): void => {
@@ -613,21 +627,37 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
 
   const drawing = viewMode === 'shape' && (canvasTool === 'rectangle' || canvasTool === 'ellipse' ||
     canvasTool === 'pen' || canvasTool === 'curve');
+  const previews = useMemo(() => pendingImports(state), [state.importDraft, project]);
+  const pending = previews.find(item => item.id === state.importDraft.activeId) ?? previews.at(-1);
+  const resumeImport = () => {
+    if (pending) actions.selectImportItem(pending.id);
+    actions.openCreation('import');
+  };
+  const startLettering = () => {
+    if (status === 'playing') pausePlayback();
+    setLettering({ target: null });
+  };
   const emptyState = (
     <div className="studio-empty studio-empty--artwork" data-testid="empty-editor">
       <Icon name="needle" size={28} />
-      <h2>从哪里开始？</h2>
-      <p>画布 {project.design.canvas.widthMm} × {project.design.canvas.heightMm} mm，添加对象后自动生成针迹。</p>
+      <h2>{pending ? '预览尚未加入画布' : '从哪里开始？'}</h2>
+      <p>{pending ? '继续处理并采用绣版后，才能保存和导出图案。' : `画布 ${project.design.canvas.widthMm} × ${project.design.canvas.heightMm} mm，添加对象后自动生成针迹。`}</p>
       <div className="studio-empty-actions">
-        <button type="button" className="studio-start-card studio-start-card--gold" onClick={() => actions.openCreation('ai')} data-testid="empty-ai-start">
+        <button type="button" className={pending ? 'studio-start-card' : 'studio-start-card studio-start-card--gold'} onClick={() => actions.openCreation('ai')} data-testid="empty-ai-start">
           <Icon name="sparkles" size={22} />
-          <strong>AI 生图</strong>
-          <span>从文字描述或参考图开始</span>
+          <strong>AI 创作</strong>
+          <span>描述想画的图案，或添加图片修改</span>
         </button>
-        <button type="button" className="studio-start-card" onClick={() => actions.openCreation('import')} data-testid="empty-import-start">
+        <button type="button" className={pending ? 'studio-start-card studio-start-card--gold' : 'studio-start-card'} onClick={resumeImport} data-testid="empty-import-start">
           <Icon name="file" size={22} />
-          <strong>导入文件</strong>
-          <span>图片、SVG 或机器针迹</span>
+          <strong>{pending ? '继续处理' : '导入文件'}</strong>
+          <span className="ellipsis" title={pending?.fileName}>{pending?.fileName ?? '图片、SVG 或机器针迹'}</span>
+        </button>
+        <button type="button" className="studio-start-card" data-testid="empty-lettering-start"
+          disabled={!!rawMachinePlan || !!activeSourceId} onClick={startLettering}>
+          <Icon name="lettering" size={22} />
+          <strong>添加绣字</strong>
+          <span>绣一行文字，或制作批量姓名贴</span>
         </button>
         <button type="button" className="studio-start-card" data-testid="empty-draw-start" onClick={() => {
           switchView('shape');
@@ -892,9 +922,11 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const stageHint = !hasPattern && !hasStitches && !drawing ? '开始设计'
     : drawing
     ? canvasTool === 'pen' || canvasTool === 'curve' ? '单击加点，双击、Enter 或点击起点闭合，Esc 取消' : '在画布上拖动绘制，按 Esc 退出'
+    : viewMode === 'shape' && canvasTool === 'node' && selectedPath?.lettering ? '编辑节点前，请在属性中将绣字转为普通图形'
     : viewMode === 'shape' && canvasTool === 'node' ? '拖动节点，双击路径段加点，双击节点或按 Del 删除'
     : stitchEditingEnabled && panel !== 'issues' ? '单击选针 · Shift/Ctrl 多选 · 拖动框选或移动 · 双击线段插针 · Esc 取消'
     : panel === 'issues' && workflow.fresh ? (issues.length ? '点击问题定位到针位或对象' : '检查当前针迹')
+    : rawMachinePlan && hasPattern ? '当前导出只含机器针迹，画布图形尚未制版'
     : rawMachinePlan && workflow.fresh ? (workflow.canCopyOriginal ? '原始针迹' : '当前针迹')
     : viewMode === 'shape' ? (selection.size ? `已选 ${selection.size} 个对象` : '选择对象，调整轮廓与绣线')
     : rawMachinePlan && !workflow.fresh ? '请重新导入原始文件'
@@ -970,8 +1002,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             >
               <Icon name="chevronRight" size={15} />
             </button>
-            <span className="studio-player-count" data-testid="player-count">
-              <strong>{formatNumber(cursor)}</strong> / {formatNumber(total)}
+            <span className="studio-player-count" data-testid="player-count" title="回放包含普通针、跳针、剪线、换色、停机和结束指令">
+              <strong>{formatNumber(cursor)}</strong> / {formatNumber(total)} 条记录
             </span>
             <label className="studio-footer-speed" title="播放速度">
               <Select
@@ -998,7 +1030,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         )}
       </div>
       <span className="studio-summary">{project.design.canvas.widthMm} × {project.design.canvas.heightMm} mm
-        {workflow.fresh && <> · {formatNumber(project.stitchEditing?.finalDocument.statistics.normal ?? total)} 针 · {new Set(project.colorBlocks.map(b => b.threadColorId)).size} 色</>}
+        {workflow.fresh && <> · 普通针 {formatNumber(normalCount)} · {blocksByThread.size} 色</>}
       </span>
     </footer>
   );
@@ -1024,10 +1056,26 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         </div>,
         viewSlot,
       )}
+      {batchTarget && <NameBatchDialog target={batchTarget} onClose={() => setBatchTarget(null)} />}
+      {lettering && <LetteringDialog project={project} target={lettering.target} suspended={state.closePromptOpen}
+        onClose={() => setLettering(null)}
+        onApply={(settings, parts, threadId) => {
+          if (!actions.applyLettering({ target: lettering.target, settings, parts, threadId })) return;
+          setLettering(null);
+          switchView('shape');
+          setPan(false);
+          setCanvasTool('select');
+          actions.setEmbroideryPanel('properties');
+        }} />}
       <nav className="studio-dock" aria-label="工具">
         <button onClick={() => actions.openCreation('ai')} data-testid="open-creation"><Icon name="sparkles"/>创作</button>
         <button onClick={() => actions.openCreation('import')} data-testid="tool-import"><Icon name="image"/>导入</button>
         <button onClick={() => { switchView('shape'); setCanvasTool('rectangle'); setExpanded(false); }} aria-pressed={drawing} data-testid="tool-draw"><Icon name="pen"/>绘制</button>
+        <button data-testid="tool-lettering" disabled={!!rawMachinePlan || !!activeSourceId}
+          title={rawMachinePlan ? '请先将机器针迹转换为图形' : activeSourceId ? '请先结束素材预览' : '添加单行绣字'}
+          onClick={startLettering}>
+          <Icon name="lettering"/>绣字
+        </button>
         <hr/>
         {([['objects','layers','图层'],['sources','folder','素材'],['sequence','order','绣序'],['threads','spool','绣线']] as const).map(([id,icon,label]) =>
           <button key={id} onClick={() => toggleRail(id)} data-testid={'rail-' + id}
@@ -1064,7 +1112,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
               <div className="studio-rail-empty">
                 <Icon name="layers" size={22} />
                 <p>还没有对象。</p>
-                <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 生图</Button>
+                <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 创作</Button>
                 <Button size="sm" variant="ghost" onClick={() => actions.openCreation('import')}>导入</Button>
               </div>
             ) : patternObjects.map((object, index) => (
@@ -1101,16 +1149,13 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
               <div>
                 <strong>素材</strong>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => actions.openCreation()} data-testid="artwork-add-source">
-                <Icon name="plus" size={14} /> 添加内容
-              </Button>
             </div>
             <div className="studio-source-list">
               {productionSources.length === 0 ? (
                 <div className="studio-rail-empty">
                   <Icon name="image" size={22} />
                   <p>还没有素材。</p>
-                  <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 生图</Button>
+                  <Button size="sm" variant="secondary" onClick={() => actions.openCreation('ai')}>AI 创作</Button>
                   <Button size="sm" variant="ghost" onClick={() => actions.openCreation('import')}>导入</Button>
                 </div>
               ) : productionSources.map((source) => {
@@ -1151,19 +1196,22 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             <div className="studio-rail-head studio-rail-head--plain">
               <div>
                 <strong>绣线</strong>
+                {rawMachinePlan && <p className="muted small">调色用于预览和配线，原始文件保持不变。</p>}
               </div>
+              <Button size="sm" onClick={() => actions.openOverlay('threads')} data-testid="rail-match">线卡与配线</Button>
             </div>
             <ul className="studio-thread-list">
               {project.embroidery.threadPalette.map((thread) => {
                 const usage = threadUsage.get(thread.id) ?? 0;
+                const blocks = rawMachinePlan ? blocksByThread.get(thread.id) ?? 0 : 0;
                 return (
-                  <li key={thread.id} className={selectedThreads.has(thread.id) ? 'studio-thread-row is-used is-active' : usage > 0 ? 'studio-thread-row is-used' : 'studio-thread-row'}>
+                  <li key={thread.id} className={selectedThreads.has(thread.id) ? 'studio-thread-row is-used is-active' : usage || blocks ? 'studio-thread-row is-used' : 'studio-thread-row'}>
                     <button
                       type="button"
                       className="studio-thread-main"
                       aria-pressed={selectedThreads.has(thread.id)}
                       data-thread-id={thread.id}
-                      title="选择所有使用此绣线的对象"
+                      title={blocks && !usage ? '机器针迹没有可选的图形对象' : '选择所有使用此绣线的对象'}
                       disabled={usage === 0}
                       onClick={() => {
                         const ids = project.embroidery.objects.filter((item) => item.threadColorId === thread.id).map((item) => item.designObjectId);
@@ -1179,7 +1227,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                       <span className="studio-thread-swatch" style={{ background: thread.hex }} />
                       <span className="studio-thread-copy">
                         <strong className="ellipsis">{thread.name}</strong>
-                        <small>{thread.hex} · {usage > 0 ? `${usage} 个对象` : '未使用'}</small>
+                        <small>{thread.hex} · {blocks ? `${blocks} 个针迹段` : usage ? `${usage} 个对象` : '未使用'}</small>
                       </span>
                     </button>
                     <label className="studio-thread-color" title="修改颜色（同步到使用该绣线的形状）">
@@ -1208,8 +1256,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             {canvasNotice ?? <strong className="ellipsis" title={stageHint}>{stageHint}</strong>}
             <span className="studio-target-stats muted small ellipsis">
               {rawMachinePlan
-                ? `${rawMachinePlan.format.toUpperCase()} · ${formatNumber(total)} 条针迹`
-                : `${formatNumber(designObjects.length)} 个对象${total ? ' · ' + formatNumber(total) + (workflow.fresh ? ' 条针迹' : ' 条旧针迹') : ''}`}
+                ? `${rawMachinePlan.format.toUpperCase()} · ${formatNumber(total)} 条记录`
+                : `${formatNumber(designObjects.length)} 个对象${total ? ' · ' + formatNumber(total) + (workflow.fresh ? ' 条记录' : ' 条旧记录') : ''}`}
               {showGrid && ' · 5 mm 网格'}
             </span>
           </div>
@@ -1252,7 +1300,13 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 <StitchEditPanel enabled={stitchEditingEnabled} onInspect={inspectStitch} />
               ) : selection.size > 1 && (panel === 'properties' || panel === 'stitch') ? (
                 <BatchInspector key={JSON.stringify(state.selectedIds)} types={engineTypes} labels={STITCH_LABELS} />
-              ) : panel === 'properties' ? <PatternInspector /> : panel === 'stitch' ? (
+              ) : panel === 'properties' ? <PatternInspector onBatch={target => {
+                if (status === 'playing') pausePlayback();
+                setBatchTarget(target);
+              }} onEditLettering={target => {
+                if (status === 'playing') pausePlayback();
+                setLettering({ target });
+              }} /> : panel === 'stitch' ? (
                 <StitchParamsPanel
                   directionActive={canvasTool === 'direction'}
                   onUseDirectionTool={() => {
@@ -1294,11 +1348,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                   </Button>
                 </>
               ) : !workflow.canDigitize && !rawMachinePlan && !workflow.fresh ? (
-                <>
-                  <Button variant="gold" onClick={() => actions.openCreation()}>
-                    <Icon name="plus" size={14} /> 添加内容
-                  </Button>
-                </>
+                <p className="studio-cta-copy">{pending ? '采用预览后会自动制版。' : '导入或绘制图形后会自动制版。'}</p>
               ) : !workflow.fresh ? (
                 <>
                   {hasStitchHistory && <p className="studio-cta-copy">核对手修区域后再更新。无法全部保留时，原针迹保持不变。</p>}
@@ -1314,18 +1364,9 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 <p className="studio-cta-copy"><span className="studio-spinner" /> 正在质检…</p>
               ) : (
                 <>
-                  {workflow.canCopyOriginal && (
-                    <Button variant="secondary" size="sm" onClick={() => actions.openOverlay('export')} data-testid="machine-raw-export-cta">
-                      <Icon name="download" size={14} /> 导出原始文件
-                    </Button>
-                  )}
                   {gate.ready ? (
-                    <div className="button-row">
-                      {!rawMachinePlan && <Button variant="ghost" size="sm" onClick={runDigitize}>重新生成</Button>}
-                      <Button variant="secondary" size="sm" onClick={() => actions.openOverlay('export')}>
-                        <Icon name="download" size={14} /> {rawMachinePlan ? '重新编码 DST' : '查看导出摘要'}
-                      </Button>
-                    </div>
+                    pending ? <Button variant="secondary" size="sm" onClick={resumeImport}>继续处理未采用的预览</Button>
+                      : <p className="studio-cta-copy">{gate.warnings.length ? '请核对质检警告，再从右上角导出。' : '质检通过，可从右上角导出。'}</p>
                   ) : gate.reason === 'blocking-checks' ? (
                     panel !== 'issues' ? (
                       <Button variant="secondary" size="sm" onClick={() => onNavigate('quality')}>

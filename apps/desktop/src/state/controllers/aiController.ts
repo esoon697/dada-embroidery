@@ -1,16 +1,12 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   aiPromptHash,
   aiRequestDigest,
   createAsset,
-  intentRequiresBase,
   intentSupportedByCapabilities,
-  intentToMode,
   newId,
   type AiCandidate,
-  type AiGenerationMode,
   type AiGenerationRequest,
-  type AiIntent,
   type Asset,
   type ProjectSnapshot,
 } from '@aemb/core';
@@ -25,15 +21,19 @@ import {
   composeTurnPrompt,
   createOrReuseAiOutputAsset,
   importSvgDesign,
-  resolveAiReferenceAssets,
   resolveOutputSize,
 } from '../../application/index';
 import type {
   AiConfigurePayload,
+  AiModelListPayload,
+  ImageSourcePayload,
   AiProviderConfigStatus,
   AiProviderStatus,
 } from '../../shared/contracts';
-import { patchAiDraft, type AiDraftState } from '../aiDraftSlice';
+import {
+  RASTER_MIME, aiRetryBlockReason, aiServiceId, draftIntent, imageProvider,
+  patchAiDraft, pictureFrom, shouldFollowAiResult, switchAiSession, type AiDraftState,
+} from '../aiDraftSlice';
 import {
   DEFAULT_TRACE_OPTIONS,
   aiPreviewDataUrl,
@@ -52,14 +52,8 @@ export type AiControllerDeps = {
   addSources(sources: ArtworkSource[], activateFirst?: boolean): void;
 };
 
-const RASTER_MIME = /^image\/(png|jpe?g|webp|bmp)$/i;
 const LOCAL_PROVIDER_ID = 'local';
 const LOCAL_BG_MODEL_ID = 'local-bg-v1';
-
-function baseAssetIdFor(project: ProjectSnapshot, candidate: AiCandidate | undefined): string | undefined {
-  if (!candidate) return undefined;
-  return candidate.outputAssetIds[0] ?? candidate.baseAssetId ?? candidate.requestSnapshot.baseAssetId;
-}
 
 function liveSourceForAdoptedCandidate(
   project: ProjectSnapshot,
@@ -105,7 +99,7 @@ function liveSourceForAdoptedCandidate(
       sourceRevisionId: `${sourceRecord.id}_r0`,
       candidate: liveCandidate,
       adopted: null,
-      prompt: candidate.prompt,
+      prompt: candidate.requestSnapshot.instruction ?? candidate.prompt,
       style: candidate.requestSnapshot.style,
       promptHash: candidate.provenance?.promptHash ?? aiPromptHash(candidate.prompt, candidate.negativePrompt),
       provider: candidate.providerId,
@@ -136,7 +130,7 @@ function liveSourceForAdoptedCandidate(
     traceOptions: DEFAULT_TRACE_OPTIONS,
     candidate: null,
     adopted: null,
-    prompt: candidate.prompt,
+    prompt: candidate.requestSnapshot.instruction ?? candidate.prompt,
     style: candidate.requestSnapshot.style,
     promptHash: candidate.provenance?.promptHash ?? aiPromptHash(candidate.prompt, candidate.negativePrompt),
     provider: candidate.providerId,
@@ -151,26 +145,28 @@ function liveSourceForAdoptedCandidate(
 
 /**
  * AI domain controller (schema v2).
- * Owns: AI draft/reference selection, provider config, persisted sessions/turns/versions,
+ * Owns: AI draft and preview selection, provider config, persisted sessions/turns/versions,
  * job coordination, local remove-background preview/apply, multi-turn generation and
  * shared preprocessing and artwork handoff. Image binaries live in design.assets.
  */
-export function useAiController(ctx: WorkspaceControllerContext, deps: AiControllerDeps) {
-  const { stateRef, setState, ports, notify, history } = ctx;
+export function useAiController(ctx: WorkspaceControllerContext, deps: AiControllerDeps, projectEpoch: number) {
+  const { stateRef, setState, ports, notify } = ctx;
   const { openImageDraft, handoff } = deps;
   const addSources = deps.addSources;
-  const coordinatorRef = useRef<AiJobCoordinator | null>(null);
-  if (!coordinatorRef.current) coordinatorRef.current = new AiJobCoordinator({ concurrency: 2 });
-  const coordinator = coordinatorRef.current;
+  const coordinator = useMemo(() => new AiJobCoordinator({ concurrency: 2, retainCompleted: false }), [projectEpoch]);
   const localJob = useRef<AbortController | null>(null);
   useEffect(() => () => localJob.current?.abort(), []);
   useEffect(() => {
     if (!stateRef.current.aiLocalBusy) localJob.current?.abort();
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    let initial = true;
     const unsubscribe = coordinator.subscribe((jobs) => {
-      setState((prev) => ({
+      // The project switch already starts with an empty queue. Avoid a synchronous
+      // layout update while the initial image import is being staged.
+      if (initial && !jobs.length) return;
+      setState((prev) => prev.projectEpoch !== projectEpoch ? prev : ({
         ...prev,
         aiJobs: jobs,
         aiBusy: jobs.some(
@@ -180,26 +176,22 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         ),
       }));
     });
-    return unsubscribe;
-  }, [coordinator, setState]);
-
-  useEffect(
-    () => () => {
+    initial = false;
+    return () => {
+      unsubscribe();
       coordinator.dispose();
-    },
-    [coordinator],
-  );
+    };
+  }, [coordinator, projectEpoch, setState]);
 
-  const applyProviderStatus = useCallback((status: AiProviderConfigStatus) => {
-    setState((prev) => {
-      const selected = prev.aiSelectedProviderId && status.providers.some((provider) => provider.id === prev.aiSelectedProviderId)
-        ? prev.aiSelectedProviderId
-        : status.defaultProviderId;
+  const applyProviderStatus = useCallback((status: AiProviderConfigStatus, reset = false, listed = false) => {
+    setState(prev => {
+      const current = imageProvider(prev.aiProviderStatus);
+      const next = imageProvider(status);
+      const changed = reset || current?.id !== next?.id || current?.modelId !== next?.modelId || current?.endpoint !== next?.endpoint;
+      const verified = changed ? {} : prev.aiVerified;
       return {
-        ...prev,
-        aiProviderStatus: status,
-        aiSelectedProviderId: selected,
-        aiDraft: patchAiDraft(prev.aiDraft, { providerId: selected }),
+        ...prev, aiProviderStatus: status, aiVerified: listed ? { ...verified, models: true } : verified,
+        aiDraft: changed && prev.aiDraft.followTurnId ? patchAiDraft(prev.aiDraft, {}) : prev.aiDraft,
       };
     });
   }, [setState]);
@@ -216,143 +208,50 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
     void refreshAiConfig();
   }, [refreshAiConfig]);
 
-  const setAiPrompt = useCallback((prompt: string) => {
-    setState((prev) => ({ ...prev, aiDraft: patchAiDraft(prev.aiDraft, { prompt, instruction: prompt }) }));
-  }, [setState]);
-
   const updateAiDraft = useCallback((patch: Partial<AiDraftState>) => {
     setState((prev) => ({
       ...prev,
       aiDraft: patchAiDraft(prev.aiDraft, patch),
-      ...(patch.baseCandidateId !== undefined || patch.baseAssetId !== undefined ? { aiLocalPreview: null, aiLocalBusy: false } : {}),
+      ...('picture' in patch ? { aiLocalPreview: null, aiLocalBusy: false } : {}),
     }));
   }, [setState]);
 
-  const setAiProvider = useCallback((providerId: string) => {
-    setState((prev) => ({
-      ...prev,
-      aiSelectedProviderId: providerId,
-      aiDraft: patchAiDraft(prev.aiDraft, { providerId }),
-    }));
-  }, [setState]);
+  const listAiModels = useCallback((payload: AiModelListPayload) => ports.ai.listModels(payload), [ports]);
 
-  const saveAiProviderConfig = useCallback(async (payload: AiConfigurePayload) => {
+  const saveAiProviderConfig = useCallback(async (payload: AiConfigurePayload, listed = false) => {
+    if (coordinator.getJobs().some(job => job.status === 'queued' || job.status === 'running')) {
+      return '图片生成中，请先取消或等待生成结束再保存设置。';
+    }
     try {
       const status = await ports.ai.configure(payload);
-      applyProviderStatus(status);
-      const configured = status.providers.find((provider) => provider.id === payload.providerId);
-      if (configured?.configured) {
-        setState((prev) => ({
-          ...prev,
-          aiSelectedProviderId: configured.id,
-          aiDraft: patchAiDraft(prev.aiDraft, { providerId: configured.id }),
-        }));
-      }
+      const configured = status.providers.find(provider => provider.id === payload.providerId);
+      applyProviderStatus(status, !!payload.apiKey, listed && configured?.endpoint === payload.endpoint);
       if (!configured?.configured) return '模型尚未配置完成，请检查服务地址、模型名和密钥。';
+      if (configured.modelId !== payload.model || configured.endpoint !== payload.endpoint) {
+        return '配置已保存，但服务地址或模型被 AEMB_AI 环境变量覆盖。请修改环境变量后重启应用。';
+      }
       notify('success', '模型配置已保存。');
       return null;
     } catch (error) {
       return '保存失败，请检查配置。' + errorText(error);
     }
-  }, [applyProviderStatus, notify, ports, setState]);
-
-  const toggleAiReferenceAsset = useCallback((assetId: string) => {
-    setState((prev) => {
-      if (!prev.project.design.assets[assetId]) return prev;
-      const selected = prev.aiReferenceAssetIds.includes(assetId);
-      return {
-        ...prev,
-        aiReferenceAssetIds: selected
-          ? prev.aiReferenceAssetIds.filter((id) => id !== assetId)
-          : [...prev.aiReferenceAssetIds, assetId],
-      };
-    });
-  }, [setState]);
-
-  const addAiReferenceImage = useCallback(async () => {
-    try {
-      const projectId = stateRef.current.project.manifest.id;
-      const picked = await ports.design.pickImageSource();
-      if (!picked || stateRef.current.project.manifest.id !== projectId) return;
-      const asset = createAsset({
-        kind: 'import-image',
-        mime: picked.mime,
-        dataBase64: picked.dataBase64,
-        widthPx: picked.widthPx,
-        heightPx: picked.heightPx,
-        fileName: picked.fileName,
-        provenance: { role: 'ai-reference' },
-      });
-      setState((prev) => {
-        const project = cloneProjectLight(prev.project);
-        project.design.assets[asset.id] = asset;
-        return {
-          ...prev,
-          project,
-          dirty: true,
-          aiReferenceAssetIds: [...prev.aiReferenceAssetIds, asset.id],
-        };
-      });
-      notify('info', `已添加参考图「${picked.fileName}」。`);
-    } catch (error) {
-      notify('error', `添加参考图失败：${errorText(error)}`);
-    }
-  }, [notify, ports, setState, stateRef]);
+  }, [applyProviderStatus, coordinator, notify, ports]);
 
   const newAiSession = useCallback(() => {
-    const current = stateRef.current;
-    const project = cloneProjectLight(current.project);
-    const session = AiSessionService.createSession(project, '新对话');
-    setState((prev) => ({
-      ...prev,
-      project,
-      dirty: true,
-      aiActiveCandidateId: null,
-      aiReferenceAssetIds: [],
-      aiLocalPreview: null, aiLocalBusy: false,
-      aiDraft: patchAiDraft(prev.aiDraft, {
-        prompt: '',
-        instruction: '',
-        intent: undefined,
-        baseCandidateId: undefined,
-        baseAssetId: undefined,
-      }),
-    }));
-    return session.id;
-  }, [setState, stateRef]);
+    setState(prev => ({ ...prev, ...switchAiSession(prev) }));
+  }, [setState]);
 
   const selectAiSession = useCallback((sessionId: string) => {
-    const current = stateRef.current;
-    const session = current.project.aiWorkspace?.sessions.find((item) => item.id === sessionId);
-    if (!session) return;
-    const project = cloneProjectLight(current.project);
-    AiSessionService.setActiveSession(project, sessionId);
-    const activeCandidateId =
-      session.activeCandidateId ?? session.candidateIds[session.candidateIds.length - 1] ?? null;
-    setState((prev) => ({
-      ...prev,
-      project,
-      aiActiveCandidateId: activeCandidateId,
-      aiLocalPreview: null, aiLocalBusy: false,
-      aiDraft: patchAiDraft(prev.aiDraft, {
-        instruction: '',
-        intent: undefined,
-        baseCandidateId: undefined,
-        baseAssetId: undefined,
-      }),
-    }));
-  }, [setState, stateRef]);
+    setState(prev => ({ ...prev, ...switchAiSession(prev, sessionId) }));
+  }, [setState]);
 
   const selectAiCandidate = useCallback((candidateId: string | null) => {
     setState((prev) => ({
       ...prev,
       aiActiveCandidateId: candidateId,
+      aiPreviewAssetId: null,
       aiLocalPreview: null, aiLocalBusy: false,
-      aiDraft: patchAiDraft(prev.aiDraft, {
-        baseAssetId: undefined,
-        baseCandidateId: undefined,
-        intent: undefined,
-      }),
+      aiDraft: patchAiDraft(prev.aiDraft, {}),
     }));
   }, [setState]);
 
@@ -365,7 +264,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
       cleanupApplied = false,
     ) => {
       setState((prev) => {
-        if (prev.project.manifest.id !== projectId) return prev; // old project result must never leak
+        if (prev.projectEpoch !== projectEpoch || prev.project.manifest.id !== projectId) return prev;
         const project = cloneProjectLight(prev.project);
         const candidate = AiCandidateService.getCandidate(project, candidateId);
         if (!candidate || aiRequestDigest(candidate.requestSnapshot) !== requestDigest) return prev;
@@ -400,16 +299,17 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
             text: `已生成 ${assets.length} 个版本。`,
             candidateIds: [candidate.id],
           });
-          const active =
-            !prev.aiActiveCandidateId ||
-            prev.aiActiveCandidateId === candidate.id ||
-            prev.aiActiveCandidateId === candidate.parentCandidateId;
+          // A batch follows its first successful result only. Editing or browsing detaches it.
+          const follow = shouldFollowAiResult(prev, candidate);
+          if (follow) AiSessionService.getSession(project, candidate.sessionId)!.activeCandidateId = candidate.id;
+          const verified = candidate.baseAssetId ? 'editing' : 'generation';
           return {
-            ...prev,
-            project,
-            dirty: true,
-            aiLocalPreview: null, aiLocalBusy: false,
-            ...(active ? { aiActiveCandidateId: candidate.id } : {}),
+            ...prev, project, dirty: true,
+            aiVerified: outcome.result.synthetic ? prev.aiVerified : { ...prev.aiVerified, [verified]: true },
+            ...(follow ? {
+              aiLocalPreview: null, aiLocalBusy: false, aiActiveCandidateId: candidate.id, aiPreviewAssetId: null,
+              aiDraft: patchAiDraft(prev.aiDraft, { prompt: '', picture: pictureFrom(candidate) }),
+            } : {}),
           };
         }
         const error = outcome.error ?? { code: 'provider-error', message: '生成失败。', retryable: true };
@@ -428,19 +328,11 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
             candidateIds: [candidate.id],
           });
         }
-        const request = candidate.requestSnapshot;
-        const text = request.instruction || candidate.prompt;
-        // A failed request must not overwrite new typing or a different turn.
-        const restore = candidate.id === prev.aiActiveCandidateId && !prev.aiDraft.instruction &&
-          (request.baseAssetId || !prev.aiDraft.prompt);
-        return { ...prev, project, dirty: true, aiDraft: restore ? patchAiDraft(prev.aiDraft, {
-          ...(request.baseAssetId ? { instruction:text } : { prompt:text }),
-          baseAssetId: request.baseAssetId,
-          baseCandidateId: candidate.parentCandidateId,
-        }) : prev.aiDraft };
+        // Keep the live draft, including any changes made while this job was running.
+        return { ...prev, project, dirty: true };
       });
     },
-    [setState],
+    [projectEpoch, setState],
   );
 
   const startCandidateJob = useCallback(
@@ -455,7 +347,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         request = buildGenerationRequest(candidate, projectSnapshot);
       } catch (error) {
         setState((prev) => {
-          if (prev.project.manifest.id !== candidate.projectId) return prev;
+          if (prev.projectEpoch !== projectEpoch || prev.project.manifest.id !== candidate.projectId) return prev;
           const project = cloneProjectLight(prev.project);
           AiCandidateService.failCandidate(project, candidate.id, {
             code: 'invalid-request',
@@ -478,8 +370,12 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         modelId: candidate.modelId,
         supportsCancellation: provider.capabilities.supportsCancellation,
         run: async (signal, onProgress) => {
+          if (signal.aborted || stateRef.current.projectEpoch !== projectEpoch ||
+              stateRef.current.project.manifest.id !== candidate.projectId) {
+            throw new DOMException('项目已切换。', 'AbortError');
+          }
           setState((prev) => {
-            if (prev.project.manifest.id !== candidate.projectId) return prev;
+            if (prev.projectEpoch !== projectEpoch || prev.project.manifest.id !== candidate.projectId) return prev;
             const project = cloneProjectLight(prev.project);
             const current = AiCandidateService.getCandidate(project, candidate.id);
             if (!current || current.status === 'cancelled' || current.status === 'adopted') return prev;
@@ -518,165 +414,55 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
       });
       applyJobOutcome(outcome, candidate.id, candidate.projectId, requestDigest, cleanupApplied);
     },
-    [applyJobOutcome, coordinator, ports, setState],
+    [applyJobOutcome, coordinator, ports, projectEpoch, setState, stateRef],
   );
 
-  const generateAi = useCallback(
-    async (
-      prompt: string,
-      options: {
-        style?: string;
-        count?: number;
-        maxColors?: number;
-        negativePrompt?: string;
-        mode?: AiGenerationMode;
-        intent?: AiIntent;
-        instruction?: string;
-        baseCandidateId?: string;
-        baseAssetId?: string;
-        referenceAssetIds?: string[];
-        providerId?: string;
-        ratio?: string;
-      } = {},
-    ) => {
-      const current = stateRef.current;
-      const draft = current.aiDraft;
-      const text = (options.instruction ?? prompt ?? draft.instruction ?? draft.prompt).trim();
-      if (!text) {
-        notify('warn', '请先输入描述或修改要求。');
-        return;
-      }
-      let status = current.aiProviderStatus;
-      if (!status) {
-        try {
-          status = await ports.ai.config();
-          applyProviderStatus(status);
-        } catch (error) {
-          notify('error', `读取模型配置失败：${errorText(error)}`);
-          return;
-        }
-      }
-      const providerId = options.providerId ?? current.aiSelectedProviderId ?? draft.providerId ?? status.defaultProviderId;
-      const provider = status.providers.find((item) => item.id === providerId);
-      if (!provider || !provider.configured) {
-        notify('error', '尚未连接生图模型，请先配置模型。');
-        return;
-      }
-      const explicitBaseCandidateId = options.baseCandidateId ?? draft.baseCandidateId;
-      const parent = explicitBaseCandidateId
-        ? AiCandidateService.getCandidate(current.project, explicitBaseCandidateId)
-        : current.aiActiveCandidateId
-          ? AiCandidateService.getCandidate(current.project, current.aiActiveCandidateId)
-          : undefined;
-      const baseAssetId =
-        options.baseAssetId ??
-        draft.baseAssetId ??
-        (parent && intentRequiresBase(draft.editTab) ? parent.outputAssetIds[0] : undefined);
-      const intent: AiIntent =
-        options.intent ??
-        (baseAssetId || parent
-          ? draft.editTab === 'image-to-image'
-            ? 'image-to-image'
-            : 'image-edit'
-          : provider.capabilities.textToImage
-            ? 'text-to-image'
-            : 'text-to-svg');
-      if (intent === 'remove-background') {
-        notify('info', '去背景由本机处理，请点击“去背景”。');
-        return;
-      }
-      if (intentRequiresBase(intent) && !baseAssetId) {
-        notify('warn', '请先上传或选择一张底图。');
-        return;
-      }
-      if (!intentSupportedByCapabilities(provider.capabilities, intent)) {
-        notify('error', `当前模型不支持${intent === 'cutout' ? '抠图' : intent === 'image-to-image' ? '图生图' : intent === 'image-edit' ? '指令修图' : '文生图'}。`);
-        return;
-      }
-      const baseAsset = baseAssetId ? current.project.design.assets[baseAssetId] : undefined;
-      if (baseAssetId && (!baseAsset || !RASTER_MIME.test(baseAsset.mime))) {
-        notify('warn', '当前操作需要一张位图底图。');
-        return;
-      }
-      const referenceAssetIds = (options.referenceAssetIds ?? current.aiReferenceAssetIds).filter((id) => id !== baseAssetId);
-      if (referenceAssetIds.length > 0 && provider.capabilities.supportsReferenceImages !== true) {
-        notify('error', '当前模型不支持额外参考图，请先移除参考图。');
-        return;
-      }
-      try {
-        resolveAiReferenceAssets(current.project, referenceAssetIds);
-      } catch (error) {
-        notify('warn', errorText(error));
-        return;
-      }
-      const style = (options.style ?? draft.style).trim();
-      const count = Math.max(1, Math.min(4, Math.round(options.count ?? draft.count ?? 2)));
-      const outputSize = resolveOutputSize(
-        intent,
-        baseAsset ? { widthPx: baseAsset.widthPx, heightPx: baseAsset.heightPx } : undefined,
-        options.ratio ?? draft.ratio,
-        provider.capabilities,
-      );
-      const providerPrompt =
-        intent === 'cutout'
-          ? composeTurnPrompt('cutout', text)
-          : intent === 'image-edit'
-            ? composeTurnPrompt('image-edit', text)
-            : intent === 'image-to-image'
-              ? composeTurnPrompt('image-to-image', text, style)
-              : composeTurnPrompt(intent, text, style);
-      const project = cloneProjectLight(current.project);
-      let created: AiCandidate[] = [];
-      try {
-        const result = AiCandidateService.createCandidates(project, {
-          sessionId: parent?.sessionId ?? AiSessionService.activeSession(current.project)?.id,
-          prompt: providerPrompt,
-          instruction: text,
-          intent,
-          baseAssetId,
-          baseCandidateId: parent?.id,
-          parentCandidateId: parent?.id,
-          referenceAssetIds,
-          outputSize,
-          style,
-          count,
-          providerId: provider.id,
-          modelId: provider.modelId ?? status.defaultModelId,
-        });
-        created = result.candidates;
-      } catch (error) {
-        notify('error', `创建版本失败：${errorText(error)}`);
-        return;
-      }
-      setState((prev) => {
-        if (prev.project.manifest.id !== current.project.manifest.id) return prev;
-        return {
-          ...prev,
-          project,
-          dirty: true,
-          aiLocalPreview: null, aiLocalBusy: false,
-          aiDraft: patchAiDraft(prev.aiDraft, {
-            instruction: '',
-            prompt: intent === 'text-to-image' || intent === 'text-to-svg' ? '' : prev.aiDraft.prompt,
-            style,
-            count,
-            negativePrompt: options.negativePrompt ?? prev.aiDraft.negativePrompt,
-            providerId: provider.id,
-            mode: intentToMode(intent),
-            intent: undefined,
-            baseCandidateId: undefined,
-            baseAssetId: undefined,
-          }),
-          aiActiveCandidateId: created[0]?.id ?? prev.aiActiveCandidateId,
-          aiReferenceAssetIds: referenceAssetIds,
-          aiBusy: true,
-          shell: { ...prev.shell, overlay: null },
-        };
+  const hasPendingJob = useCallback((projectId: string) => coordinator.getJobs().some(job =>
+    job.projectId === projectId && (job.status === 'queued' || job.status === 'running')), [coordinator]);
+
+  const generateAi = useCallback(async () => {
+    const current = stateRef.current;
+    const draft = current.aiDraft;
+    const text = draft.prompt.trim();
+    if (!text || hasPendingJob(current.project.manifest.id) || current.aiLocalBusy || current.aiLocalPreview) return;
+    const provider = imageProvider(current.aiProviderStatus);
+    if (!provider?.modelId) {
+      notify('error', '请先在 AI 设置中选择图片模型。');
+      return;
+    }
+    const intent = draftIntent(draft);
+    const baseAssetId = draft.picture?.assetId;
+    const parentId = draft.picture?.candidateId;
+    const asset = baseAssetId ? current.project.design.assets[baseAssetId] : undefined;
+    if (draft.picture && (!asset?.dataBase64 || !RASTER_MIME.test(asset.mime))) {
+      notify('warn', '图片不可用，请重新选择或移除图片。');
+      return;
+    }
+    if (!intentSupportedByCapabilities(provider.capabilities, intent)) {
+      notify('error', '当前模型不支持修改图片，请检查 AI 设置，或移除图片后重新生成。');
+      return;
+    }
+    const project = cloneProjectLight(current.project);
+    let batch: ReturnType<typeof AiCandidateService.createCandidates>;
+    try {
+      batch = AiCandidateService.createCandidates(project, {
+        sessionId: AiSessionService.activeSession(project)?.id,
+        prompt: composeTurnPrompt(intent, text), instruction: text, intent, baseAssetId, parentCandidateId: parentId,
+        outputSize: resolveOutputSize(intent, asset, draft.ratio, provider.capabilities),
+        count: draft.count, providerId: provider.id, modelId: provider.modelId,
+        providerParameters: { serviceId: aiServiceId(provider) },
       });
-      await Promise.all(created.map((candidate) => startCandidateJob(candidate, project, provider)));
-    },
-    [applyProviderStatus, notify, ports, setState, startCandidateJob, stateRef],
-  );
+    } catch (error) {
+      notify('error', `创建版本失败：${errorText(error)}`);
+      return;
+    }
+    setState(prev => ({
+      ...prev, project, dirty: true, aiBusy: true,
+      aiDraft: { ...prev.aiDraft, followTurnId: batch.turn.id },
+      shell: { ...prev.shell, overlay: null },
+    }));
+    await Promise.all(batch.candidates.map(candidate => startCandidateJob(candidate, project, provider)));
+  }, [hasPendingJob, notify, setState, startCandidateJob, stateRef]);
 
   const cancelAi = useCallback(async () => {
     const current = stateRef.current;
@@ -699,21 +485,18 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
   }, [coordinator, notify, stateRef]);
 
   const retryAiCandidate = useCallback(
-    async (candidateId: string) => {
+    async (candidateId: string, preserveDraft = false) => {
       const current = stateRef.current;
+      if (hasPendingJob(current.project.manifest.id) || current.aiLocalBusy || current.aiLocalPreview) return;
       const original = AiCandidateService.getCandidate(current.project, candidateId);
       if (!original) {
         notify('warn', '找不到要重试的版本。');
         return;
       }
-      if (original.providerId === LOCAL_PROVIDER_ID) {
-        notify('info', '本机去背景请重新执行。');
-        return;
-      }
-      const status = current.aiProviderStatus;
-      const provider = status?.providers.find((item) => item.id === original.providerId);
-      if (!provider || !provider.configured) {
-        notify('error', '原模型尚未配置，无法重试；请重新选择模型后生成新版本。');
+      const provider = imageProvider(current.aiProviderStatus);
+      const blocked = aiRetryBlockReason(current.project, original, provider);
+      if (blocked || !provider) {
+        notify('warn', blocked ?? '请先设置图片模型。');
         return;
       }
       const project = cloneProjectLight(current.project);
@@ -725,13 +508,13 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         return;
       }
       setState((prev) => {
-        if (prev.project.manifest.id !== current.project.manifest.id) return prev;
-        return { ...prev, project, dirty: true, aiActiveCandidateId: retry.id, aiBusy: true,
-          aiDraft: patchAiDraft(prev.aiDraft, {prompt:'', instruction:'', baseAssetId:undefined, baseCandidateId:undefined}) };
+        if (prev.projectEpoch !== current.projectEpoch || prev.project.manifest.id !== current.project.manifest.id) return prev;
+        return { ...prev, project, dirty: true, aiBusy: true,
+          aiDraft: preserveDraft ? patchAiDraft(prev.aiDraft, {}) : { ...prev.aiDraft, followTurnId: retry.turnId } };
       });
       await startCandidateJob(retry, project, provider);
     },
-    [notify, setState, startCandidateJob, stateRef],
+    [hasPendingJob, notify, setState, startCandidateJob, stateRef],
   );
 
   const adoptAiCandidate = useCallback(
@@ -775,7 +558,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
           ...prev,
           project,
           dirty: true,
-          aiActiveCandidateId: result.candidate.id,
+          aiActiveCandidateId: result.candidate.id, aiPreviewAssetId: null,
           aiLocalPreview: null, aiLocalBusy: false,
         };
       });
@@ -805,7 +588,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
       const draft = current.importDraft.items.find(item => item.aiSource?.aiCandidateId === candidateId);
       const id = original.artworkSourceId ?? previous?.id ?? draft?.sourceId ?? newArtworkSourceId();
       const record = current.project.design.artworkCatalog?.sources.find(s => s.id === id);
-      const name = previous?.name ?? record?.name ?? ('AI ' + original.prompt.slice(0, 20));
+      const name = previous?.name ?? record?.name ?? ('AI ' + (original.requestSnapshot.instruction ?? original.prompt).slice(0, 20));
       try {
         const source = liveSourceForAdoptedCandidate(current.project, { id, name }, original, asset);
         source.adopted = previous?.adopted ?? record?.adopted ?? null;
@@ -835,7 +618,9 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         : current.aiActiveCandidateId;
       setState((prev) => {
         if (prev.project.manifest.id !== current.project.manifest.id) return prev;
-        return { ...prev, project, dirty: true, aiActiveCandidateId: active };
+        return { ...prev, project, dirty: true, aiActiveCandidateId: active,
+          aiDraft: prev.aiDraft.picture?.candidateId && result.removedCandidateIds.includes(prev.aiDraft.picture.candidateId)
+            ? patchAiDraft(prev.aiDraft, { picture: null }) : prev.aiDraft };
       });
       notify('info', '已删除版本。');
     },
@@ -845,10 +630,8 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
   const previewAiRemoveBackground = useCallback(
     async (tolerance = 18) => {
       const current = stateRef.current;
-      const parent = current.aiActiveCandidateId
-        ? AiCandidateService.getCandidate(current.project, current.aiActiveCandidateId)
-        : undefined;
-      const baseAssetId = current.aiDraft.baseAssetId ?? baseAssetIdFor(current.project, parent);
+      const baseAssetId = current.aiDraft.picture?.assetId;
+      const baseCandidateId = current.aiDraft.picture?.candidateId;
       const asset = baseAssetId ? current.project.design.assets[baseAssetId] : undefined;
       if (!asset || !RASTER_MIME.test(asset.mime) || !asset.dataBase64) {
         notify('warn', '请先上传或选择一张位图。');
@@ -871,7 +654,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
           ...prev,
           aiLocalBusy: false,
           aiLocalPreview: {
-            baseCandidateId: parent?.id,
+            baseCandidateId,
             baseAssetId: asset.id,
             tolerance: result.stats.tolerance,
             mime: result.mime,
@@ -898,7 +681,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
   const applyAiRemoveBackground = useCallback(async () => {
     const current = stateRef.current;
     const preview = current.aiLocalPreview;
-    if (!preview) return;
+    if (!preview || current.aiLocalBusy || preview.baseAssetId !== current.aiDraft.picture?.assetId) return;
     const parent = preview.baseCandidateId
       ? AiCandidateService.getCandidate(current.project, preview.baseCandidateId)
       : undefined;
@@ -955,6 +738,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         createdAt: now,
         notes: result.notes,
       });
+      created.session.activeCandidateId = candidate.id;
       setState((prev) => {
         if (prev.project.manifest.id !== current.project.manifest.id) return prev;
         return {
@@ -964,7 +748,8 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
           aiLocalPreview: null,
           aiLocalBusy: false,
           aiActiveCandidateId: candidate.id,
-          aiDraft: patchAiDraft(prev.aiDraft, { instruction: '', intent: undefined }),
+          aiPreviewAssetId: null,
+          aiDraft: patchAiDraft(prev.aiDraft, { picture: pictureFrom(candidate) }),
         };
       });
       notify('success', '已应用去背景。');
@@ -973,60 +758,36 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
     }
   }, [notify, setState, stateRef]);
 
-  const openAiForAsset = useCallback(
-    (assetId: string, fallback?: { fileName: string; mime: string; dataBase64: string; widthPx: number; heightPx: number }) => {
-      const current = stateRef.current;
-      let resolvedAssetId = assetId;
-      let asset = resolvedAssetId ? current.project.design.assets[resolvedAssetId] : undefined;
-      if (!asset && fallback) {
-        const created = createAsset({
-          kind: 'import-image',
-          mime: fallback.mime,
-          dataBase64: fallback.dataBase64,
-          widthPx: fallback.widthPx,
-          heightPx: fallback.heightPx,
-          fileName: fallback.fileName,
-          provenance: { role: 'ai-base' },
-        });
-        resolvedAssetId = created.id;
-        asset = created;
-      }
-      if (!asset || !RASTER_MIME.test(asset.mime)) {
-        notify('warn', '请选择一张位图。');
-        return;
-      }
-      const project = cloneProjectLight(current.project);
-      if (!project.design.assets[resolvedAssetId]) project.design.assets[resolvedAssetId] = asset;
-      const session = AiSessionService.createSession(project, `编辑 · ${asset.fileName ?? '图片'}`);
-      setState((prev) => ({
-        ...prev,
-        project,
-        dirty: true,
-        aiActiveCandidateId: null,
-        aiLocalPreview: null, aiLocalBusy: false,
-        aiDraft: patchAiDraft(prev.aiDraft, {
-          baseAssetId: resolvedAssetId,
-          baseCandidateId: undefined,
-          editTab: 'image-edit',
-          instruction: '',
-          prompt: '',
-          intent: undefined,
-        }),
-        shell: { ...prev.shell, screen: 'workbench', creationOpen: true, creationModule: 'ai', overlay: null },
-      }));
-      return session.id;
-    },
-    [notify, setState, stateRef],
-  );
+  // Selecting a file changes the single base image, never the active conversation or text.
+  const openAiForAsset = useCallback((assetId: string, fallback?: ImageSourcePayload) => {
+    const current = stateRef.current;
+    let asset = current.project.design.assets[assetId];
+    if (!asset && fallback) {
+      asset = Object.values(current.project.design.assets).find(a =>
+        a.fileName === fallback.fileName && a.mime === fallback.mime && a.dataBase64 === fallback.dataBase64) ??
+        createAsset({ ...fallback, kind: 'import-image', provenance: { role: 'ai-base' } });
+    }
+    if (!asset?.dataBase64 || !RASTER_MIME.test(asset.mime)) {
+      notify('warn', '请选择一张可读取的图片。');
+      return;
+    }
+    const picture = { assetId: asset.id };
+    const added = !current.project.design.assets[asset.id];
+    const project = added ? cloneProjectLight(current.project) : current.project;
+    if (added) project.design.assets[asset.id] = asset;
+    setState(prev => ({
+      ...prev, ...(added ? { project, dirty: true } : {}), aiActiveCandidateId: null, aiPreviewAssetId: picture.assetId,
+      aiLocalPreview: null, aiLocalBusy: false,
+      aiDraft: patchAiDraft(prev.aiDraft, { picture }),
+      shell: { ...prev.shell, screen: 'workbench', creationOpen: true, creationModule: 'ai', overlay: null },
+    }));
+  }, [notify, setState, stateRef]);
 
   return {
     refreshAiConfig,
-    setAiPrompt,
     updateAiDraft,
-    setAiProvider,
+    listAiModels,
     saveAiProviderConfig,
-    toggleAiReferenceAsset,
-    addAiReferenceImage,
     newAiSession,
     selectAiSession,
     selectAiCandidate,

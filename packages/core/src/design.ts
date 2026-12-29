@@ -49,12 +49,25 @@ export type SourceRef = {
   | { kind: 'manual'; tool: string }
 );
 
+export type LetteringSettings = {
+  text: string;
+  font: string;
+  heightMm: number;
+  spacingMm: number;
+};
+
 export type PathObject = {
   id: string;
   type: 'path';
   name: string;
   /** Outer ring first, holes after. Millimetres. */
   rings: Vec2[][];
+  /** One editable line. Each connected component owns its outer contour and holes.
+   * Orientation/scale is relative to the lettering's ink bounds, before centering. */
+  lettering?: LetteringSettings & {
+    ringCounts: number[];
+    matrix?: [number, number, number, number];
+  };
   /**
    * Imported machine stitch runs: each ring is an open polyline rather than a
    * closed fill outline. The running stitch engine follows it without closing.
@@ -379,8 +392,36 @@ export function translateObject(object: DesignObject, dx: number, dy: number): v
   object.updatedAt = new Date().toISOString();
 }
 
+export function validLettering(path: PathObject): boolean {
+  const spec = path.lettering;
+  if (!spec || path.openContours || typeof spec.text !== 'string' || !spec.text.trim() ||
+      spec.text.length > 64 || Array.from(spec.text).length > 32 || /[\r\n]/.test(spec.text) ||
+      typeof spec.font !== 'string' || !spec.font.trim() || spec.font.length > 100 ||
+      !Number.isFinite(spec.heightMm) || spec.heightMm < 3 || spec.heightMm > 100 ||
+      !Number.isFinite(spec.spacingMm) || spec.spacingMm < 0 || spec.spacingMm > 30 ||
+      !Array.isArray(path.rings) || !Array.isArray(spec.ringCounts) || !spec.ringCounts.length ||
+      !spec.ringCounts.every(count => Number.isSafeInteger(count) && count > 0) ||
+      spec.ringCounts.reduce((sum, count) => sum + count, 0) !== path.rings.length) return false;
+  if (spec.matrix === undefined) return true;
+  if (!Array.isArray(spec.matrix) || spec.matrix.length !== 4 || !spec.matrix.every(Number.isFinite)) return false;
+  const [a,b,c,d] = spec.matrix;
+  return Math.abs(a*d - b*c) > 1e-12;
+}
+
+/** Split only explicitly grouped paths. A normal path has one outer ring and its holes. */
+export function pathParts(path: PathObject): Vec2[][][] {
+  if (!validLettering(path)) return [path.rings];
+  let start = 0;
+  return path.lettering!.ringCounts.map(count => {
+    const part = path.rings.slice(start, start + count);
+    start += count;
+    return part;
+  });
+}
+
 export function objectArea(object: DesignObject): number {
-  return object.type === 'path' ? ringsArea(object.rings) : object.widthMm * object.heightMm;
+  if (object.type !== 'path') return object.widthMm * object.heightMm;
+  return object.lettering ? pathParts(object).reduce((sum, part) => sum + ringsArea(part), 0) : ringsArea(object.rings);
 }
 
 export function objectCentroid(object: DesignObject): Vec2 {

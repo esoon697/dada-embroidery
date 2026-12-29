@@ -27,11 +27,13 @@ import {
   cloneProjectLight,
   convertMachineDocumentRecord,
   createLightweightSnapshot,
+  createProjectVersion,
   evaluateExportReadiness,
   importMachineFileIntoProject,
   machinePreviewSvgForProject,
   orphanMachineSourceRecords,
   restoreLightweightSnapshot,
+  restoreProjectVersion,
 } from '../index';
 import { APP_MACHINE_FIXTURES, buildDstWithEvents } from './machineFixtures';
 
@@ -79,6 +81,27 @@ function importDstProject() {
 }
 
 describe('machine import application service', () => {
+  it('retains the original bytes across undo, redo, version rollback and project reload', () => {
+    const blank = blankProject();
+    const initial = createProjectVersion({ project: blank, label: '空白' });
+    const { imported } = importDstProject();
+    const redo = createLightweightSnapshot(imported.project);
+    const undone = restoreLightweightSnapshot(createLightweightSnapshot(blank), imported.project.design.assets, {
+      keepMachinesFrom: imported.project.machineDocuments,
+    }).project;
+    expect(undone.machineDocuments?.[imported.document.id]).toBe(imported.document);
+    expect(undone.stitches).toHaveLength(0);
+    const restored = restoreLightweightSnapshot(redo, undone.design.assets);
+    expect(restored.missingAssetIds).toEqual([]);
+    const old = restoreProjectVersion(initial, restored.project.design.assets);
+    expect(old.design.assets[imported.asset.id]?.dataBase64).toBe(imported.asset.dataBase64);
+    expect(initial.design.assets).toEqual({});
+    expect(redo.design.assets[imported.asset.id]?.dataBase64).toBeUndefined();
+    const reopened = decodeProject(encodeProject(restored.project));
+    expect(reopened.warnings).toEqual([]);
+    expect(base64ToBytes(reopened.project.design.assets[imported.asset.id]!.dataBase64!)).toEqual(buildDstWithEvents());
+  });
+
   it('imports all five formats without auto-converting and reopens with byte-identical raw assets and parsed documents', () => {
     for (const fixture of APP_MACHINE_FIXTURES) {
       const imported = importMachineFileIntoProject(blankProject(), {

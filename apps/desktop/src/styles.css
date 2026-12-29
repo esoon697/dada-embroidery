@@ -319,6 +319,12 @@ code {
 .btn-md { padding: 7px 12px; }
 .btn-lg { padding: 10px 16px; font-size: 13px; }
 
+/* Native button padding can push the SVG off center in small square controls. */
+.icon-btn, .toast-close, .home-remove, .creation-import-remove, .studio-source-remove {
+  padding: 0;
+  flex-shrink: 0;
+}
+
 .icon-btn {
   display: grid;
   place-items: center;
@@ -1966,4 +1972,5 @@ body .toast--warn { color: var(--yellow); }
 body .toast--success { color: var(--green); }
 
 .app-shell:has(.creation-mode) > .fade-slot > .toast { left:auto; right:152px; translate:none; max-width:min(340px, calc(50vw - 280px)); }
+.app-shell:has(.creation-body--ai) > .fade-slot > .toast { right:250px; max-width:min(340px, calc(50vw - 366px)); }
 body .toast>span { pointer-events:auto; overflow-wrap:anywhere; }

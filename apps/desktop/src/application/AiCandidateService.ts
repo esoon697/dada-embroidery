@@ -105,8 +105,9 @@ export class AiCandidateService {
     let session: AiSession | undefined;
     if (input.sessionId) session = AiSessionService.getSession(project, input.sessionId);
     if (!session && parent) session = AiSessionService.getSession(project, parent.sessionId);
+    const title = input.title ?? `AI · ${(rawText || prompt).replace(/\s+/g, ' ').slice(0, 18)}`;
     if (!session) {
-      session = AiSessionService.createSession(project, input.title ?? `AI · ${(rawText || prompt).slice(0, 18)}`);
+      session = AiSessionService.createSession(project, title);
     } else {
       AiSessionService.setActiveSession(project, session.id);
     }
@@ -118,6 +119,7 @@ export class AiCandidateService {
     if (intentRequiresBase(intent) && !baseAssetId && !parent) {
       throw new Error('当前操作需要一张底图。');
     }
+    if (!session.candidateIds.length && session.title === '新对话') session.title = title;
     const turn = createAiTurnRecord({
       sessionId: session.id,
       projectId: project.manifest.id,
@@ -170,7 +172,6 @@ export class AiCandidateService {
       candidates.push(candidate);
     }
     session.updatedAt = new Date().toISOString();
-    if (!session.activeCandidateId) session.activeCandidateId = candidates[0]?.id;
     AiSessionService.appendMessage(project, session.id, {
       role: 'user',
       text: rawText || prompt,
@@ -218,7 +219,6 @@ export class AiCandidateService {
     workspace.turns = [...(workspace.turns ?? []), turn];
     workspace.candidates.push(candidate);
     session.candidateIds.push(candidate.id);
-    session.activeCandidateId = candidate.id;
     session.updatedAt = candidate.createdAt;
     AiSessionService.appendMessage(project, session.id, {
       role: 'system',
@@ -324,9 +324,10 @@ export class AiCandidateService {
       return { sourceRecord: existing, asset, candidate, created: false };
     }
     const now = new Date().toISOString();
+    const description = candidate.requestSnapshot.instruction ?? candidate.prompt;
     const sourceRecord: ArtworkSourceRecord = {
       id: newId('src'),
-      name: `AI ${candidate.prompt.slice(0, 20)}${candidate.prompt.length > 20 ? '…' : ''}`,
+      name: `AI ${description.slice(0, 20)}${description.length > 20 ? '…' : ''}`,
       kind: 'ai',
       role: 'production',
       status: 'ready',

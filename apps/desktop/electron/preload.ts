@@ -21,8 +21,8 @@ const api: HostBridge = {
     pickImageSource: () => ipcRenderer.invoke('design:pickImageSource'),
   },
   ai: {
-    generateCandidates: (payload) => ipcRenderer.invoke('ai:generateCandidates', payload),
     config: () => ipcRenderer.invoke('ai:config'),
+    listModels: (payload) => ipcRenderer.invoke('ai:listModels', payload),
     configure: (payload) => ipcRenderer.invoke('ai:configure', payload),
     generate: (payload) => ipcRenderer.invoke('ai:generate', payload),
     cancel: (requestId) => ipcRenderer.invoke('ai:cancel', requestId),
@@ -49,6 +49,9 @@ const api: HostBridge = {
     dst: (payload) => ipcRenderer.invoke('export:dst', payload),
     rawMachine: (payload) => ipcRenderer.invoke('export:rawMachine', payload),
     report: (payload) => ipcRenderer.invoke('export:report', payload),
+    orderPdf: (suggestedName) => ipcRenderer.invoke('export:order-pdf', suggestedName),
+    proofPdf: () => ipcRenderer.invoke('export:proof-pdf'),
+    nameBatch: entries => ipcRenderer.invoke('export:name-batch', entries),
   },
   recovery: {
     load: () => ipcRenderer.invoke('recovery:load'),

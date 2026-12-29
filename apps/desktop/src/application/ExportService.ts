@@ -16,6 +16,8 @@ import {
 } from '@aemb/core';
 import { assertExportReady, evaluateExportReadiness } from './ExportPolicy';
 import { StitchPlanService } from './StitchPlanService';
+import { trialEngine } from './TrialService';
+import { verifyTrialPath } from './TrialVerification';
 import type { DownloadPort, ExportFilePort } from './ports';
 
 export type ExportOutcome = {
@@ -67,6 +69,17 @@ export type ExportServiceOptions = {
   encode?: typeof encodeDst;
 };
 
+function checkTrialBytes(plan: StitchPlanMeta, bytes: Uint8Array, stitches: readonly Stitch[], verification: string[]) {
+  if (plan.engine.id !== trialEngine.id) return;
+  const problems = verifyTrialPath(bytes, stitches);
+  if (problems.length) {
+    const error = new Error('样片 DST 路径回读失败：' + problems.join('；'));
+    error.name = 'ExportVerificationError';
+    throw error;
+  }
+  verification.push('样片逐针位置和指令顺序回读通过');
+}
+
 function sanitizeName(value: string | undefined, fallback: string): string {
   const text = (value ?? '').trim() || fallback;
   return text.replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
@@ -74,6 +87,73 @@ function sanitizeName(value: string | undefined, fallback: string): string {
 
 function ensureDstExtension(path: string): string {
   return path.toLowerCase().endsWith('.dst') ? path : `${path}.dst`;
+}
+
+// Each IPC call gets a new ExportService. Serialize commits sharing a destination
+// so that the backup always contains the immediately preceding successful save.
+const pendingExports = new WeakMap<ExportFilePort, Map<string, Promise<void>>>();
+
+/** Stage next to the destination and retain a private reference for comparison.
+ * The port may retain or mutate its input, including a Node Buffer view. */
+export async function writeVerifiedExport(
+  files: ExportFilePort, target: string, bytes: Uint8Array, label: string,
+  inspect?: (readBack: Uint8Array) => void,
+): Promise<void> {
+  const pending = pendingExports.get(files) ?? new Map<string, Promise<void>>();
+  pendingExports.set(files, pending);
+  const previous = pending.get(target);
+  let release!: () => void;
+  const done = new Promise<void>(resolve => { release = resolve; });
+  pending.set(target, done);
+  const temp = target + '.' + newId('exp') + '.tmp';
+  const backup = target + '.bak';
+  const stagedBackup = temp + '.bak.tmp';
+  const priorBackup = temp + '.prior.tmp';
+  try {
+    if (previous) await previous;
+    await files.writeFile(temp, new Uint8Array(bytes));
+    const staged = await files.readBytes(temp);
+    inspect?.(staged);
+    if (bytes.length !== staged.length || bytes.some((byte, i) => byte !== staged[i])) {
+      const error = new Error(label + ' 回读校验失败，暂存内容与原数据不一致，未替换原文件。');
+      error.name = 'ExportVerificationError';
+      throw error;
+    }
+    if (!await files.exists(target)) {
+      await files.rename(temp, target);
+      return;
+    }
+    // Never copy directly over a good backup. A failed copy can truncate it.
+    const hadBackup = await files.exists(backup);
+    try {
+      await files.copyFile(target, stagedBackup);
+      if (hadBackup) await files.copyFile(backup, priorBackup);
+      await files.rename(stagedBackup, backup);
+    } catch (error) {
+      await files.remove(stagedBackup).catch(() => undefined);
+      if (hadBackup) await files.remove(priorBackup).catch(() => undefined);
+      throw error;
+    }
+    try {
+      await files.rename(temp, target);
+    } catch (error) {
+      if (hadBackup) {
+        // Keep the recovery copy if a second filesystem error prevents rollback.
+        try { await files.rename(priorBackup, backup); }
+        catch { throw new Error('导出失败，原文件未替换。旧备份保留在 ' + priorBackup); }
+      } else {
+        await files.remove(backup).catch(() => undefined);
+      }
+      throw error;
+    }
+    if (hadBackup) await files.remove(priorBackup).catch(() => undefined);
+  } catch (error) {
+    await files.remove(temp).catch(() => undefined);
+    throw error;
+  } finally {
+    release();
+    if (pending.get(target) === done) pending.delete(target);
+  }
 }
 
 function safeVerificationLines(
@@ -108,8 +188,6 @@ function safeVerificationLines(
  * the temp file and leaves any existing target untouched.
  */
 export class ExportService {
-  private sequence = 0;
-
   constructor(private readonly options: ExportServiceOptions = {}) {}
 
   private now(): string {
@@ -246,42 +324,27 @@ export class ExportService {
     if (!target) return this.rawMachineOutcome({ source, saved: false, filePath: null, record: null });
     const suffix = `.${source.document.format}`;
     target = target.toLowerCase().endsWith(suffix) ? target : `${target}${suffix}`;
-    this.sequence += 1;
-    const tempPath = `${target}.${Date.now()}.${this.sequence}.tmp`;
-    try {
-      await files.writeFile(tempPath, source.bytes);
-      const readBack = await files.readBytes(tempPath);
+    await writeVerifiedExport(files, target, source.bytes, '原始机器文件', readBack => {
       const verified = readBack.length === source.bytes.length && fnv1a64(readBack) === source.document.sourceContentHash;
       if (!verified) {
-        await files.remove(tempPath).catch(() => undefined);
         const error = new Error('原始机器文件回读校验失败：字节或内容哈希与导入原件不一致。');
         error.name = 'ExportVerificationError';
         throw error;
       }
-      if (await files.exists(target)) await files.copyFile(target, `${target}.bak`);
-      try {
-        await files.rename(tempPath, target);
-      } catch (error) {
-        await files.remove(tempPath).catch(() => undefined);
-        throw error;
-      }
-      const record = StitchPlanService.createExportRecord({
-        id: this.nextId(),
-        plan: source.plan,
-        filePath: target,
-        bytes: source.bytes.length,
-        stitchCount: source.document.statistics.normalStitches,
-        verified: true,
-        verification: this.rawMachineVerification(source.document, source.bytes),
-        exportedAt: this.now(),
-        format: source.document.format,
-        rawMachine: true,
-      });
-      return this.rawMachineOutcome({ source, saved: true, filePath: target, record });
-    } catch (error) {
-      await files.remove(tempPath).catch(() => undefined);
-      throw error;
-    }
+    });
+    const record = StitchPlanService.createExportRecord({
+      id: this.nextId(),
+      plan: source.plan,
+      filePath: target,
+      bytes: source.bytes.length,
+      stitchCount: source.document.statistics.normalStitches,
+      verified: true,
+      verification: this.rawMachineVerification(source.document, source.bytes),
+      exportedAt: this.now(),
+      format: source.document.format,
+      rawMachine: true,
+    });
+    return this.rawMachineOutcome({ source, saved: true, filePath: target, record });
   }
 
   /** Browser/in-memory path: encode then verify fully before any download is triggered. */
@@ -317,12 +380,14 @@ export class ExportService {
       error.name = 'ExportVerificationError';
       throw error;
     }
+    checkTrialBytes(plan, prepared.bytes, stitches, prepared.verification);
     if (!this.options.download) throw new Error('未提供下载端口，无法在内存中完成浏览器导出。');
     const fileName = `${sanitizeName(request.suggestedName ?? request.project.manifest.name, 'embroidery')}.dst`;
     const filePath = await this.options.download.download(fileName, 'application/octet-stream', prepared.bytes);
     const record = StitchPlanService.createExportRecord({
       id: this.nextId(),
       plan,
+      reportId: (request.quality ?? request.project.runtime?.quality)?.id,
       filePath,
       bytes: prepared.bytes.length,
       stitchCount: prepared.stitchCount,
@@ -375,56 +440,42 @@ export class ExportService {
       };
     }
     target = ensureDstExtension(target);
-    this.sequence += 1;
-    const tempPath = `${target}.${Date.now()}.${this.sequence}.tmp`;
-    try {
-      // 2) stage in the target directory, 3) read the full staged file back, 4) verify
-      await files.writeFile(tempPath, encoded.bytes);
-      const readBack = await files.readBytes(tempPath);
+    let verification: string[] = [];
+    let warnings: string[] = [];
+    await writeVerifiedExport(files, target, encoded.bytes, 'DST', readBack => {
       const report = (this.options.verify ?? verifyDstRoundTrip)(readBack, stitches);
-      const verification = safeVerificationLines(report, encoded.bytes.length, stitches);
-      const warnings = [...(report?.warnings ?? []), ...(report?.problems ?? [])];
+      verification = safeVerificationLines(report, encoded.bytes.length, stitches);
+      warnings = [...(report?.warnings ?? []), ...(report?.problems ?? [])];
       if (!report?.ok) {
-        await files.remove(tempPath).catch(() => undefined);
         const error = new Error(`DST 回读校验失败：${(report?.problems ?? []).join('；') || '未知差异'}`);
         error.name = 'ExportVerificationError';
         (error as Error & { verification?: string[] }).verification = verification;
         throw error;
       }
-      if (await files.exists(target)) {
-        await files.copyFile(target, `${target}.bak`);
-      }
-      try {
-        await files.rename(tempPath, target);
-      } catch (error) {
-        await files.remove(tempPath).catch(() => undefined);
-        throw error;
-      }
-      const record = StitchPlanService.createExportRecord({
-        id: this.nextId(),
-        plan,
-        filePath: target,
-        bytes: encoded.bytes.length,
-        stitchCount: encoded.stitchCount,
-        verified: true,
-        verification,
-        exportedAt: this.now(),
-      });
-      return {
-        saved: true,
-        filePath: target,
-        bytes: encoded.bytes.length,
-        stitchCount: encoded.stitchCount,
-        verified: true,
-        verification,
-        warnings,
-        record,
-        readiness,
-      };
-    } catch (error) {
-      await files.remove(tempPath).catch(() => undefined);
-      throw error;
-    }
+      checkTrialBytes(plan, readBack, stitches, verification);
+    });
+    const record = StitchPlanService.createExportRecord({
+      id: this.nextId(),
+      plan,
+      reportId: (request.quality ?? request.project.runtime?.quality)?.id,
+      filePath: target,
+      bytes: encoded.bytes.length,
+      stitchCount: encoded.stitchCount,
+      verified: true,
+      verification,
+      exportedAt: this.now(),
+    });
+    return {
+      saved: true,
+      filePath: target,
+      bytes: encoded.bytes.length,
+      stitchCount: encoded.stitchCount,
+      verified: true,
+      verification,
+      warnings,
+      record,
+      readiness,
+    };
   }
 }
 

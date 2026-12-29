@@ -8,7 +8,7 @@
       "threadColorId": "th_red"
     },
     {
-      "endStitch": 552,
+      "endStitch": 554,
       "index": 1,
       "startStitch": 276,
       "stitchCount": 273,
@@ -21,7 +21,7 @@
       "details": {
         "colorChanges": 0,
         "colorOrder": "th_red",
-        "jumpsCollapsed": 1,
+        "jumpsCollapsed": 0,
         "longAfter": 0,
         "longBefore": 0,
         "maxSplitsAdded": 0,
@@ -30,7 +30,7 @@
         "orderingConstraints": 0,
         "tinyAfter": 0,
         "tinyBefore": 0,
-        "travelJumps": 2,
+        "travelJumps": 3,
         "travelTrimsInserted": 1,
         "trimsInserted": 0,
         "trimsRemoved": 1,
@@ -50,14 +50,14 @@
   "schemaVersion": 1,
   "statistics": {
     "bounds": {
-      "maxX": 65.2,
-      "maxY": 34.9,
+      "maxX": 100,
+      "maxY": 100,
       "minX": 14.8,
       "minY": 15.1
     },
     "colorBlocks": 2,
     "colorChanges": 0,
-    "jump": 4,
+    "jump": 6,
     "normal": 546,
     "normalLength": {
       "average": 2.89,
@@ -65,7 +65,7 @@
       "min": 0.6
     },
     "stops": 1,
-    "total": 553,
+    "total": 555,
     "travelMm": 1566.22,
     "trim": 1
   },
@@ -2004,6 +2004,13 @@
     },
     {
       "kind": "jump",
+      "role": "top",
+      "sourceObjectId": "obj_f8_b",
+      "x": 40,
+      "y": 40
+    },
+    {
+      "kind": "jump",
       "role": "underlay",
       "sourceObjectId": "obj_f8_b",
       "x": 45.6,
@@ -3928,18 +3935,25 @@
       "y": 34.9
     },
     {
+      "kind": "jump",
+      "role": "top",
+      "sourceObjectId": "obj_f8_b",
+      "x": 100,
+      "y": 100
+    },
+    {
       "kind": "stop",
       "role": "top",
       "sourceObjectId": "obj_f8_b",
-      "x": 44.8,
-      "y": 34.9
+      "x": 100,
+      "y": 100
     },
     {
       "kind": "end",
       "role": "top",
       "sourceObjectId": "obj_f8_b",
-      "x": 44.8,
-      "y": 34.9
+      "x": 100,
+      "y": 100
     }
   ],
   "units": "mm",

@@ -4,6 +4,7 @@
  * Add --sequence to time the batch style and sewing previews at different object counts.
  * Add --rework to compare a one-object change with and without cached runs.
  * Add --inspection for point queries and playback frames.
+ * Add --ai-queue for the number of job records sent to the workspace during 500 simulated requests.
  * No network, UI, project I/O or generated files.
  */
 import { build } from 'esbuild';
@@ -19,6 +20,7 @@ const compiled = await build({
       "export { digitize, DigitizeObjectCache, createPathObject, createEmbroideryObject, rasterToObjects, createEmptyProject, createBaseStitchPlan, createStitchEditingState, moveStitches, finalStitchDigest } from './packages/core/src/index.ts'",
       "export { buildStitchOverlay, createOverlayRenderer } from './apps/desktop/src/lib/stitchOverlay.ts'",
       "export { buildStitchIndex } from './apps/desktop/src/lib/stitchIndex.ts'",
+      "export { AiJobCoordinator } from './apps/desktop/src/application/AiJobCoordinator.ts'",
       "export { planObjectStyle } from './apps/desktop/src/application/ObjectStyleService.ts'",
       "export { sequenceInput, planSequence } from './apps/desktop/src/application/SequenceService.ts'",
       "export { dragPreview } from './apps/desktop/src/lib/designDrag.ts'",
@@ -57,7 +59,25 @@ function inspectRegionUpdate() {
   console.log(JSON.stringify({ handoffIfAdoptedNull: handoff.mode, manualAffected: update.preview.manualAffected,
     before: summary(first), afterConfirmation: summary(update.project) }, null, 2));
 }
-if (process.argv.includes('--regions')) {
+if (process.argv.includes('--ai-queue')) {
+  const coordinator = new api.AiJobCoordinator({ concurrency: 2, retainCompleted: false });
+  let updates = 0, records = 0;
+  const unsubscribe = coordinator.subscribe(jobs => { updates++; records += jobs.length; });
+  const requests = 500;
+  for (let i = 0; i < requests; i++) {
+    const outcome = await coordinator.submit({
+      id: 'job' + i, projectId: 'p', sessionId: 's', candidateId: 'c' + i, requestDigest: 'd' + i,
+      providerId: 'synthetic', modelId: 'test', supportsCancellation: true,
+      run: async (_signal, progress) => {
+        progress(1);
+        return { outputType: 'raster', outputs: [], providerId: 'synthetic', modelId: 'test', synthetic: true, createdAt: '' };
+      },
+    });
+    if (outcome.job.status !== 'completed') throw Error('Simulated request failed');
+  }
+  unsubscribe();
+  console.log({ requests, updates, records, retained: coordinator.getJobs().length });
+} else if (process.argv.includes('--regions')) {
   inspectRegionUpdate();
 } else if (process.argv.includes('--rework')) {
   measureRework();

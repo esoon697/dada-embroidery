@@ -63,19 +63,26 @@ export function resolveOutputSize(
   return nearestSize({ widthPx: preset.widthPx, heightPx: preset.heightPx }, sizes);
 }
 
-/** Compose the provider prompt for the current turn; edit turns only carry the current instruction. */
+export const CUTOUT_PROMPT = '移除背景，只保留主体，边缘干净，不添加新元素。';
+
+const FLAT_ARTWORK = [
+  '用清晰、闭合的轮廓和大块纯色平涂，优先使用 3 至 6 种颜色，合并相近色。保留主体的识别特征，省略碎小色块、密集细线和装饰纹理。',
+  '不模拟刺绣、针脚、绣线或布料质感，不画绣绷和实物样机，避免渐变、阴影、高光和立体效果。',
+].join('');
+
+/** Compose once when creating a turn. Retry reuses the saved prompt, while the UI shows the instruction. */
 export function composeTurnPrompt(intent: AiIntent, instruction: string, style?: string): string {
   const text = instruction.trim();
   const styleSuffix = style?.trim() ? ` 风格：${style.trim()}。` : '';
   if (intent === 'cutout') {
-    return text
-      ? `${text}。移除背景，只保留主体，边缘干净，不添加新元素。`
-      : '移除背景，只保留主体，边缘干净，不添加新元素。';
+    return text.endsWith(CUTOUT_PROMPT) ? text : [text, CUTOUT_PROMPT].filter(Boolean).join('\n');
   }
-  if (intent === 'image-edit') {
-    return `${text || '按描述修改图片'}。只修改上述要求的部分，其余保持不变。`;
+  if (intent === 'text-to-image') {
+    return [text + styleSuffix, '请直接输出简洁的二维平面图稿。主体完整、边缘留白。未指定背景时，使用与主体容易区分的单一纯色背景。', FLAT_ARTWORK].join('\n');
   }
-  if (intent === 'image-to-image') return `${text}${styleSuffix}`;
+  if (intent === 'image-edit' || intent === 'image-to-image') {
+    return [(text || '按描述修改图片') + styleSuffix, '按上述要求修改底图。未要求重绘时，保留原图构图和未指定修改的部分。新增或重绘的内容采用简洁的二维平面图稿风格。', FLAT_ARTWORK].join('\n');
+  }
   if (intent === 'remove-background') return text || '去除背景，保留主体';
   return `${text}${styleSuffix}`;
 }

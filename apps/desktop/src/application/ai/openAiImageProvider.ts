@@ -14,6 +14,7 @@ import {
   type AiProviderCapabilities,
   type AiValidationResult,
 } from '@aemb/core';
+import { openAiEndpoint } from './openAiEndpoints';
 
 export type OpenAiImageProviderOptions = {
   id?: string;
@@ -49,26 +50,6 @@ const CAPABILITIES: AiProviderCapabilities = {
   supportedOutputSizes: SUPPORTED_SIZES,
 };
 
-function endpointBase(endpoint: string): string {
-  const trimmed = endpoint.replace(/\/+$/, '');
-  if (/\/images\/(generations|edits)$/i.test(trimmed)) return trimmed.replace(/\/images\/(generations|edits)$/i, '');
-  return trimmed;
-}
-
-function generationsEndpoint(endpoint: string): string {
-  const trimmed = endpoint.replace(/\/+$/, '');
-  if (/\/images\/generations$/i.test(trimmed)) return trimmed;
-  if (/\/images\/edits$/i.test(trimmed)) return trimmed.replace(/\/images\/edits$/i, '/images/generations');
-  return `${trimmed}/images/generations`;
-}
-
-function editsEndpoint(endpoint: string): string {
-  const trimmed = endpoint.replace(/\/+$/, '');
-  if (/\/images\/edits$/i.test(trimmed)) return trimmed;
-  if (/\/images\/generations$/i.test(trimmed)) return trimmed.replace(/\/images\/generations$/i, '/images/edits');
-  return `${trimmed}/images/edits`;
-}
-
 function pngDimensions(base64: string): { width: number; height: number } | null {
   try {
     const bytes = base64ToBytes(base64);
@@ -89,17 +70,34 @@ function normalizeMime(mime: string): string {
   return lower;
 }
 
-function providerErrorFromResponse(status: number, body: string, apiKey?: string): AiProviderError {
-  const safeBody = redactAiSecrets(body.slice(0, 400), [apiKey]);
+function providerErrorFromResponse(status: number, body: string, options: OpenAiImageProviderOptions, editing: boolean): AiProviderError {
+  let detail = body;
+  try {
+    const parsed = JSON.parse(body);
+    const message = parsed?.error?.message ?? parsed?.message;
+    if (typeof message === 'string') detail = message;
+  } catch { /* Some compatible services send plain text. */ }
+  const safeBody = redactAiSecrets(detail, [options.apiKey]).slice(0, 400);
+  if (status === 400 && /requires? an image model|not an image model|does not support image generation/i.test(safeBody)) {
+    const model = redactAiSecrets(options.model, [options.apiKey]);
+    const hint = editing ? '请选择支持图片编辑的图像模型。' : '请在 AI 设置中选择服务支持的图片模型。';
+    return new AiProviderError('image-model-required',
+      `服务不接受「${model}」作为图像模型。${hint}`, { status });
+  }
+  if (editing && (status === 404 || status === 405 ||
+    (status === 400 && /not support.*edit|edit.*not supported|unsupported.*edit/i.test(safeBody)))) {
+    return new AiProviderError('image-edit-unavailable', '当前服务无法修改图片。请检查服务地址和模型，或移除图片后重新生成。', { status });
+  }
+  if (status === 401 || status === 403) {
+    return new AiProviderError('auth', '访问图片服务失败，请检查 API Key 和模型权限。', { status });
+  }
   const retryable = status === 408 || status === 409 || status === 429 || status >= 500;
-  const code = status === 401 || status === 403
-    ? 'auth'
-    : status === 429
+  const code = status === 429
       ? 'rate-limit'
       : status >= 500
         ? 'provider-unavailable'
         : 'http-error';
-  return new AiProviderError(code, `AI 图像 Provider HTTP ${status}: ${safeBody}`, { retryable, status });
+  return new AiProviderError(code, `图像服务返回 HTTP ${status}：${safeBody}`, { retryable, status });
 }
 
 function nearestSupportedSize(widthPx: number, heightPx: number): AiOutputSize {
@@ -160,9 +158,11 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
         let response: Response;
         const size = sizeFor(request);
         const intent = requestIntent(request);
+        // GPT Image already returns base64 and rejects the legacy DALL·E parameter.
+        const legacyFormat = /^dall-e-[23]$/i.test(options.model);
         if (intent === 'text-to-image') {
           headers['content-type'] = 'application/json';
-          response = await fetchImpl(generationsEndpoint(options.endpoint), {
+          response = await fetchImpl(openAiEndpoint(options.endpoint, 'images/generations'), {
             method: 'POST',
             headers,
             body: JSON.stringify({
@@ -170,7 +170,7 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
               prompt: request.prompt,
               n: 1,
               ...(size ? { size } : {}),
-              response_format: 'b64_json',
+              ...(legacyFormat ? { response_format: 'b64_json' } : {}),
             }),
             signal: controller.signal,
           });
@@ -184,7 +184,7 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
           form.append('model', options.model);
           form.append('prompt', request.prompt);
           form.append('n', '1');
-          form.append('response_format', 'b64_json');
+          if (legacyFormat) form.append('response_format', 'b64_json');
           if (size) form.append('size', size);
           const appendImage = (field: string, image: NonNullable<typeof reference>, fallbackName: string): void => {
             const sourceBytes = base64ToBytes(image.dataBase64);
@@ -197,7 +197,7 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
           if (request.mask && provider.capabilities.supportsMask) {
             appendImage('mask', request.mask, `mask-${request.mask.assetId}.png`);
           }
-          response = await fetchImpl(editsEndpoint(options.endpoint), {
+          response = await fetchImpl(openAiEndpoint(options.endpoint, 'images/edits'), {
             method: 'POST',
             headers,
             body: form,
@@ -206,7 +206,7 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
         }
         if (!response.ok) {
           const body = await response.text().catch(() => '');
-          throw providerErrorFromResponse(response.status, body, options.apiKey);
+          throw providerErrorFromResponse(response.status, body, options, intent !== 'text-to-image');
         }
         const payload = (await response.json()) as {
           data?: Array<{ b64_json?: string; url?: string }>;
@@ -256,9 +256,9 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
       } catch (error) {
         if (error instanceof AiProviderError) throw error;
         if (context.signal.aborted) throw new AiProviderError('cancelled', '已取消生成。', { retryable: true });
-        if (timedOut) throw new AiProviderError('timeout', `AI 图像 Provider 超时（${timeoutMs} ms）。`, { retryable: true });
+        if (timedOut) throw new AiProviderError('timeout', '等待图片超时，服务可能仍在处理。请确认后再重试，以免重复计费。', { retryable: true });
         const message = redactAiSecrets(error instanceof Error ? error.message : String(error), [options.apiKey]);
-        throw new AiProviderError('network', message, { retryable: true });
+        throw new AiProviderError('network', '无法连接图片服务，请检查网络和服务地址。' + message, { retryable: true });
       } finally {
         clearTimeout(timer);
         context.signal.removeEventListener('abort', onAbort);
@@ -268,4 +268,4 @@ export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): 
   return provider;
 }
 
-export const openAiImageEndpointBase = endpointBase;
+export const openAiImageEndpointBase = (endpoint: string): string => openAiEndpoint(endpoint);

@@ -61,6 +61,10 @@ impl StitchBuilder {
         self.stitches.last().map(|stitch| stitch.kind)
     }
 
+    pub(crate) fn stitch_count(&self) -> usize {
+        self.stitches.len()
+    }
+
     /// Append a pre-computed (already rounded) stitch, preserving the same
     /// block/point state rules as `push`/`trim`/`end`.
     pub fn append_raw_stitch(&mut self, stitch: Stitch) {

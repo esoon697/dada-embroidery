@@ -14,9 +14,7 @@
 import type {
   HostBridge,
   AiCancelResult,
-  AiCandidatesPayload,
   AiGeneratePayload,
-  AiGenerateResult,
   AiProviderConfigStatus,
   AppInfo,
   DigitizeResponse,
@@ -36,8 +34,8 @@ import type {
 } from '../shared/contracts';
 import {
   BuiltinDigitizerAdapter,
+  buildNameBatchZip,
   createEmptyProject,
-  createSyntheticDesignProvider,
   detectDesignFile,
   newId,
   summarizeProject,
@@ -50,7 +48,6 @@ import {
   requestBaseImage,
   requestIntent,
   validateAiProviderRequest,
-  type AiDesignRequest,
   type AiGenerationRequest,
   type AiGenerationResult as AiProviderGenerationResult,
   type AiProvider,
@@ -67,19 +64,42 @@ import {
 import {
   ExportService,
   VerificationService,
-  generateAiCandidates,
   importSvgDesign,
 } from '../application/index';
 import { buildSimplifyPreview, metricsFromRun } from '../application/SimplifyService';
-import { createSyntheticAiProvider } from '../application/ai/syntheticProvider';
 import { buildAiProviderStatuses } from '../application/ai/providerFactory';
 
 const STORAGE_KEY = 'aemb.preview.projects.v1';
 const RECOVERY_KEY = 'aemb.preview.recovery.v1';
+type RecoveryTask = { cancel?: () => void };
+let recoveryTask: RecoveryTask | undefined;
+
+// Compress large drafts off the UI thread. A clear or a newer draft must
+// invalidate the pending writer before it can repopulate local storage.
+async function recoveryArchive(project: ProjectSnapshot, task: RecoveryTask): Promise<string | null> {
+  if (project.stitches.length < 20_000 || typeof Worker === 'undefined') {
+    return bytesToBase64(encodeProject(project));
+  }
+  let worker: Worker | undefined;
+  try {
+    const encoder = new Worker(new URL('./recovery.worker.ts', import.meta.url), { type: 'module' });
+    worker = encoder;
+    return await new Promise<string | null>((resolve, reject) => {
+      task.cancel = () => resolve(null);
+      encoder.onmessage = ({ data }: MessageEvent<string>) => resolve(data);
+      encoder.onerror = event => { event.preventDefault(); reject(event.error); };
+      encoder.onmessageerror = reject;
+      encoder.postMessage(project);
+    });
+  } catch {
+    return bytesToBase64(encodeProject(project));
+  } finally {
+    worker?.terminate();
+  }
+}
 const engine = new BuiltinDigitizerAdapter();
 const progressListeners = new Set<(value: number) => void>();
 let activeController: AbortController | null = null;
-let activeAiController: AbortController | null = null;
 
 type StoredProject = {
   filePath: string;
@@ -210,8 +230,6 @@ function abortError(message: string): Error {
   return error;
 }
 
-const provider = createSyntheticDesignProvider();
-const syntheticAiProvider = createSyntheticAiProvider();
 const activeAiJobs = new Map<string, AbortController>();
 
 const FIXTURE_PROVIDER_ID = 'fixture-image';
@@ -274,7 +292,8 @@ async function renderFixtureImage(request: AiGenerationRequest): Promise<{ dataU
     ctx.fillRect(0, 0, widthPx, heightPx);
   }
   if (intent !== 'cutout') {
-    const seed = hashPrompt(request.prompt);
+    // Keep demo artwork stable when the application's default drawing instructions change.
+    const seed = hashPrompt(request.instruction ?? request.prompt);
     const palette = ['#c8553d', '#2f6690', '#3a7d44', '#d4a373', '#7b2cbf', '#e09f3e'];
     const cx = widthPx / 2;
     const cy = heightPx / 2;
@@ -369,9 +388,21 @@ const api: HostBridge = {
       if (!entry?.project || entry.project.manifest?.format !== 'aemb-project') {
         throw new Error('Recovery payload is not a project snapshot.');
       }
-      window.localStorage.setItem(RECOVERY_KEY, JSON.stringify({ ...entry, project: bytesToBase64(encodeProject(entry.project)) }));
+      recoveryTask?.cancel?.();
+      const task: RecoveryTask = {};
+      recoveryTask = task;
+      try {
+        const project = await recoveryArchive(entry.project, task);
+        if (project !== null && recoveryTask === task) {
+          window.localStorage.setItem(RECOVERY_KEY, JSON.stringify({ ...entry, project }));
+        }
+      } finally {
+        if (recoveryTask === task) recoveryTask = undefined;
+      }
     },
     clear: async (): Promise<void> => {
+      recoveryTask?.cancel?.();
+      recoveryTask = undefined;
       window.localStorage.removeItem(RECOVERY_KEY);
     },
   },
@@ -481,6 +512,9 @@ const api: HostBridge = {
         defaultModelId: hasReal ? status.defaultModelId : 'fixture-v1',
       };
     },
+    listModels: async () => {
+      throw new Error('请在桌面端获取模型列表。');
+    },
     configure: async () => {
       throw new Error('浏览器预览仅提供演示模型；请在桌面端配置真实模型。');
     },
@@ -491,7 +525,8 @@ const api: HostBridge = {
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
         throw new Error('请先描述想要的设计。');
       }
-      const selectedProvider = request.providerId === FIXTURE_PROVIDER_ID ? fixtureImageProvider : syntheticAiProvider;
+      if (request.providerId !== FIXTURE_PROVIDER_ID) throw new Error('浏览器预览仅支持演示图片模型。');
+      const selectedProvider = fixtureImageProvider;
       const validation = selectedProvider.validateRequest(request);
       if (!validation.ok) {
         throw new Error(validation.issues.map((item) => item.message).join('；'));
@@ -520,29 +555,6 @@ const api: HostBridge = {
       for (const controller of activeAiJobs.values()) controller.abort(new Error('AI generation cancelled'));
       activeAiJobs.clear();
       return { cancelled: true };
-    },
-    generateCandidates: async (payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
-      const request = payload?.request as AiDesignRequest;
-      if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
-        throw new Error('请先描述想要的设计。');
-      }
-      activeAiController?.abort(new Error('AI generation superseded'));
-      const controller = new AbortController();
-      activeAiController = controller;
-      try {
-        return await generateAiCandidates({
-          provider,
-          request,
-          count: Number(payload?.count) || 3,
-          signal: controller.signal,
-          yieldBetween: true,
-        });
-      } catch (error) {
-        if (controller.signal.aborted) throw abortError('AI generation cancelled');
-        throw error;
-      } finally {
-        if (activeAiController === controller) activeAiController = null;
-      }
     },
   },
   engine: {
@@ -619,6 +631,11 @@ const api: HostBridge = {
     },
   },
   exporter: {
+    nameBatch: async entries => {
+      const archive = buildNameBatchZip(entries);
+      download('批量姓名贴.zip', 'application/zip', new Uint8Array(archive).buffer);
+      return { saved: true, filePath: null };
+    },
     dst: async (payload): Promise<ExportResultDto> => {
       const service = new ExportService({
         download: {

@@ -18,7 +18,7 @@ export function dragPreview(drag: GeometryDrag, point: Vec2): DesignObject | nul
     translateObject(moved, dx, dy);
     return moved;
   }
-  if (object.type !== 'path') return null;
+  if (object.type !== 'path' || object.lettering) return null;
   const ring = object.rings[node.ring];
   const original = ring?.[node.index];
   if (!ring || !original) return null;

@@ -1,4 +1,4 @@
-import type { DesignDocument, PathObject } from './design.js';
+import { pathParts, type DesignDocument, type PathObject } from './design.js';
 import type { EmbroideryDocument, EmbroideryParameters } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { fnv1a64, newId } from './ids.js';
@@ -80,6 +80,8 @@ export type StitchPlanMeta = {
   durationMs?: number;
   /** Canonical input snapshot from which inputDigest can be recomputed. */
   parameterSnapshot?: StitchInputSnapshot;
+  /** Older desktop plans could omit requested start/end jumps despite a matching input. */
+  explicitAnchorJumps?: true;
   /** Raw machine-document plans carry their source identity here (no vector snapshot). */
   source?: MachinePlanSource;
   legacy?: boolean;
@@ -261,27 +263,44 @@ export function normalizeStitchInput(
   for (const object of design.objects) {
     if (object.type === 'path') pathById.set(object.id, object);
   }
-  const objects = [...embroidery.objects]
-    .sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id))
-    .map((object): StitchInputObjectSnapshot => {
-      const path = pathById.get(object.designObjectId) ?? null;
-      return {
-        embroideryObjectId: object.id,
+  const ordered = [...embroidery.objects].sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
+  const objects: StitchInputObjectSnapshot[] = [];
+  // The engine caches by embroidery ID, while stitches and diagnostics belong to
+  // the original design ID. Reserve real IDs even if a later row resembles a part.
+  const reserved = new Set(ordered.map(object => object.id));
+  for (const object of ordered) {
+    const path = pathById.get(object.designObjectId);
+    const parts = path ? pathParts(path) : [[]];
+    const prefix = parts.length > 1 ? `part_${fnv1a64(object.id)}_` : '';
+    let suffix = 0;
+    for (const [index, rings] of parts.entries()) {
+      const first = index === 0;
+      const last = index === parts.length - 1;
+      let embroideryObjectId = object.id;
+      if (!first) {
+        do { embroideryObjectId = prefix + ++suffix; } while (reserved.has(embroideryObjectId));
+        reserved.add(embroideryObjectId);
+      }
+      objects.push({
+        embroideryObjectId,
         designObjectId: object.designObjectId,
         sequence: object.sequence,
         zOrder: path ? path.zOrder : null,
         stitchType: object.stitchType,
         threadColorId: object.threadColorId,
         parameters: cloneParameters(object.parameters),
-        rings: path ? cloneRings(path.rings) : [],
+        rings: cloneRings(rings),
         ...(path?.openContours ? { openContours: true } : {}),
-        startPoint: object.startPoint ? { x: object.startPoint.x, y: object.startPoint.y } : null,
-        endPoint: object.endPoint ? { x: object.endPoint.x, y: object.endPoint.y } : null,
-        trimBefore: object.trimBefore ?? true,
-        trimAfter: object.trimAfter ?? false,
-        stopAfter: object.stopAfter ?? false,
-      };
-    });
+        startPoint: first && object.startPoint ? { x: object.startPoint.x, y: object.startPoint.y } : null,
+        endPoint: last && object.endPoint ? { x: object.endPoint.x, y: object.endPoint.y } : null,
+        trimBefore: !first || (object.trimBefore ?? true),
+        trimAfter: last && (object.trimAfter ?? false),
+        stopAfter: last && (object.stopAfter ?? false),
+      });
+    }
+  }
+  // Preserve legacy sequences and digests exactly unless a row actually split.
+  if (objects.length !== ordered.length) objects.forEach((row, index) => { row.sequence = index; });
   return {
     hashVersion,
     engine: {
@@ -320,7 +339,7 @@ export function projectIdOf(source: StitchInputSource): string {
 
 /**
  * The one authoritative freshness formula:
- * fresh(plan, project) := plan exists && hashVersion current &&
+ * fresh(plan, project) := plan exists && hashVersion and anchor routing current &&
  * plan.projectId === project id &&
  * plan.inputDigest === digest(project, plan.engine).
  *
@@ -344,6 +363,8 @@ export function fresh(plan: StitchPlanMeta | null | undefined, project: StitchIn
       machinePlanDigest(plan.source) === plan.inputDigest
     );
   }
+  if (plan.engine.id === 'aemb-engine' && !plan.explicitAnchorJumps &&
+      project.embroidery.objects.some(row => row.startPoint || row.endPoint)) return false;
   return plan.inputDigest === computeStitchInputDigest({ ...project, engine: plan.engine });
 }
 
@@ -397,6 +418,8 @@ export function createStitchPlanMeta(input: {
     },
     ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     parameterSnapshot: snapshot,
+    ...(snapshot.engine.id === 'aemb-engine' && snapshot.objects.some(row => row.startPoint || row.endPoint)
+      ? { explicitAnchorJumps: true as const } : {}),
   };
 }
 

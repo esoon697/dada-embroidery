@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { openAiEndpoint } from '../../src/application/ai/openAiEndpoints';
 import type { AiProviderCredentials, AiProviderEndpointConfig } from '../../src/application/ai/providerFactory';
 
 export type StoredAiCredentials = {
@@ -50,22 +51,19 @@ export function mergeEnvCredentials(stored: StoredAiCredentials): AiProviderCred
     process.env.AEMB_AI_IMAGE_MODEL ??
     (providerHint === 'openai-image' ? process.env.AEMB_AI_MODEL : undefined) ??
     stored.openaiImage?.model;
-  const imageKey =
+  let imageKey =
     process.env.AEMB_AI_IMAGE_KEY ??
-    (providerHint === 'openai-image' ? process.env.AEMB_AI_KEY : undefined) ??
-    stored.openaiImage?.apiKey;
-  const svgEndpoint = process.env.AEMB_AI_SVG_ENDPOINT ?? process.env.AEMB_AI_ENDPOINT ?? stored.openaiSvg?.endpoint;
-  const svgModel = process.env.AEMB_AI_SVG_MODEL ?? process.env.AEMB_AI_MODEL ?? stored.openaiSvg?.model;
-  const svgKey = process.env.AEMB_AI_SVG_KEY ?? process.env.AEMB_AI_KEY ?? stored.openaiSvg?.apiKey;
+    (providerHint === 'openai-image' ? process.env.AEMB_AI_KEY : undefined);
+  if (imageKey === undefined && imageEndpoint && stored.openaiImage?.apiKey) {
+    try {
+      if (openAiEndpoint(imageEndpoint) === openAiEndpoint(stored.openaiImage.endpoint)) imageKey = stored.openaiImage.apiKey;
+    } catch { /* An invalid legacy URL must not prevent the user opening settings. */ }
+  }
   const credentials: AiProviderCredentials = {
-    defaultProviderId: providerHint ?? stored.defaultProviderId,
     secureStorageAvailable: safeStorage.isEncryptionAvailable(),
   };
   if (imageEndpoint && imageModel) {
     credentials.openaiImage = { endpoint: imageEndpoint, model: imageModel, ...(imageKey ? { apiKey: imageKey } : {}) };
-  }
-  if (svgEndpoint && svgModel) {
-    credentials.openaiSvg = { endpoint: svgEndpoint, model: svgModel, ...(svgKey ? { apiKey: svgKey } : {}) };
   }
   return credentials;
 }

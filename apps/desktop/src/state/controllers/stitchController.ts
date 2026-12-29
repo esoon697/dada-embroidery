@@ -267,7 +267,7 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
           if (!unchanged(prev.project)) {
             return { ...prev, jobs: { active: null, progress: 0 } };
           }
-          const snapshot = history.snapshotOf(prev);
+          const snapshot = trigger === 'auto' ? null : history.snapshotOf(prev);
           const project = cloneProjectLight(prev.project);
           project.embroidery = response.embroidery;
           project.stitchEditing = stitchEditing;
@@ -294,7 +294,7 @@ export function useStitchController(ctx: WorkspaceControllerContext) {
           return {
             ...prev,
             project,
-            past: trigger === 'auto' ? prev.past : [...prev.past, snapshot].slice(-60),
+            past: snapshot ? [...prev.past, snapshot].slice(-60) : prev.past,
             future: trigger === 'auto' ? prev.future : [],
             jobs: { active: null, progress: 1 },
             quality: report,

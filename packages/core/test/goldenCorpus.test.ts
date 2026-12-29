@@ -329,7 +329,12 @@ describe('P5.3 golden corpus', () => {
         expect(normals[normals.length - 1]!.y).toBe(50);
       }
       if (fixture.id === 'F8-trim-stop') {
-        expect(Number(details.jumpsCollapsed)).toBeGreaterThanOrEqual(1);
+        const entry = plan.stitches.findIndex(s => s.kind === 'jump' && s.x === 40 && s.y === 40);
+        const exit = plan.stitches.findIndex(s => s.kind === 'jump' && s.x === 100 && s.y === 100);
+        expect(entry).toBeGreaterThan(0);
+        expect(exit).toBeGreaterThan(entry);
+        expect(plan.stitches.slice(entry, exit).some(s => s.kind === 'normal')).toBe(true);
+        expect(plan.stitches.slice(exit).some(s => s.kind === 'normal')).toBe(false);
         expect(Number(details.trimsRemoved)).toBeGreaterThanOrEqual(1);
       }
     }

@@ -62,6 +62,23 @@ describe('local background removal', () => {
 });
 
 describe('project summary and thumbnails', () => {
+  it('leaves empty and hidden designs without a thumbnail and frames open embroidery paths', () => {
+    const project = createEmptyProject({ id: 'prj_thumb', name: '轮廓', appVersion: '0.2.0', widthMm: 120, heightMm: 120 });
+    expect(summarizeProject(project).thumbnailDataUrl).toBeUndefined();
+    const path = createPathObject({
+      name: '针迹', fillColor: '#223344', zOrder: 1, sourceRef: { kind: 'manual', tool: 'rect' },
+      rings: [[{ x: 52, y: 70 }, { x: 77, y: 70 }, { x: 77, y: 80 }]],
+    });
+    path.openContours = true;
+    project.design.objects.push(path);
+    const svg = decodeURIComponent(summarizeProject(project).thumbnailDataUrl!);
+    expect(svg).toContain('viewBox="50 68 29 14"');
+    expect(svg).toContain('stroke="#223344"');
+    expect(svg).not.toContain(' Z');
+    path.visible = false;
+    expect(summarizeProject(project).thumbnailDataUrl).toBeUndefined();
+  });
+
   it('derives source label, counts and a compact SVG thumbnail', () => {
     const project = createEmptyProject({ id: 'prj_sum', name: '摘要', appVersion: '0.2.0', widthMm: 100, heightMm: 120 });
     project.design.objects.push(

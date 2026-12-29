@@ -4,8 +4,6 @@ import path from 'node:path';
 import {
   AiProviderError,
   createEmptyProject,
-  createHttpDesignProvider,
-  createSyntheticDesignProvider,
   decodeProject,
   detectDesignFile,
   encodeProject,
@@ -15,10 +13,10 @@ import {
   refreshManifest,
   summarizeProject,
   validateAiProviderRequest,
-  type AiDesignRequest,
   type AiGenerationRequest,
   type AiGenerationResult,
   type ColorBlock,
+  type NameBatchEntry,
   type ProjectSnapshot,
   type Stitch,
 } from '@aemb/core';
@@ -26,12 +24,13 @@ import {
   ExportService,
   StitchPlanService,
   VerificationService,
-  generateAiCandidates,
   importSvgDesign,
   metricsFromPlan,
   type ExportFilePort,
 } from '../src/application/index';
 import { buildSimplifyPreview } from '../src/application/SimplifyService';
+import { saveNameBatch } from '../src/application/SaveNameBatch';
+import { imageServiceId } from '../src/application/ai/openAiEndpoints';
 import {
   buildAiProviderStatuses,
   createAiProviderById,
@@ -43,6 +42,7 @@ import {
   saveStoredAiCredentials,
   type StoredAiCredentials,
 } from './ai-provider/credentials';
+import { listAiModels, resolveAiKey } from './ai-provider/modelList';
 import {
   EngineSidecarScheduler,
   buildDigitizeResponse,
@@ -54,11 +54,10 @@ import {
   unavailableEngineCapabilities,
 } from './engine-sidecar/index';
 import type {
-  AiCandidatesPayload,
   AiCancelResult,
   AiConfigurePayload,
   AiGeneratePayload,
-  AiGenerateResult,
+  AiModelListPayload,
   AiProviderConfigStatus,
   AppInfo,
   DigitizePayload,
@@ -83,7 +82,6 @@ import type {
 
 const isDev = Boolean(process.env.AEMB_DEV_URL);
 const smokeDir = process.env.AEMB_SMOKE_DIR;
-let activeAiController: AbortController | null = null;
 let aiCredentials: AiProviderCredentials = {};
 let storedAiCredentials: StoredAiCredentials = {};
 const activeAiJobs = new Map<string, { controller: AbortController; supportsCancellation: boolean }>();
@@ -192,19 +190,22 @@ async function readRecent(): Promise<RecentEntry[]> {
   }
 }
 
-async function pushRecent(filePath: string, project: ProjectSnapshot): Promise<RecentEntry[]> {
-  const existing = await readRecent();
-  const summary = summarizeProject(project);
-  const entry: RecentEntry = {
-    filePath,
-    name: project.manifest.name,
-    modifiedAt: new Date().toISOString(),
-    ...summary,
-  };
-  const next = [entry, ...existing.filter((item) => item.filePath !== filePath)].slice(0, 12);
-  await fsp.mkdir(path.dirname(recentFilePath()), { recursive: true });
-  await fsp.writeFile(recentFilePath(), JSON.stringify(next, null, 2), 'utf8');
-  return next;
+async function pushRecent(filePath: string, project: ProjectSnapshot): Promise<void> {
+  // The project has already been decoded or written successfully at this point.
+  try {
+    const existing = await readRecent();
+    const entry: RecentEntry = {
+      filePath,
+      name: project.manifest.name,
+      modifiedAt: new Date().toISOString(),
+      ...summarizeProject(project),
+    };
+    const next = [entry, ...existing.filter((item) => item.filePath !== filePath)].slice(0, 12);
+    await fsp.mkdir(path.dirname(recentFilePath()), { recursive: true });
+    await fsp.writeFile(recentFilePath(), JSON.stringify(next, null, 2), 'utf8');
+  } catch {
+    console.warn('无法更新最近项目列表。');
+  }
 }
 
 async function atomicWrite(target: string, data: Uint8Array | string): Promise<void> {
@@ -247,14 +248,6 @@ function assertName(value: unknown, fallback = 'Untitled'): string {
   return fallback;
 }
 
-function createLegacyAiProvider() {
-  const svg = aiCredentials.openaiSvg;
-  if (svg?.endpoint && svg.model) {
-    return createHttpDesignProvider({ endpoint: svg.endpoint, model: svg.model, apiKey: svg.apiKey });
-  }
-  return createSyntheticDesignProvider();
-}
-
 function aiConfigStatus(): AiProviderConfigStatus {
   return buildAiProviderStatuses(aiCredentials);
 }
@@ -268,10 +261,10 @@ const nodeExportFiles: ExportFilePort = {
     const extension = suggestedName.includes('.') ? suggestedName.split('.').pop()!.toLowerCase() : '';
     const isDst = extension === 'dst';
     const result = await dialog.showSaveDialog({
-      title: isDst ? '导出 Tajima DST' : '导出原始机器文件',
+      title: extension === 'zip' ? '导出批量姓名贴' : isDst ? '导出 Tajima DST' : '导出原始机器文件',
       defaultPath: suggestedName,
       filters: extension
-        ? [{ name: isDst ? 'Tajima DST' : `${extension.toUpperCase()} 原始机器文件`, extensions: [extension] }]
+        ? [{ name: extension === 'zip' ? 'ZIP 压缩包' : isDst ? 'Tajima DST' : `${extension.toUpperCase()} 原始机器文件`, extensions: [extension] }]
         : [{ name: '所有文件', extensions: ['*'] }],
     });
     return result.canceled || !result.filePath ? null : result.filePath;
@@ -285,8 +278,9 @@ const nodeExportFiles: ExportFilePort = {
     try {
       await fsp.access(target);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
     }
   },
   copyFile: async (source: string, target: string) => {
@@ -509,21 +503,18 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('ai:config', async (): Promise<AiProviderConfigStatus> => aiConfigStatus());
+  ipcMain.handle('ai:listModels', (_event, payload: AiModelListPayload) => listAiModels(payload, aiCredentials));
 
   ipcMain.handle('ai:configure', async (_event, payload: AiConfigurePayload): Promise<AiProviderConfigStatus> => {
-    if (!payload || typeof payload.providerId !== 'string') throw new Error('AI Provider 配置缺少 providerId。');
-    if (payload.providerId !== 'openai-image' && payload.providerId !== 'openai-svg') {
-      throw new Error('只能配置真实 Provider（openai-image / openai-svg）；Mock Provider 无需配置。');
-    }
+    if (payload?.providerId !== 'openai-image') throw new Error('请选择图片模型。');
     const endpoint = typeof payload.endpoint === 'string' ? payload.endpoint.trim() : '';
     const model = typeof payload.model === 'string' ? payload.model.trim() : '';
     if (!endpoint || !model) throw new Error('AI Provider 配置需要 endpoint 和 model。');
-    const existing = payload.providerId === 'openai-image' ? storedAiCredentials.openaiImage : storedAiCredentials.openaiSvg;
-    const apiKey = typeof payload.apiKey === 'string' && payload.apiKey.trim() ? payload.apiKey.trim() : existing?.apiKey;
+    const apiKey = resolveAiKey(payload, storedAiCredentials);
     const next: StoredAiCredentials = {
       ...storedAiCredentials,
       defaultProviderId: payload.providerId,
-      [payload.providerId === 'openai-image' ? 'openaiImage' : 'openaiSvg']: {
+      openaiImage: {
         endpoint,
         model,
         ...(apiKey ? { apiKey } : {}),
@@ -545,6 +536,11 @@ function registerIpc(): void {
     let provider;
     try {
       provider = createAiProviderById(request.providerId, aiCredentials);
+      if (request.modelId !== aiCredentials.openaiImage?.model) throw new Error('图片模型已更改，请重新提交。');
+      const expected = request.providerParameters?.serviceId;
+      if (expected && expected !== imageServiceId(aiCredentials.openaiImage!.endpoint)) {
+        throw new Error('[service-changed:final] 图片服务地址已更改，请检查设置后重新提交。');
+      }
     } catch (error) {
       throw new Error(redactAiSecrets(error instanceof Error ? error.message : String(error)));
     }
@@ -559,35 +555,13 @@ function registerIpc(): void {
       return await provider.generate(request, { signal: controller.signal, timeoutMs: 120_000 });
     } catch (error) {
       if (error instanceof AiProviderError) {
-        throw new Error(`[${error.code}] ${redactAiSecrets(error.message)}`);
+        // Electron serializes only the message of an error thrown by an IPC handler.
+        throw new Error(`[${error.code}:${error.retryable ? 'retry' : 'final'}] ${redactAiSecrets(error.message)}`);
       }
       if (controller.signal.aborted) throw abortError('AI generation cancelled');
       throw new Error(redactAiSecrets(error instanceof Error ? error.message : String(error)));
     } finally {
       if (activeAiJobs.get(requestId)?.controller === controller) activeAiJobs.delete(requestId);
-    }
-  });
-
-  ipcMain.handle('ai:generateCandidates', async (_event, payload: AiCandidatesPayload): Promise<AiGenerateResult[]> => {
-    const request = payload?.request as AiDesignRequest;
-    if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
-      throw new Error('请先描述想要的设计。');
-    }
-    activeAiController?.abort(new Error('AI generation superseded'));
-    const controller = new AbortController();
-    activeAiController = controller;
-    try {
-      return await generateAiCandidates({
-        provider: createLegacyAiProvider(),
-        request,
-        count: Number(payload?.count) || 3,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (controller.signal.aborted) throw abortError('AI generation cancelled');
-      throw error;
-    } finally {
-      if (activeAiController === controller) activeAiController = null;
     }
   });
 
@@ -607,11 +581,6 @@ function registerIpc(): void {
       if (!job.supportsCancellation) continue;
       job.controller.abort(new Error('AI generation cancelled'));
       activeAiJobs.delete(id);
-      cancelled = true;
-    }
-    if (activeAiController) {
-      activeAiController.abort(new Error('AI generation cancelled'));
-      activeAiController = null;
       cancelled = true;
     }
     return cancelled ? { cancelled: true } : { cancelled: false, reason: '没有可取消的任务。' };
@@ -699,7 +668,8 @@ function registerIpc(): void {
       finalDocument,
       suggestedName: assertName(payload.name, 'embroidery'),
       savePath: smokeDir && process.env.AEMB_SMOKE_FLOW === 'full'
-        ? path.join(smokeDir, 'sample-' + Date.now() + '.dst') : payload.savePath,
+        ? path.join(smokeDir, (payload.plan?.engine.id === 'trial-crop' ? 'trial-' : 'sample-') + Date.now() + '.dst')
+        : payload.savePath,
     });
     return {
       saved: outcome.saved,
@@ -737,6 +707,40 @@ function registerIpc(): void {
       readiness: outcome.readiness,
     };
   });
+
+  ipcMain.handle('export:name-batch', async (event, entries: NameBatchEntry[]): Promise<SaveReportResult> => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('请从批量姓名贴窗口导出。');
+    }
+    return saveNameBatch(entries, nodeExportFiles);
+  });
+
+  async function savePrintedPage(event: Electron.IpcMainInvokeEvent, kind: 'order' | 'proof', name?: string): Promise<SaveReportResult> {
+    const owner = mainWindow;
+    const proof = kind === 'proof';
+    const label = proof ? '客户签样单' : '生产工单';
+    if (!owner || event.sender !== owner.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('请从' + label + '窗口保存 PDF。');
+    }
+    const suggested = proof ? '客户签样单.pdf' : assertName(name, '刺绣').replace(/[\\/:*?"<>|]/g, '_') + '-生产工单.pdf';
+    const result = smokeDir && process.env.AEMB_SMOKE_FLOW === 'full'
+      ? { canceled: false, filePath: path.join(smokeDir, kind + '.pdf') }
+      : await dialog.showSaveDialog(owner, {
+        title: '保存' + label, defaultPath: suggested, filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+    if (result.canceled || !result.filePath) return { saved: false, filePath: null };
+    if (path.extname(result.filePath).toLowerCase() !== '.pdf') throw new Error('请选择 PDF 文件名。');
+    const visible = () => event.sender.executeJavaScript(proof
+      ? '!!document.querySelector("[data-testid=customer-proof]:not([inert] *) [data-testid=proof-page]")'
+      : '!!document.querySelector("[data-testid=production-order]:not([inert] *)")');
+    if (!await visible()) throw new Error('请重新打开' + label + '。');
+    const order = await event.sender.printToPDF({ printBackground: false, preferCSSPageSize: true, pageSize: 'A4' });
+    if (!await visible()) throw new Error('预览已关闭，请重新打开' + label + '。');
+    await atomicWrite(result.filePath, order);
+    return { saved: true, filePath: result.filePath };
+  }
+  ipcMain.handle('export:order-pdf', (event, name: string) => savePrintedPage(event, 'order', name));
+  ipcMain.handle('export:proof-pdf', event => savePrintedPage(event, 'proof'));
 
   ipcMain.handle('export:report', async (_event, payload: ExportReportPayload): Promise<SaveReportResult> => {
     const suggested = `${assertName(payload.suggestedName, 'quality-report').replace(/[\\/:*?"<>|]/g, '_')}.json`;
@@ -893,10 +897,22 @@ async function createWindow(): Promise<void> {
         })`);
         if (layout.center < layout.width * .6) throw new Error('Insufficient canvas width');
         await shoot('editor');
+        await find('[data-testid=workflow-quality]', true);
+        await find('[data-testid=density-toggle]', true);
+        await find('[data-testid=trial-open]', true);
+        await find('[data-testid=trial-export]', true);
+        await find('[data-testid=trial-saved]');
+        await shoot('swatch');
+        await find('[data-testid=trial-close]', true);
         await find('[data-testid=open-export-modal]', true);
         await find('[data-testid=export-dst-button]', true);
         await find('.export-result-card.is-ok');
         await shoot('export');
+        await find('[data-testid=preview-order]', true);
+        await find('[data-testid=production-order]');
+        await shoot('order');
+        await find('[data-testid=save-order]', true);
+        await find('[data-testid=order-saved]');
         await fsp.writeFile(path.join(smokeDir, 'layout.json'), JSON.stringify(layout));
         console.log('SMOKE_READY=1');
       }
@@ -928,6 +944,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  activeAiController?.abort();
+  for (const job of activeAiJobs.values()) job.controller.abort();
   engineSidecar.disposeNow();
 });

@@ -3,6 +3,7 @@ import type { DesignDocument } from './design.js';
 import {
   DESIGN_SCHEMA_VERSION,
   createDesignDocument,
+  validLettering,
   stripDesignAssetPayloads,
   assetMetadataOf,
 } from './design.js';
@@ -784,6 +785,14 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     }
   }
 
+  for (const doc of [design, ...(versions ?? []).map(version => version.design)]) {
+    for (const object of doc.objects) {
+      if (object?.type === 'path' && object.lettering !== undefined && !validLettering(object)) {
+        delete object.lettering;
+        if (doc === design) warnings.push({ code: 'bad-lettering', message: '绣字参数损坏，已保留对象轮廓。' });
+      }
+    }
+  }
   let runtime: ProjectRuntimeState | undefined;
   const runtimeBytes = unzipped[PROJECT_ENTRY.runtime];
   if (runtimeBytes) {

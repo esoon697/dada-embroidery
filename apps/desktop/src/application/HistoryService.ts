@@ -126,21 +126,30 @@ export function createLightweightSnapshot(project: ProjectSnapshot): ProjectSnap
   };
 }
 
+// A snapshot predating an import has no reference to that file. Keep the project's
+// immutable assets available to later versions, redo and the live sources panel.
+function restoreDesign(saved: DesignDocument, currentAssets: AssetStore | Record<string, Asset>) {
+  const catalog = currentAssets instanceof AssetStore ? currentAssets.toDesignAssets() : currentAssets;
+  const design = mergeDesignAssetPayloads(structuredClone(saved), catalog);
+  const missingAssetIds = Object.keys(design.assets).filter(id => design.assets[id]?.dataBase64 === undefined);
+  design.assets = { ...catalog, ...design.assets };
+  return { design, missingAssetIds };
+}
+
 /** Rehydrate asset payloads from the current project catalog (assets are never auto-deleted). */
 export function restoreLightweightSnapshot(
   snapshot: ProjectSnapshot,
   currentAssets: AssetStore | Record<string, Asset>,
-  options: { keepVersionsFrom?: ProjectSnapshot['versions'] } = {},
+  options: { keepVersionsFrom?: ProjectSnapshot['versions']; keepMachinesFrom?: ProjectSnapshot['machineDocuments'] } = {},
 ): { project: ProjectSnapshot; missingAssetIds: string[] } {
-  const catalog = currentAssets instanceof AssetStore ? currentAssets.toDesignAssets() : currentAssets;
-  const design = mergeDesignAssetPayloads(structuredClone(snapshot.design), catalog);
-  const missingAssetIds = Object.keys(design.assets).filter((id) => design.assets[id]?.dataBase64 === undefined);
+  const { design, missingAssetIds } = restoreDesign(snapshot.design, currentAssets);
   return {
     project: {
       ...snapshot,
       manifest: { ...snapshot.manifest },
       ...(snapshot.aiWorkspace ? { aiWorkspace: structuredClone(snapshot.aiWorkspace) } : {}),
-      ...(snapshot.machineDocuments ? { machineDocuments: { ...snapshot.machineDocuments } } : {}),
+      ...(snapshot.machineDocuments || options.keepMachinesFrom
+        ? { machineDocuments: { ...options.keepMachinesFrom, ...snapshot.machineDocuments } } : {}),
       design,
       embroidery: structuredClone(snapshot.embroidery),
       ...copyStitchState(snapshot),
@@ -180,10 +189,8 @@ export function restoreProjectVersion(
   version: ProjectVersion,
   currentAssets: AssetStore | Record<string, Asset>,
 ): { design: DesignDocument; embroidery: EmbroideryDocument; missingAssetIds: string[] } {
-  const catalog = currentAssets instanceof AssetStore ? currentAssets.toDesignAssets() : currentAssets;
-  const design = mergeDesignAssetPayloads(structuredClone(version.design), catalog);
+  const { design, missingAssetIds } = restoreDesign(version.design, currentAssets);
   const embroidery = structuredClone(version.embroidery);
-  const missingAssetIds = Object.keys(design.assets).filter((id) => design.assets[id]?.dataBase64 === undefined);
   return { design, embroidery, missingAssetIds };
 }
 
@@ -196,7 +203,7 @@ export class HistoryService {
   restore(
     snapshot: ProjectSnapshot,
     currentAssets: AssetStore | Record<string, Asset>,
-    options: { keepVersionsFrom?: ProjectSnapshot['versions'] } = {},
+    options: Parameters<typeof restoreLightweightSnapshot>[2] = {},
   ): { project: ProjectSnapshot; missingAssetIds: string[] } {
     return restoreLightweightSnapshot(snapshot, currentAssets, options);
   }

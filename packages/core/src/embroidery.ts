@@ -7,12 +7,22 @@ export type StitchType = 'tatami' | 'satin' | 'running' | 'fill' | 'bean';
 
 export type UnderlayType = 'none' | 'center' | 'edge' | 'zigzag';
 
+/** Operator-confirmed spool snapshot. Availability is local to the workstation. */
+export type ThreadAssignment = {
+  brand: string;
+  code: string;
+  name: string;
+  hex: string;
+  designHex: string;
+};
+
 export type ThreadColor = {
   id: string;
   name: string;
   hex: string;
   /** Vendor catalogue number when known; empty for custom colours. */
   catalog: string;
+  assignment?: ThreadAssignment;
 };
 
 export type FabricProfile = {

@@ -1,11 +1,11 @@
-import type { DesignDocument } from './design.js';
+import { objectArea, type DesignDocument } from './design.js';
 import type { EmbroideryDocument } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { computeStatistics } from './stitch.js';
-import { encodeDst, verifyDstRoundTrip } from './dst.js';
+import { encodeDst, parseDstHeader, verifyDstRoundTrip } from './dst.js';
 import { fnv1a64, newId } from './ids.js';
-import { pointInRings, ringsArea, ringsPerimeter } from './geometry.js';
-import type { Vec2 } from './units.js';
+import { pointInRings, ringsPerimeter } from './geometry.js';
+import { mmToDst, type Vec2 } from './units.js';
 import { computeStitchMetrics } from './metrics.js';
 import type { HoopProfile } from './hoop.js';
 
@@ -317,7 +317,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   for (const object of embroidery.objects) {
     const source = designById.get(object.designObjectId);
     if (!source || source.type !== 'path') continue;
-    const area = ringsArea(source.rings);
+    const area = objectArea(source);
     const perimeter = ringsPerimeter(source.rings);
     const meanWidth = perimeter > 0 ? (2 * area) / perimeter : 0;
     shapeStats.set(object.designObjectId, { area, perimeter, meanWidth });
@@ -570,7 +570,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
       bounds.minY >= -0.01 &&
       bounds.maxX <= area.width + 0.01 &&
       bounds.maxY <= area.height + 0.01);
-  checks.push({
+  const fitCheck: QualityCheck = {
     id: 'fit-area',
     label: '绣框范围检查',
     status: inside ? 'pass' : 'fail',
@@ -584,7 +584,8 @@ export function runQualityChecks(input: QualityInput): QualityReport {
       areaHeightMm: area.height,
       areaSource,
     },
-  });
+  };
+  checks.push(fitCheck);
 
   if (input.checkDeterminism && embroidery.objects.length > 0) {
     const rerun = input.determinismRerun;
@@ -647,6 +648,23 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   if (stats.normal > 0) {
     try {
       const bytes = encodeDst(stitches, { name: input.name ?? 'QUALITY' });
+      // The writer's extents include every jump and the three trim movements.
+      // Keep reported design dimensions based on normal stitches alone.
+      if (inside && embroidery.objects.some(row => row.startPoint || row.endPoint)) {
+        const travel = parseDstHeader(bytes)!.bounds;
+        const width = mmToDst(area.width), height = mmToDst(area.height);
+        if (travel.minX < 0 || travel.maxY > 0 || travel.maxX > width || -travel.minY > height) {
+          fitCheck.status = 'fail';
+          fitCheck.detail = `DST 移动范围（含跳针和剪线）超出 ${areaLabel} ${area.width}×${area.height} mm，请调整起终点并留出边距。`;
+          const index = stitches.findIndex(s => s.kind === 'jump' &&
+            (mmToDst(s.x) < 0 || mmToDst(s.y) < 0 || mmToDst(s.x) > width || mmToDst(s.y) > height));
+          if (index >= 0) {
+            const jump = stitches[index]!;
+            fitCheck.locations = [{ stitchIndex: index, objectId: jump.sourceObjectId,
+              note: `跳针位置 (${round(jump.x, 1)}, ${round(jump.y, 1)}) mm` }];
+          }
+        }
+      }
       const verification = verifyDstRoundTrip(bytes, stitches);
       checks.push({
         id: 'dst-roundtrip',

@@ -8,6 +8,7 @@ import {
 } from '@aemb/core';
 import {
   AiCandidateService,
+  CUTOUT_PROMPT,
   buildGenerationRequest,
   cleanupCutoutOutput,
   composeTurnPrompt,
@@ -64,12 +65,25 @@ describe('AI request builder and turns', () => {
     expect(resolveOutputSize('image-edit', base, undefined, CAPS)).not.toEqual({ widthPx: 120, heightPx: 80 });
   });
 
-  it('composes edit prompts from the current instruction only', () => {
+  it('asks for flat artwork with a small palette and no simulated thread', () => {
+    const prompt = composeTurnPrompt('text-to-image', '一朵玫瑰');
+    expect(prompt).toMatch(/^一朵玫瑰\n/);
+    expect(prompt).toContain('二维平面图稿');
+    expect(prompt).toContain('3 至 6 种颜色');
+    expect(prompt).toContain('大块纯色');
+    expect(prompt).toContain('不模拟刺绣');
+    expect(prompt).toContain('避免渐变');
+  });
+
+  it('keeps edits focused and leaves cutout and local processing free of restyling', () => {
     const prompt = composeTurnPrompt('image-edit', '把背景改成蓝色');
-    expect(prompt).toContain('把背景改成蓝色');
-    expect(prompt).toContain('其余保持不变');
+    expect(prompt).toMatch(/^把背景改成蓝色\n/);
+    expect(prompt).toContain('保留原图构图');
+    expect(prompt).toContain('不模拟刺绣');
     expect(prompt).not.toContain('一朵玫瑰');
-    expect(composeTurnPrompt('cutout', '')).toContain('移除背景');
+    expect(composeTurnPrompt('cutout', '')).toBe(CUTOUT_PROMPT);
+    expect(composeTurnPrompt('cutout', CUTOUT_PROMPT)).toBe(CUTOUT_PROMPT);
+    expect(composeTurnPrompt('remove-background', '去背景')).toBe('去背景');
   });
 
   it('creates a turn, separates base/reference images, and chains multi-turn versions', () => {
@@ -116,10 +130,13 @@ describe('AI request builder and turns', () => {
     expect(request.outputSize).toEqual({ widthPx: 1536, heightPx: 1024 });
     expect(request.intent).toBe('image-edit');
     expect(request.instruction).toBe('改成蓝色');
+    expect(edit.turn.instruction).toBe('改成蓝色');
+    expect(request.prompt).toContain('大块纯色');
 
     const retry = AiCandidateService.createRetryCandidate(project, edit.candidates[0]!.id);
     expect(retry.turnId).not.toBe(edit.turn.id);
     expect(retry.parentCandidateId).toBe(firstCandidate.id);
+    expect(buildGenerationRequest(retry, project).prompt).toBe(request.prompt);
     expect(project.aiWorkspace?.turns).toHaveLength(3);
   });
 });

@@ -1,7 +1,7 @@
 export type AppScreen = 'launcher' | 'workbench';
 export type WorkspaceArea = 'artwork' | 'embroidery';
 export type EmbroideryPanel = 'properties' | 'stitch' | 'craft' | 'issues';
-export type WorkbenchOverlay = null | 'export' | 'versions' | 'simplify';
+export type WorkbenchOverlay = null | 'export' | 'versions' | 'simplify' | 'threads';
 export type CreationModule = 'ai' | 'import';
 
 export type ShellState = {
@@ -65,7 +65,7 @@ export function shellStateFromSearch(search: string): ShellState {
 export function shellReducer(state: ShellState, action: ShellAction): ShellState {
   switch (action.type) {
     case 'show-launcher':
-      return { ...state, screen: 'launcher', overlay: null, creationOpen: false };
+      return { ...state, screen: 'launcher', overlay: null };
     case 'enter-workbench':
       return state.screen === 'workbench' ? state : { ...state, screen: 'workbench' };
     case 'set-workspace':

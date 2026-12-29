@@ -1,0 +1,30 @@
+.match-backdrop { background: #35251d55; }
+.match-dialog { width: min(898px, 96vw); height: min(690px, 92vh); font-size: 13px; }
+.match-dialog .modal-head { align-items: center; }
+.match-tabs { display: flex; padding: 10px 20px; gap: 8px; border-bottom: 1px solid var(--border); }
+.match-editor { padding: 16px 20px; overflow: auto; }
+.match-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(178px, 30%) 1fr; }
+.match-grid aside { padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg-raised); }
+.match-grid aside > strong { display: block; color: var(--text-dim); padding: 0 10px 10px; }
+.match-thread, .match-current, .match-choice { display: flex; align-items: center; gap: 12px; padding: 10px; overflow-wrap: anywhere; }
+.match-thread { text-align: left; width: 100%; color: var(--text); border-radius: var(--radius); background: transparent; border: 1px solid transparent; }
+.match-thread b, .match-thread span, .match-thread small { display: block; }
+.match-thread:hover { border-color: var(--border-strong); }
+.match-thread[aria-pressed=true] { border-color: var(--gold); background: var(--gold-soft); }
+.match-swatch { display: block; width: 30px; height: 30px; flex: none; border: 1px solid #39292326; border-radius: 50%; }
+.match-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 16px 20px; overflow: auto; }
+.match-current { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.match-current > div, .match-choice > div { flex: 1; min-width: 0; }
+.match-warning { color: var(--yellow); font-size: 12px; }
+.match-done { color: var(--green); font-size: 12px; }
+.match-search { display: flex; gap: 14px; align-items: center; margin-top: 16px; }
+.match-search label { white-space: nowrap; }
+.match-search input[type=search] { flex: 1; min-width: 0; }
+.match-choices { overflow-y: auto; min-height: 110px; }
+.match-choice { border-top: 1px solid var(--border); }
+.match-empty { text-align: center; margin: auto; padding: 16px; color: var(--text-dim); }
+.match-empty strong { font-size: 16px; }
+.thread-sheet td:nth-child(4) { max-width: 240px; overflow-wrap: anywhere; }
+.thread-sheet th { white-space: nowrap; }
+.sheet-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.sheet-tools .muted { margin-right: auto; }

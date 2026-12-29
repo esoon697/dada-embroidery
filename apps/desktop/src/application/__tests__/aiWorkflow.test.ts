@@ -21,7 +21,11 @@ import {
 } from '../index';
 import { createSyntheticAiProvider } from '../ai/syntheticProvider';
 import { createOpenAiImageProvider } from '../ai/openAiImageProvider';
+import { createOpenAiSvgProvider } from '../ai/openAiSvgProvider';
+import { listAiModels, resolveAiKey } from '../../../electron/ai-provider/modelList';
 import { buildAiProviderStatuses } from '../ai/providerFactory';
+import { restoreCanvasSnapshot, snapshotOfState } from '../../state/controllers/historyController';
+import { createInitialAiDraft, CUTOUT_PROMPT, draftIntent, imageProvider, patchAiDraft } from '../../state/aiDraftSlice';
 
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
 
@@ -70,6 +74,36 @@ function completeFirstCandidate(project: ProjectSnapshot): { candidateId: string
   return { candidateId: candidate.id, asset };
 }
 
+describe('shared AI composer', () => {
+  it('only uses the explicitly attached image and detaches changed drafts from pending results', () => {
+    const initial = createInitialAiDraft();
+    expect(initial).toMatchObject({ picture: null, prompt: '', count: 1, ratio: '1:1' });
+    expect(draftIntent(initial)).toBe('text-to-image');
+    const withImage = patchAiDraft(initial, { picture: { assetId: 'original' }, prompt: '花瓣改蓝色' });
+    expect(draftIntent(withImage)).toBe('image-edit');
+    const pending = { ...withImage, followTurnId: 'pending' };
+    const replaced = patchAiDraft(pending, { picture: { assetId: 'other' } });
+    expect(replaced).toMatchObject({ prompt: '花瓣改蓝色', picture: { assetId: 'other' } });
+    expect(replaced.followTurnId).toBeUndefined();
+    const cutout = patchAiDraft(pending, { prompt: pending.prompt + '，' + CUTOUT_PROMPT });
+    expect(cutout.followTurnId).toBeUndefined();
+    expect(draftIntent(cutout)).toBe('cutout');
+    const removed = patchAiDraft(cutout, { picture: null });
+    expect(draftIntent(removed)).toBe('text-to-image');
+    expect(removed.prompt).toBe(cutout.prompt);
+    expect(patchAiDraft(initial, { count: 0 }).count).toBe(1);
+    expect(patchAiDraft(initial, { count: 10 }).count).toBe(4);
+  });
+
+  it('only offers the configured image service even if a legacy project preferred SVG', () => {
+    const legacy = { openaiSvg: { endpoint: 'https://old.test/v1', model: 'chat' }, defaultProviderId: 'openai-svg' };
+    expect(imageProvider(buildAiProviderStatuses(legacy))).toBeUndefined();
+    const status = buildAiProviderStatuses({ ...legacy, openaiImage: { endpoint: 'https://images.test/v1', model: 'custom' } });
+    expect(status.providers).toHaveLength(1);
+    expect(imageProvider(status)).toMatchObject({ id: 'openai-image', modelId: 'custom' });
+  });
+});
+
 describe('Phase 4 AI providers', () => {
   it('validates capabilities instead of pretending every mode is supported', () => {
     const synthetic = createSyntheticAiProvider();
@@ -110,7 +144,9 @@ describe('Phase 4 AI providers', () => {
     expect(result.outputs[0]!.widthPx).toBe(1);
     expect(calls[0]!.url).toBe('https://api.openai.com/v1/images/generations');
     expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer sk-test-secret');
-    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ model: 'gpt-image-1', prompt: 'a rose', response_format: 'b64_json' });
+    const body = JSON.parse(String(calls[0]!.init.body));
+    expect(body).toMatchObject({ model: 'gpt-image-1', prompt: 'a rose' });
+    expect(body).not.toHaveProperty('response_format');
   });
 
   it('sends image edits as multipart with the reference bitmap', async () => {
@@ -130,6 +166,102 @@ describe('Phase 4 AI providers', () => {
     expect(captured).not.toBeNull();
     expect(captured!.get('prompt')).toBe('make it blue');
     expect(captured!.get('image')).toBeTruthy();
+    expect(captured!.has('response_format')).toBe(false);
+  });
+
+  it('reports an unavailable edit endpoint without falling back to text generation', async () => {
+    const paths: string[] = [];
+    const provider = createOpenAiImageProvider({
+      endpoint: 'https://example.test/v1/images/generations', model: 'custom',
+      fetchImpl: async url => {
+        paths.push(String(url));
+        return new Response('route not found', { status: 404 });
+      },
+    });
+    await expect(provider.generate({
+      projectId: 'p', sessionId: 's', candidateId: 'c', mode: 'image-edit', prompt: '改成蓝色',
+      baseImage: { assetId: 'original', mime: 'image/png', dataBase64: PNG_1X1 },
+      providerId: provider.id, modelId: 'custom',
+    }, { signal: new AbortController().signal })).rejects.toMatchObject({
+      code: 'image-edit-unavailable', retryable: false, message: expect.stringContaining('移除图片'),
+    });
+    expect(paths).toEqual(['https://example.test/v1/images/edits']);
+  });
+
+  it('explains an incompatible Images model without resubmitting its prompt or exposing the IPC wrapper', async () => {
+    let calls = 0;
+    const provider = createOpenAiImageProvider({
+      endpoint: 'https://example.test/v1/chat/completions/', model: 'gpt-yyq', apiKey: 'secret-for-test',
+      fetchImpl: async (url) => {
+        expect(String(url)).toBe('https://example.test/v1/images/generations');
+        calls++;
+        return Response.json({ error: {
+          message: 'images endpoint requires an image model, got "gpt-yyq"', type: 'invalid_request_error',
+        } }, { status: 400 });
+      },
+    });
+    const request = {
+      projectId: 'p', sessionId: 's', candidateId: 'c', providerId: provider.id, modelId: 'gpt-yyq',
+      mode: 'text-to-image' as const, prompt: '测试',
+    };
+    const outcome = await new AiJobCoordinator().submit({
+      ...request, requestDigest: 'digest', supportsCancellation: true,
+      run: async signal => {
+        try {
+          return await provider.generate(request, { signal });
+        } catch (error) {
+          if (!(error instanceof AiProviderError)) throw error;
+          expect(error.status).toBe(400);
+          throw new Error(`Error invoking remote method 'ai:generate': Error: [${error.code}] ${error.message}`);
+        }
+      },
+    });
+    expect(calls).toBe(1);
+    expect(outcome.error).toMatchObject({ code: 'image-model-required', retryable: false });
+    expect(outcome.error?.message).toContain('gpt-yyq');
+    expect(outcome.error?.message).toContain('图片模型');
+    expect(outcome.error?.message).not.toContain('矢量图案');
+    expect(outcome.error?.message).not.toMatch(/remote method|invalid_request_error|secret-for-test/);
+  });
+
+  it('retrieves model IDs only and limits key reuse to the saved service', async () => {
+    const credentials = { openaiImage: { endpoint: 'https://example.test/proxy/v1/images/edits', model: 'custom', apiKey: 'secret-for-test' } };
+    const payload = { providerId: 'openai-image', endpoint: 'https://example.test/proxy/v1/' } as const;
+    const ids = await listAiModels(payload, credentials, async (url, init) => {
+      expect(url).toBe('https://example.test/proxy/v1/models');
+      expect(init?.body).toBeUndefined();
+      expect(init?.redirect).toBe('error');
+      expect(init?.headers).toEqual({ authorization: 'Bearer secret-for-test' });
+      return Response.json({ data: [{ id: 'custom' }, { id: 'gpt-image-1' }, { id: 'custom' }, { id: 'secret-for-test' }, {}] });
+    });
+    expect(ids).toEqual(['custom', 'gpt-image-1']);
+    expect(resolveAiKey(payload, { openaiSvg: credentials.openaiImage })).toBeUndefined();
+    expect(() => resolveAiKey({ ...payload, endpoint: 'https://other.test/v1' }, credentials)).toThrow('重新填写');
+    expect(() => resolveAiKey({ ...payload, endpoint: 'https://example.test/other/v1' }, credentials)).toThrow('重新填写');
+    await expect(listAiModels(payload, credentials, async () => new Response('secret-for-test', { status: 401 })))
+      .rejects.toThrow(/HTTP 401.*API Key/);
+  });
+
+  it.each(['', '/', '/chat/completions', '/images/generations'])('uses chat completions for text-to-SVG with endpoint suffix "%s"', async suffix => {
+    const provider = createOpenAiSvgProvider({
+      endpoint: 'https://example.test/v1' + suffix, model: 'gpt-yyq',
+      fetchImpl: async (url, init) => {
+        expect(url).toBe('https://example.test/v1/chat/completions');
+        const body = JSON.parse(String(init?.body));
+        expect(body.model).toBe('gpt-yyq');
+        expect(body.messages[1].content).toContain('玫瑰');
+        expect(body).not.toHaveProperty('temperature');
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="80" fill="#cc0044"/></svg>';
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ svg }) } }] });
+      },
+    });
+    const result = await provider.generate({
+      projectId: 'p', sessionId: 's', candidateId: 'c', providerId: provider.id, modelId: 'gpt-yyq',
+      mode: 'text-to-svg', prompt: '玫瑰',
+    }, { signal: new AbortController().signal });
+    expect(result.outputType).toBe('svg');
+    expect(result.outputs[0].mime).toBe('image/svg+xml');
+    expect(result.synthetic).toBe(false);
   });
 
   it('classifies provider errors and redacts the API key', async () => {
@@ -194,11 +326,60 @@ describe('Phase 4 AI providers', () => {
     });
     expect(status.defaultProviderId).toBe('openai-image');
     expect(JSON.stringify(status)).not.toContain('sk-test-secret');
-    expect(status.providers.find((provider) => provider.id === 'synthetic')?.synthetic).toBe(true);
+    expect(status.providers.map(provider => provider.id)).toEqual(['openai-image']);
   });
 });
 
 describe('Phase 4 AI job coordinator', () => {
+  it('can publish only active jobs without retaining image requests from past turns', async () => {
+    const coordinator = new AiJobCoordinator({ retainCompleted: false });
+    const sizes: number[] = [];
+    coordinator.subscribe(jobs => sizes.push(jobs.length));
+    for (let i = 0; i < 10; i++) {
+      const result = await coordinator.submit({
+        projectId: 'p', sessionId: 's', candidateId: String(i), requestDigest: 'digest',
+        providerId: 'synthetic', modelId: 'm', supportsCancellation: true, run: async () => resultFor('test', true),
+      });
+      expect(result.job.status).toBe('completed');
+    }
+    expect(Math.max(...sizes)).toBe(1);
+    expect(sizes.at(-1)).toBe(0);
+    expect(coordinator.getJobs()).toEqual([]);
+  });
+
+  it('settles every job on project switch without sending queued images', async () => {
+    const coordinator = new AiJobCoordinator({ concurrency: 2 });
+    const signals: AbortSignal[] = [];
+    const pending = Array.from({ length: 4 }, (_, i) => coordinator.submit({
+      projectId: 'old', sessionId: 'session', candidateId: String(i), requestDigest: 'digest',
+      providerId: 'synthetic', modelId: 'm', supportsCancellation: true,
+      run: signal => {
+        signals.push(signal);
+        return new Promise<AiGenerationResult>(() => {});
+      },
+    }));
+    coordinator.dispose();
+    expect((await Promise.all(pending)).map(outcome => outcome.job.status)).toEqual(Array(4).fill('cancelled'));
+    expect(signals).toHaveLength(2);
+    expect(signals.every(signal => signal.aborted)).toBe(true);
+  });
+
+  it('releases the queue after an unresponsive provider times out or aborts itself', async () => {
+    const coordinator = new AiJobCoordinator({ concurrency: 1 });
+    const input = {
+      projectId: 'test', sessionId: 'session', candidateId: 'a', requestDigest: 'digest',
+      providerId: 'synthetic', modelId: 'm', supportsCancellation: true,
+    };
+    const stalled = coordinator.submit({ ...input, timeoutMs: 20, run: () => new Promise(() => {}) });
+    const aborted = coordinator.submit({ ...input, candidateId: 'b', run: async () => {
+      throw new DOMException('cancelled', 'AbortError');
+    } });
+    const complete = coordinator.submit({ ...input, candidateId: 'c', run: async () => resultFor('test', true) });
+    expect((await stalled).error?.code).toBe('timeout');
+    expect((await aborted).job.status).toBe('cancelled');
+    expect((await complete).job.status).toBe('completed');
+  });
+
   it('limits concurrency and completes all queued jobs', async () => {
     const coordinator = new AiJobCoordinator({ concurrency: 2 });
     let active = 0;
@@ -223,16 +404,11 @@ describe('Phase 4 AI job coordinator', () => {
 
   it('cancels supported jobs but refuses to pretend unsupported jobs were cancelled', async () => {
     const coordinator = new AiJobCoordinator({ concurrency: 1 });
-    const blocked = new Promise<AiGenerationResult>((_, reject) => {
-      // Never resolves; cancellation must reject through the signal.
-      setTimeout(() => reject(new Error('should have been aborted')), 2000);
-    });
     const pending = coordinator.submit({
       id: 'job_cancel', projectId: 'p1', sessionId: 's1', candidateId: 'c1', requestDigest: 'd1',
       providerId: 'synthetic', modelId: 'm', supportsCancellation: true,
       run: (signal) => new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(new AiProviderError('cancelled', 'aborted', { retryable: true })), { once: true });
-        void blocked;
       }),
     });
     const cancel = coordinator.cancel('job_cancel');
@@ -252,6 +428,30 @@ describe('Phase 4 AI job coordinator', () => {
 });
 
 describe('Phase 4 AI candidate/session services', () => {
+  it('undoes canvas adoption without undoing completed or in-flight image requests', () => {
+    const project = newProject();
+    const snapshot = () => snapshotOfState({ project, quality: null, run: null, warnings: [], validation: [] }).project;
+    const before = snapshot();
+    const { candidateId, asset } = completeFirstCandidate(project);
+    const { sourceRecord } = AiCandidateService.adoptCandidate(project, candidateId);
+    const after = snapshot();
+    const pending = AiCandidateService.createCandidates(project, {
+      prompt: '花', mode: 'text-to-svg', count: 1, providerId: 'synthetic', modelId: 'm',
+    }).candidates[0]!;
+    AiCandidateService.setCandidateGenerating(project, pending.id);
+    const undone = restoreCanvasSnapshot(before, project);
+    expect(undone.design.assets[asset.id]?.dataBase64).toBe(asset.dataBase64);
+    expect(AiCandidateService.getCandidate(undone, candidateId)?.status).toBe('completed');
+    expect(AiCandidateService.getCandidate(undone, pending.id)?.status).toBe('generating');
+    AiCandidateService.cancelCandidate(undone, pending.id);
+    expect(AiCandidateService.getCandidate(project, pending.id)?.status).toBe('generating');
+    const redone = restoreCanvasSnapshot(after, undone);
+    expect(AiCandidateService.getCandidate(redone, candidateId)).toMatchObject({
+      status: 'adopted', artworkSourceId: sourceRecord.id,
+    });
+    expect(AiCandidateService.getCandidate(redone, pending.id)?.status).toBe('cancelled');
+  });
+
   it('builds a parent/child branch tree and supports retry', () => {
     const project = newProject();
     const first = AiCandidateService.createCandidates(project, {

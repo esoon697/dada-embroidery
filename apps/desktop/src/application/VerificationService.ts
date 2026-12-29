@@ -77,10 +77,21 @@ export class VerificationService {
     return plan ? StitchPlanService.bindQualityReport(report, plan) : report;
   }
 
+  /** Raw plans keep their identity when the canvas changes. The fit check does not. */
+  static matchesFitArea(project: ProjectSnapshot, report: QualityReport): boolean {
+    const area = report.fitArea;
+    if (!area) return false;
+    const hoop = findHoop(project.runtime?.selectedHoopId);
+    const target = hoop ?? project.design.canvas;
+    return area.source === (hoop ? 'hoop' : 'canvas') && area.hoopId === hoop?.id &&
+      area.widthMm === target.widthMm && area.heightMm === target.heightMm;
+  }
+
   static reportForCurrentPlan(project: ProjectSnapshot, report?: QualityReport | null): QualityReport | null {
     const plan = project.runtime?.plan ?? null;
     const candidate = report !== undefined ? report : project.runtime?.quality ?? null;
-    return StitchPlanService.qualityBelongsToPlan(candidate, plan) ? candidate : null;
+    return candidate && StitchPlanService.qualityBelongsToPlan(candidate, plan) &&
+      this.matchesFitArea(project, candidate) ? candidate : null;
   }
 
   static historyReports(project: ProjectSnapshot): QualityReport[] {

@@ -1,7 +1,7 @@
 export const examples = [
   {
     key: 'peaks', name: '日照雪山', fabric: '#24465a', edge: '#92c7bd',
-    prompt: '圆形户外刺绣章，金色太阳从两座雪山后升起，前景是两棵墨绿松树，深蓝底，五色平涂，轮廓清晰，无文字、无渐变。',
+    prompt: '圆形风景图案，金色太阳从两座雪山后升起，前景两棵墨绿松树，深蓝底，五色平涂，轮廓清晰，无文字。',
     motif: (
       <>
         <circle cx="92" cy="48" r="20" fill="#ffb452" />
@@ -16,7 +16,7 @@ export const examples = [
   },
   {
     key: 'flowers', name: '春日花束', fabric: '#f5e5c4', edge: '#edb76c',
-    prompt: '奶油白底的圆形花卉刺绣章，三朵珊瑚红与金黄色雏菊，墨绿色枝叶，茎部系小蝴蝶结，色块饱满，边缘清晰，无文字、无阴影。',
+    prompt: '奶油白底的圆形花卉图案，三朵珊瑚红与金黄色雏菊，墨绿色枝叶，花瓣简洁饱满，色块分明，无文字。',
     motif: (
       <>
         <path d="M77 126 80 42M84 127Q70 79 42 73M70 126Q81 94 117 67" stroke="#28594b" strokeWidth="4" fill="none"/>
@@ -34,7 +34,7 @@ export const examples = [
   },
   {
     key: 'moon', name: '月夜小猫', fabric: '#373455', edge: '#aea4d6',
-    prompt: '圆形刺绣布贴，蓝紫色夜空里一只深蓝小猫坐在金色月牙上，点缀几颗浅色星星，大色块，清晰剪影，四色以内，无文字、无渐变。',
+    prompt: '圆形夜景图案，蓝紫色夜空里一只深蓝小猫坐在金色月牙上，点缀三颗星星，清晰剪影，四色以内，无文字。',
     motif: (
       <>
         <path d="M76 25A52 52 0 1 0 133 94A49 49 0 0 1 76 25" fill="#ffcb64"/>
@@ -79,12 +79,14 @@ export function Badges({ onChoose }: { onChoose: (prompt: string) => void }) {
   );
 }
 
+export function withExample(draft: string, prompt: string) {
+  const before = draft.trimEnd();
+  if (!before || examples.some(item => item.prompt === before)) return prompt;
+  return before.endsWith(prompt) ? draft : before + '\n' + prompt;
+}
+
 export function PromptExamples({ draft, onChange }: { draft: string; onChange: (value: string) => void }) {
-  const choose = (prompt: string) => {
-    const before = draft.trimEnd();
-    const replace = !before || examples.some(item => item.prompt === before);
-    onChange(replace ? prompt : before.endsWith(prompt) ? draft : before + '\n' + prompt);
-  };
+  const choose = (prompt: string) => onChange(withExample(draft, prompt));
   return (
     <div className="prompt-examples">
       <h2>想绣一个什么图案？</h2>

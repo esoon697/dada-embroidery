@@ -9,7 +9,6 @@ import {
   newId,
   nextZOrder,
   objectBounds,
-  translateObject,
   type BooleanOperation,
   type DesignObject,
   type EmbroideryObject,
@@ -19,11 +18,12 @@ import {
   type StitchType,
   type Vec2,
 } from '@aemb/core';
+import { StitchPlanService } from '../../application/index';
+import { moveDraggedControls, moveObject, moveObjects, transformPath } from '../../application/ObjectTransform';
 import {
-  cloneProjectLight,
-  StitchPlanService,
-  restoreLightweightSnapshot,
-} from '../../application/index';
+  prepareLettering, prepareOutlineConversion, transformLettering, type LetteringInput,
+} from '../../application/LetteringService';
+import { restoreCanvasSnapshot } from './historyController';
 import { embroideryForObjects } from '../../lib/starter';
 import type {
   ExportResultDto,
@@ -42,6 +42,29 @@ import {
 } from '../workspaceHelpers';
 import type { Snapshot } from '../workspaceController';
 import type { WorkspaceControllerContext } from '../workspaceControllerContext';
+
+function addObjectCopy(draft: ProjectSnapshot, source: DesignObject, embroidery: EmbroideryObject | undefined,
+  copyId: string, embroideryId: string) {
+  const offsetMm = 4;
+  const copy = structuredClone(source);
+  // User-made copies are independent of future source reprocessing.
+  delete copy.sourceRef.artworkSourceId;
+  delete copy.sourceRef.regionKey;
+  copy.id = copyId;
+  copy.name = `${source.name} 副本`;
+  copy.zOrder = nextZOrder(draft.design);
+  copy.locked = false;
+  draft.design.objects.push(copy);
+  if (embroidery) {
+    const clone = structuredClone(embroidery);
+    clone.id = embroideryId;
+    clone.designObjectId = copy.id;
+    clone.sequence = draft.embroidery.objects.reduce((max, item) => Math.max(max, item.sequence + 1), 0);
+    clone.status = 'stale';
+    draft.embroidery.objects.push(clone);
+  }
+  moveObject(draft, copy, offsetMm, offsetMm);
+}
 
 /**
  * Design domain controller.
@@ -130,17 +153,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     const session = simplifySessionRef.current;
     if (!session) return;
     const current = stateRef.current;
-    const { project: baseProject } = restoreLightweightSnapshot(
-      session.baseline.project,
-      current.project.design.assets,
-      { keepVersionsFrom: current.project.versions },
-    );
+    const project = restoreCanvasSnapshot(session.baseline.project, current.project);
     const design = structuredClone(result.design);
-    design.assets = baseProject.design.assets;
+    design.assets = project.design.assets;
     design.revision = (session.baseline.project.design.revision ?? 0) + 1;
     design.metadata = { ...design.metadata, modifiedAt: new Date().toISOString() };
-    if (baseProject.design.artworkCatalog) design.artworkCatalog = structuredClone(baseProject.design.artworkCatalog);
-    const project = cloneProjectLight(baseProject);
+    if (project.design.artworkCatalog) design.artworkCatalog = project.design.artworkCatalog;
     project.design = design;
     project.embroidery = structuredClone(result.embroidery);
     if (!StitchPlanService.hasManualStitchEdits(project)) {
@@ -155,9 +173,8 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         warnings: [],
         plan: null,
         exports: session.baseline.project.runtime?.exports ?? [],
-        ...(session.baseline.project.runtime?.selectedHoopId
-          ? { selectedHoopId: session.baseline.project.runtime.selectedHoopId }
-          : {}),
+        selectedHoopId: project.runtime?.selectedHoopId,
+        machineName: project.runtime?.machineName,
       };
     }
     session.latestResult = result;
@@ -186,9 +203,11 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
       const result = session.latestResult;
       if (apply && result) {
         setState((prev) => {
-          pushVersion(prev.project, '设计简化（Simplify Design）');
+          const project = { ...prev.project };
+          pushVersion(project, '设计简化（Simplify Design）');
           return {
             ...prev,
+            project,
             past: [...prev.past, session.baseline].slice(-60),
             future: [],
             dirty: true,
@@ -210,9 +229,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         return;
       }
       setState((prev) => {
-        const { project: restored } = restoreLightweightSnapshot(session.baseline.project, prev.project.design.assets, {
-          keepVersionsFrom: prev.project.versions,
-        });
+        const restored = restoreCanvasSnapshot(session.baseline.project, prev.project);
         return {
           ...prev,
           project: restored,
@@ -222,7 +239,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           validation: session.baseline.validation,
           ...pruneSelection({ selectedId: session.baselineSelectedId, selectedIds: session.baselineSelectedIds }, restored),
           selectedStitchIds: [],
-          dirty: session.baselineDirty,
+          dirty: session.baselineDirty || prev.dirty,
           lastExport: session.baselineLastExport,
           focusedStitchIndex: session.baselineFocusedStitchIndex,
           artworkSources: reconcileSourcesWithProject(prev.artworkSources, restored),
@@ -350,30 +367,8 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         (draft) => {
           const source = draft.design.objects.find((item) => item.id === objectId);
           if (!source) return;
-          const copy = structuredClone(source);
-          // A user-made duplicate is independent of future source reprocessing.
-          delete copy.sourceRef.artworkSourceId;
-          delete copy.sourceRef.regionKey;
-          copy.id = copyId;
-          copy.name = `${source.name} 副本`;
-          copy.zOrder = nextZOrder(draft.design);
-          copy.locked = false;
-          copy.updatedAt = new Date().toISOString();
-          if (copy.type === 'path') translateObject(copy, 4, 4);
-          else {
-            copy.x += 4;
-            copy.y += 4;
-          }
-          draft.design.objects.push(copy);
           const embroidery = draft.embroidery.objects.find((item) => item.designObjectId === objectId);
-          if (embroidery) {
-            const clone = structuredClone(embroidery);
-            clone.id = cloneEmbroideryId;
-            clone.designObjectId = copy.id;
-            clone.sequence = draft.embroidery.objects.reduce((max, item) => Math.max(max, item.sequence + 1), 0);
-            clone.status = 'stale';
-            draft.embroidery.objects.push(clone);
-          }
+          addObjectCopy(draft, source, embroidery, copyId, cloneEmbroideryId);
         },
         { label: '复制对象' },
       );
@@ -420,29 +415,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         for (const [assetId, asset] of Object.entries(clip.assets ?? {})) {
           if (!draft.design.assets[assetId]) draft.design.assets[assetId] = structuredClone(asset);
         }
-        const copy = structuredClone(clip.design);
-        delete copy.sourceRef.artworkSourceId;
-        delete copy.sourceRef.regionKey;
-        copy.id = copyId;
-        copy.name = `${clip.design.name} 副本`;
-        copy.zOrder = nextZOrder(draft.design);
-        copy.locked = false;
-        copy.updatedAt = new Date().toISOString();
-        if (copy.type === 'path') translateObject(copy, 4, 4);
-        else {
-          copy.x += 4;
-          copy.y += 4;
-        }
-        draft.design.objects.push(copy);
-        const sourceEmbroidery = clip.embroidery;
-        if (sourceEmbroidery) {
-          const clone = structuredClone(sourceEmbroidery);
-          clone.id = cloneEmbroideryId;
-          clone.designObjectId = copy.id;
-          clone.sequence = draft.embroidery.objects.reduce((max, item) => Math.max(max, item.sequence + 1), 0);
-          clone.status = 'stale';
-          draft.embroidery.objects.push(clone);
-        }
+        addObjectCopy(draft, clip.design, clip.embroidery, copyId, cloneEmbroideryId);
       },
       { label: '粘贴对象' },
     );
@@ -467,12 +440,11 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           else if (patch.height !== undefined) scale = Math.min(20, Math.max(0.02, patch.height / height));
           if (Math.abs(scale - 1) > 1e-6) {
             if (object.type === 'path') {
-              object.rings = object.rings.map((ring) =>
-                ring.map((point) => ({
-                  x: before.minX + (point.x - before.minX) * scale,
-                  y: before.minY + (point.y - before.minY) * scale,
-                })),
-              );
+              transformLettering(object, [scale, 0, 0, scale]);
+              transformPath(draft, object, point => ({
+                x: before.minX + (point.x - before.minX) * scale,
+                y: before.minY + (point.y - before.minY) * scale,
+              }));
             } else {
               object.widthMm = Math.max(0.1, object.widthMm * scale);
               object.heightMm = Math.max(0.1, object.heightMm * scale);
@@ -481,7 +453,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const after = objectBounds(object);
           const dx = patch.x !== undefined ? patch.x - after.minX : 0;
           const dy = patch.y !== undefined ? patch.y - after.minY : 0;
-          if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) translateObject(object, dx, dy);
+          if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) moveObject(draft, object, dx, dy);
           object.updatedAt = new Date().toISOString();
         },
         { label },
@@ -509,13 +481,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const radians = (degrees * Math.PI) / 180;
           const cos = Math.cos(radians);
           const sin = Math.sin(radians);
-          object.rings = object.rings.map((ring) =>
-            ring.map((point) => {
-              const dx = point.x - cx;
-              const dy = point.y - cy;
-              return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
-            }),
-          );
+          transformLettering(object, [cos, -sin, sin, cos]);
+          transformPath(draft, object, point => {
+            const dx = point.x - cx;
+            const dy = point.y - cy;
+            return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+          });
           object.updatedAt = new Date().toISOString();
         },
         { label: `旋转对象 ${Math.round(degrees)}°` },
@@ -539,12 +510,11 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const bounds = objectBounds(object);
           const cx = (bounds.minX + bounds.maxX) / 2;
           const cy = (bounds.minY + bounds.maxY) / 2;
-          object.rings = object.rings.map((ring) =>
-            ring.map((point) => ({
-              x: axis === 'horizontal' ? 2 * cx - point.x : point.x,
-              y: axis === 'vertical' ? 2 * cy - point.y : point.y,
-            })),
-          );
+          transformLettering(object, axis === 'horizontal' ? [-1, 0, 0, 1] : [1, 0, 0, -1]);
+          transformPath(draft, object, point => ({
+            x: axis === 'horizontal' ? 2 * cx - point.x : point.x,
+            y: axis === 'vertical' ? 2 * cy - point.y : point.y,
+          }));
           object.updatedAt = new Date().toISOString();
         },
         { label: axis === 'horizontal' ? '水平翻转对象' : '垂直翻转对象' },
@@ -566,7 +536,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const targetY = axis === 'vertical' || axis === 'both' ? canvas.heightMm / 2 : (bounds.minY + bounds.maxY) / 2;
           const currentX = (bounds.minX + bounds.maxX) / 2;
           const currentY = (bounds.minY + bounds.maxY) / 2;
-          translateObject(object, targetX - currentX, targetY - currentY);
+          moveObject(draft, object, targetX - currentX, targetY - currentY);
         },
         { label: axis === 'both' ? '居中到画布' : axis === 'horizontal' ? '水平居中' : '垂直居中' },
       );
@@ -591,12 +561,11 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const cx = (bounds.minX + bounds.maxX) / 2;
           const cy = (bounds.minY + bounds.maxY) / 2;
           if (object.type === 'path') {
-            object.rings = object.rings.map((ring) =>
-              ring.map((point) => ({
-                x: cx + (point.x - cx) * scale,
-                y: cy + (point.y - cy) * scale,
-              })),
-            );
+            transformLettering(object, [scale, 0, 0, scale]);
+            transformPath(draft, object, point => ({
+              x: cx + (point.x - cx) * scale,
+              y: cy + (point.y - cy) * scale,
+            }));
           } else {
             object.widthMm = Math.max(0.1, object.widthMm * scale);
             object.heightMm = Math.max(0.1, object.heightMm * scale);
@@ -604,7 +573,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
           const after = objectBounds(object);
           const afterCx = (after.minX + after.maxX) / 2;
           const afterCy = (after.minY + after.maxY) / 2;
-          translateObject(object, draft.design.canvas.widthMm / 2 - afterCx, draft.design.canvas.heightMm / 2 - afterCy);
+          moveObject(draft, object, draft.design.canvas.widthMm / 2 - afterCx, draft.design.canvas.heightMm / 2 - afterCy);
         },
         { label: '适合画布' },
       );
@@ -665,9 +634,40 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     [attachObjects, commit, notify],
   );
 
+  const applyLettering = useCallback((input: LetteringInput) => {
+    try {
+      const change = prepareLettering(stateRef.current.project, input);
+      if (change) commit(change.apply, { label: input.target ? '编辑绣字' : '添加绣字', selection: change.id });
+      return true;
+    } catch (error) {
+      notify('warn', error instanceof Error ? error.message : '应用绣字失败。');
+      return false;
+    }
+  }, [commit, notify, stateRef]);
+
+  const convertLettering = useCallback((target: PathObject) => {
+    try {
+      const apply = prepareOutlineConversion(stateRef.current.project, target);
+      commit(apply, { label: '绣字转为普通图形', selection: target.id });
+      notify('success', '已转为普通图形，可撤销恢复可编辑绣字。');
+    } catch (error) {
+      notify('warn', error instanceof Error ? error.message : '转换绣字失败。');
+    }
+  }, [commit, notify, stateRef]);
+
+  const editableOutlines = useCallback((ids: string[], label: string) => {
+    if (!ensureEditable(ids, label)) return false;
+    const selected = new Set(ids);
+    if (stateRef.current.project.design.objects.some(o => selected.has(o.id) && o.type === 'path' && o.lettering)) {
+      notify('warn', '请先在属性中将绣字转为普通图形，再修改轮廓。');
+      return false;
+    }
+    return true;
+  }, [ensureEditable, notify, stateRef]);
+
   const insertPathPoint = useCallback(
     (objectId: string, ringIndex: number, afterIndex: number, x: number, y: number) => {
-      if (!ensureEditable([objectId], '添加路径节点')) return;
+      if (!editableOutlines([objectId], '添加路径节点')) return;
       commit(
         (draft) => {
           const object = draft.design.objects.find((item) => item.id === objectId);
@@ -681,12 +681,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         { label: '添加路径节点' },
       );
     },
-    [commit],
+    [commit, editableOutlines],
   );
 
   const deletePathPoint = useCallback(
     (objectId: string, ringIndex: number, pointIndex: number) => {
-      if (!ensureEditable([objectId], '删除路径节点')) return;
+      if (!editableOutlines([objectId], '删除路径节点')) return;
       const target = stateRef.current.project.design.objects.find((item) => item.id === objectId);
       if (!target || target.type !== 'path' || !target.rings[ringIndex] || target.rings[ringIndex]!.length <= 3) {
         notify('warn', '闭合轮廓至少需要保留 3 个节点。');
@@ -704,12 +704,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         { label: '删除路径节点' },
       );
     },
-    [commit, notify],
+    [commit, editableOutlines, notify, stateRef],
   );
 
   const roundObjectCorners = useCallback(
     (objectId: string, radiusMm: number) => {
-      if (!ensureEditable([objectId], '圆角处理')) return;
+      if (!editableOutlines([objectId], '圆角处理')) return;
       const radius = Math.min(50, Math.max(0.05, Number(radiusMm) || 1));
       commit(
         (draft) => {
@@ -721,12 +721,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         { label: `圆角处理 ${radius.toFixed(1)} mm` },
       );
     },
-    [commit],
+    [commit, editableOutlines],
   );
 
   const simplifyObjectPath = useCallback(
     (objectId: string, toleranceMm: number) => {
-      if (!ensureEditable([objectId], '简化路径')) return;
+      if (!editableOutlines([objectId], '简化路径')) return;
       const tolerance = Math.min(20, Math.max(0.01, Number(toleranceMm) || 0.2));
       commit(
         (draft) => {
@@ -738,12 +738,12 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         { label: `简化路径 ${tolerance} mm` },
       );
     },
-    [commit],
+    [commit, editableOutlines],
   );
 
   const booleanObjects = useCallback(
     (ids: string[], op: BooleanOperation) => {
-      if (!ensureEditable(ids, '布尔运算')) return;
+      if (!editableOutlines(ids, '布尔运算')) return;
       const project = stateRef.current.project;
       const selected = ids
         .map((id) => project.design.objects.find((object) => object.id === id))
@@ -822,7 +822,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
       );
       notify('success', `布尔「${label}」完成，生成 ${resultObjects.length} 个路径对象；需要重新制版。`);
     },
-    [commit, notify],
+    [commit, editableOutlines, notify, stateRef],
   );
 
   const applySimplification = useCallback(
@@ -846,7 +846,8 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
               warnings: [],
               plan: null,
               exports: draft.runtime?.exports ?? [],
-              ...(draft.runtime?.selectedHoopId ? { selectedHoopId: draft.runtime.selectedHoopId } : {}),
+              selectedHoopId: draft.runtime?.selectedHoopId,
+              machineName: draft.runtime?.machineName,
             };
           }
           firstId = draft.design.objects[0]?.id ?? null;
@@ -862,9 +863,6 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
         warnings: [],
         validation: [],
         lastExport: null,
-        aiJobs: [],
-        aiActiveCandidateId: null,
-        aiReferenceAssetIds: [],
         focusedStitchIndex: null,
       }));
       notify(
@@ -879,19 +877,18 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     (ids: string[], mode: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => {
       if (!ensureEditable(ids, '对齐')) return;
       const project = stateRef.current.project;
-      const list = ids
-        .map((id) => project.design.objects.find((object) => object.id === id))
-        .filter((object): object is DesignObject => Boolean(object));
+      const selected = new Set(ids);
+      const list = project.design.objects.filter(object => selected.has(object.id));
       if (list.length < 2) {
         notify('warn', '对齐至少需要选择两个对象。');
         return;
       }
-      const rects = list.map((object) => ({ object, bounds: objectBounds(object) }));
+      const rects = list.map(objectBounds);
       const union = {
-        minX: Math.min(...rects.map((item) => item.bounds.minX)),
-        maxX: Math.max(...rects.map((item) => item.bounds.maxX)),
-        minY: Math.min(...rects.map((item) => item.bounds.minY)),
-        maxY: Math.max(...rects.map((item) => item.bounds.maxY)),
+        minX: Math.min(...rects.map(item => item.minX)),
+        maxX: Math.max(...rects.map(item => item.maxX)),
+        minY: Math.min(...rects.map(item => item.minY)),
+        maxY: Math.max(...rects.map(item => item.maxY)),
       };
       const centerX = (union.minX + union.maxX) / 2;
       const centerY = (union.minY + union.maxY) / 2;
@@ -905,9 +902,9 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
       } as const;
       commit(
         (draft) => {
-          for (const { object } of rects) {
-            const target = draft.design.objects.find((item) => item.id === object.id);
-            if (!target) continue;
+          const offsets = new Map<string, Vec2>();
+          for (const target of draft.design.objects) {
+            if (!selected.has(target.id)) continue;
             const b = objectBounds(target);
             const bcx = (b.minX + b.maxX) / 2;
             const bcy = (b.minY + b.maxY) / 2;
@@ -919,8 +916,9 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
             else if (mode === 'top') dy = union.minY - b.minY;
             else if (mode === 'vcenter') dy = centerY - bcy;
             else if (mode === 'bottom') dy = union.maxY - b.maxY;
-            translateObject(target, dx, dy);
+            offsets.set(target.id, { x: dx, y: dy });
           }
+          moveObjects(draft, offsets);
         },
         { label: labels[mode] },
       );
@@ -932,8 +930,9 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     (ids: string[], axis: 'horizontal' | 'vertical') => {
       if (!ensureEditable(ids, '分布')) return;
       const project = stateRef.current.project;
+      const byId = new Map(project.design.objects.map(object => [object.id, object]));
       const list = ids
-        .map((id) => project.design.objects.find((object) => object.id === id))
+        .map(id => byId.get(id))
         .filter((object): object is DesignObject => Boolean(object));
       if (list.length < 3) {
         notify('warn', '分布至少需要选择三个对象。');
@@ -963,13 +962,15 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
       }
       commit(
         (draft) => {
-          for (const row of rows) {
-            const target = draft.design.objects.find((object) => object.id === row.id);
-            if (!target) continue;
+          const offsets = new Map<string, Vec2>();
+          for (const target of draft.design.objects) {
+            const position = positions.get(target.id);
+            if (position === undefined) continue;
             const b = objectBounds(target);
-            const delta = (positions.get(row.id) ?? row.min) - (horizontal ? b.minX : b.minY);
-            translateObject(target, horizontal ? delta : 0, horizontal ? 0 : delta);
+            const delta = position - (horizontal ? b.minX : b.minY);
+            offsets.set(target.id, { x: horizontal ? delta : 0, y: horizontal ? 0 : delta });
           }
+          moveObjects(draft, offsets);
         },
         { label: horizontal ? '水平等距分布' : '垂直等距分布' },
       );
@@ -1101,8 +1102,10 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     commit(draft => {
       const object = draft.design.objects.find(o => o.id === original.id);
       if (!object || object.locked || object.updatedAt !== original.updatedAt) return;
-      if (object.type === 'path' && moved.type === 'path') object.rings = moved.rings;
-      else if (object.type === 'image' && moved.type === 'image') {
+      if (object.type === 'path' && moved.type === 'path') {
+        moveDraggedControls(draft, object, moved);
+        object.rings = moved.rings;
+      } else if (object.type === 'image' && moved.type === 'image') {
         object.x = moved.x;
         object.y = moved.y;
       }
@@ -1135,6 +1138,8 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     fitObjectToCanvas,
     setLayerOrder,
     createManualPath,
+    applyLettering,
+    convertLettering,
     insertPathPoint,
     deletePathPoint,
     roundObjectCorners,

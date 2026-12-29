@@ -1,5 +1,4 @@
 import type {
-  AiDesignRequest,
   AiDesignResult,
   AiGenerationRequest,
   AiGenerationResult,
@@ -146,11 +145,6 @@ export type AiGenerateResult = {
   variation: number;
 };
 
-export type AiCandidatesPayload = {
-  request: AiDesignRequest;
-  count: number;
-};
-
 export type AiProviderStatus = {
   id: string;
   name: string;
@@ -168,13 +162,14 @@ export type AiProviderConfigStatus = {
   secureStorageAvailable: boolean;
 };
 
-export type AiConfigurePayload = {
-  providerId: string;
+export type AiModelListPayload = {
+  providerId: 'openai-image';
   endpoint: string;
-  model: string;
   /** Write-only: never returned to the renderer or persisted in project files. */
   apiKey?: string;
 };
+
+export type AiConfigurePayload = AiModelListPayload & { model: string };
 
 export type AiGeneratePayload = {
   requestId: string;
@@ -352,8 +347,8 @@ export type AembApi = {
   };
   ai: {
     /** Legacy SVG candidate API kept for compatibility; new UI uses generate/configure/config. */
-    generateCandidates(payload: AiCandidatesPayload): Promise<AiGenerateResult[]>;
     config(): Promise<AiProviderConfigStatus>;
+    listModels(payload: AiModelListPayload): Promise<string[]>;
     configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
     generate(payload: AiGeneratePayload): Promise<AiGenerationResult>;
     cancel(requestId?: string): Promise<AiCancelResult>;
@@ -388,6 +383,10 @@ export type AembApi = {
     dst(payload: ExportDstPayload): Promise<ExportResultDto>;
     rawMachine(payload: RawMachineExportPayload): Promise<ExportResultDto>;
     report(payload: ExportReportPayload): Promise<SaveReportResult>;
+    /** Desktop only. Browser previews use the print dialog's PDF destination. */
+    orderPdf?(suggestedName: string): Promise<SaveReportResult>;
+    proofPdf?(): Promise<SaveReportResult>;
+    nameBatch(entries: import('@aemb/core').NameBatchEntry[]): Promise<SaveReportResult>;
   };
   recovery: {
     load(): Promise<RecoveryEntry | null>;

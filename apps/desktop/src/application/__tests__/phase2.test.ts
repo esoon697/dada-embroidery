@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createDesignDocument,
   createEmbroideryDocument,
@@ -7,8 +7,10 @@ import {
   createPathObject,
   createAsset,
   digitize,
+  encodeDst,
   evaluatePlanStatus,
   runQualityChecks,
+  verifyDstRoundTrip,
   type ColorBlock,
   type DesignDocument,
   type EmbroideryDocument,
@@ -405,6 +407,51 @@ class MemoryFiles implements ExportFilePort {
 }
 
 describe('T04 DST staging, verification and atomic replace', () => {
+  it('rejects changed movement bytes despite unchanged counters and can retry the same path', async () => {
+    const { project } = makeProject();
+    const files = new MemoryFiles();
+    const target = '/out/test.dst';
+    const original = Uint8Array.of(7, 8), backup = Uint8Array.of(4, 5);
+    files.files.set(target, original);
+    files.files.set(target + '.bak', backup);
+    const request = { project, finalDocument: project.stitchEditing!.finalDocument };
+    const write = files.writeFile.bind(files);
+    vi.spyOn(files, 'writeFile').mockImplementationOnce(async (path, data) => {
+      if (typeof data === 'string') throw Error('binary DST expected');
+      data[512] ^= 1;
+      expect(verifyDstRoundTrip(data, request.finalDocument.stitches).ok).toBe(true);
+      await write(path, data);
+    });
+    const service = new ExportService({ files });
+    await expect(service.exportDstFile(request)).rejects.toMatchObject({ name: 'ExportVerificationError' });
+    expect(files.files.get(target)).toEqual(original);
+    expect(files.files.get(target + '.bak')).toEqual(backup);
+    expect(files.tempFiles()).toEqual([]);
+    await expect(service.exportDstFile(request)).resolves.toMatchObject({ saved: true, verified: true });
+    expect(files.files.get(target)).toEqual(encodeDst(request.finalDocument.stitches, { name: project.manifest.name }));
+    expect(files.files.get(target + '.bak')).toEqual(original);
+  });
+
+  it('serializes overlapping saves from separate IPC services even in the same millisecond', async () => {
+    const { project } = makeProject();
+    const files = new MemoryFiles();
+    const write = vi.spyOn(files, 'writeFile');
+    const request = { project, finalDocument: project.stitchEditing!.finalDocument };
+    const second = { ...project, manifest: { ...project.manifest, name: 'Second' } };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1730000000000);
+    try {
+      const outcomes = await Promise.all([
+        new ExportService({ files }).exportDstFile(request),
+        new ExportService({ files }).exportDstFile({ ...request, project: second }),
+      ]);
+      expect(outcomes.every(row => row.verified)).toBe(true);
+    } finally { clock.mockRestore(); }
+    expect(new Set(write.mock.calls.map(([path]) => path)).size).toBe(2);
+    expect(files.files.get('/out/test.dst.bak')).toEqual(encodeDst(request.finalDocument.stitches, { name: project.manifest.name }));
+    expect(files.files.get('/out/test.dst')).toEqual(encodeDst(request.finalDocument.stitches, { name: 'Second' }));
+    expect(files.tempFiles()).toEqual([]);
+  });
+
   it('writes temp first, backs up the old target and replaces only after read-back verification', async () => {
     const { project } = makeProject();
     const files = new MemoryFiles();
@@ -420,6 +467,7 @@ describe('T04 DST staging, verification and atomic replace', () => {
     expect(outcome.verified).toBe(true);
     expect(outcome.record?.planId).toBe(project.runtime!.plan!.id);
     expect(outcome.record?.inputDigest).toBe(project.runtime!.plan!.inputDigest);
+    expect(outcome.record?.reportId).toBe(project.runtime!.quality!.id);
     expect(files.tempFiles()).toEqual([]);
     expect(new TextDecoder().decode(files.files.get('/out/test.dst.bak')!)).toBe('OLD-TARGET');
     expect(new TextDecoder().decode(files.files.get('/out/test.dst')!)).not.toBe('OLD-TARGET');

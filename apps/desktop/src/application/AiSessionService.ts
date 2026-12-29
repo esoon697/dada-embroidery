@@ -1,10 +1,10 @@
 import {
-  AI_WORKSPACE_SCHEMA_VERSION,
   candidateDescendantIds,
   createAiSessionRecord,
   emptyAiWorkspace,
   interruptPendingAiCandidates,
   newId,
+  type AiCandidate,
   type AiSession,
   type AiSessionMessage,
   type AiWorkspaceState,
@@ -51,6 +51,19 @@ export class AiSessionService {
     workspace.activeSessionId = sessionId;
   }
 
+  /** Old projects may point at a failed, interrupted or missing first result. */
+  static previewCandidate(project: ProjectSnapshot, session: AiSession, preferred = session.activeCandidateId): AiCandidate | undefined {
+    let latest: AiCandidate | undefined;
+    for (const candidate of project.aiWorkspace?.candidates ?? []) {
+      if (candidate.sessionId !== session.id || (candidate.status !== 'completed' && candidate.status !== 'adopted')) continue;
+      const assetId = candidate.outputAssetIds[0];
+      if (!assetId || !project.design.assets[assetId]?.dataBase64) continue;
+      if (candidate.id === preferred) return candidate;
+      latest = candidate;
+    }
+    return latest;
+  }
+
   static appendMessage(project: ProjectSnapshot, sessionId: string, message: Omit<AiSessionMessage, 'id' | 'createdAt'> & { id?: string; createdAt?: string }): void {
     const session = AiSessionService.getSession(project, sessionId);
     if (!session) return;
@@ -82,6 +95,8 @@ export class AiSessionService {
     if (!project.aiWorkspace) return [];
     const result = interruptPendingAiCandidates(project.aiWorkspace);
     if (result.interruptedIds.length > 0) project.aiWorkspace = result.workspace;
+    const active = AiSessionService.activeSession(project);
+    if (active) active.activeCandidateId = AiSessionService.previewCandidate(project, active)?.id;
     return result.interruptedIds;
   }
 
@@ -135,7 +150,7 @@ export class AiSessionService {
       if (session.candidateIds.some((id) => removeIds.has(id))) {
         session.candidateIds = session.candidateIds.filter((id) => !removeIds.has(id));
         if (session.activeCandidateId && removeIds.has(session.activeCandidateId)) {
-          session.activeCandidateId = session.candidateIds[session.candidateIds.length - 1];
+          session.activeCandidateId = AiSessionService.previewCandidate(project, session)?.id;
         }
         session.updatedAt = new Date().toISOString();
       }

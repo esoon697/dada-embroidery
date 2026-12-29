@@ -1,6 +1,6 @@
 import type { Rect, Vec2 } from './units.js';
 import { clamp } from './units.js';
-import type { DesignDocument, PathObject } from './design.js';
+import { pathParts, type DesignDocument, type PathObject } from './design.js';
 import {
   boundsOfRings,
   distance,
@@ -18,7 +18,7 @@ import { fnv1a64 } from './ids.js';
 import {
   CURRENT_HASH_VERSION,
   canonicalJson,
-  computeStitchInputDigest,
+  computeStitchInputDigestFromSnapshot,
   normalizeStitchInput,
   type StitchInputSnapshot,
 } from './plan.js';
@@ -531,7 +531,7 @@ export function digitize(
   const selected = request.objectIds ? new Set(request.objectIds) : null;
   const embroideryObjects = [...request.embroidery.objects]
     .filter((object) => !selected || selected.has(object.id))
-    .sort((a, b) => a.sequence - b.sequence);
+    .sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id));
 
   const engine = {
     id: options.engineId ?? BUILTIN_ENGINE_ID,
@@ -541,7 +541,7 @@ export function digitize(
     { design: request.design, embroidery: request.embroidery, engine },
     CURRENT_HASH_VERSION,
   );
-  const inputDigest = computeStitchInputDigest({ design: request.design, embroidery: request.embroidery, engine });
+  const inputDigest = computeStitchInputDigestFromSnapshot(parameterSnapshot);
   const fingerprint = inputDigest;
   const paramsHash = fnv1a64(
     canonicalJson(
@@ -591,8 +591,9 @@ export function digitize(
     }
     // The builtin builder suppresses near-zero moves. Include the incoming
     // point so a change of predecessor cannot suppress or introduce a jump.
+    const parts = pathParts(path);
     const key = cache && JSON.stringify([engine, builder.currentPoint, path.id, path.name,
-      path.rings, path.openContours, embroideryObject.stitchType, embroideryObject.parameters]);
+      parts, path.openContours, embroideryObject.stitchType, embroideryObject.parameters]);
     const prior = key && cache?.get(embroideryObject.id, key);
     const start = builder.stitchCount;
     const localWarnings: string[] = [];
@@ -608,10 +609,15 @@ export function digitize(
       prior.warnings.forEach(addWarning);
       reused++;
     } else {
-      generateObject(builder, path, embroideryObject, warning => {
+      const warn = (warning: string) => {
         localWarnings.push(warning);
         addWarning(warning);
-      });
+      };
+      for (const [index, rings] of parts.entries()) {
+        throwIfAborted(options.signal);
+        if (index > 0) builder.trim();
+        generateObject(builder, rings === path.rings ? path : { ...path, rings }, embroideryObject, warn);
+      }
     }
     const count = builder.stitchCount - start;
     if (key && count > 0) {

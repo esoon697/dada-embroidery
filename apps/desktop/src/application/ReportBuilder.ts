@@ -71,8 +71,7 @@ export function buildExportReport(input: ReportBuilderInput): AuditReport {
     input.exports !== undefined ? input.exports ?? [] : project.runtime?.exports ?? [];
   const readiness = evaluateExportReadiness({ project, plan, quality, exports });
   const currentPlan = readiness.currentPlan;
-  const boundQuality =
-    currentPlan && StitchPlanService.qualityBelongsToPlan(quality, currentPlan) ? quality : null;
+  const boundQuality = readiness.reason === 'ready' || readiness.reason === 'blocking-checks' ? quality : null;
   // Without a matching quality report there is no current export in the report.
   const currentExport = boundQuality ? readiness.currentExport : null;
   const history = exports

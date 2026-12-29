@@ -133,12 +133,14 @@ function styleValue(attribute: string | null, style: string | null, property: st
 
 function elementFill(element: Element): string | null {
   const fill = styleValue(element.getAttribute('fill'), element.getAttribute('style'), 'fill');
+  // Only an unspecified paint inherits its parent's color or the import fallback.
+  if (/^(none|transparent)$/i.test(fill?.trim() ?? '')) return 'none';
   return parseColor(fill);
 }
 
-function elementStroke(element: Element): string | null {
-  const stroke = styleValue(element.getAttribute('stroke'), element.getAttribute('style'), 'stroke');
-  return parseColor(stroke);
+function hasStroke(element: Element, inherited: boolean): boolean {
+  const stroke = styleValue(element.getAttribute('stroke'), element.getAttribute('style'), 'stroke')?.trim().toLowerCase();
+  return !stroke || stroke === 'inherit' ? inherited : stroke !== 'none' && stroke !== 'transparent';
 }
 
 function numberAttribute(element: Element, name: string, fallback = 0): number {
@@ -529,21 +531,22 @@ export function importSvg(svgText: string, options: SvgImportOptions): SvgImport
   const fallbackColors = options.fallbackColors ?? ['#333333'];
   const candidates: Candidate[] = [];
 
-  const walk = (element: Element, parentMatrix: Matrix, inheritedColor: string | null): void => {
+  const walk = (element: Element, parentMatrix: Matrix, inheritedColor: string | null, inheritedStroke = false): void => {
     const tag = element.tagName.toLowerCase();
     if (tag === 'defs' || tag === 'metadata' || tag === 'title' || tag === 'desc' || tag === 'style') return;
     const matrix = multiply(parentMatrix, parseTransform(element.getAttribute('transform')));
     const color = elementFill(element) ?? inheritedColor;
+    const stroke = hasStroke(element, inheritedStroke);
     if (tag === 'g' || tag === 'svg') {
       for (let i = 0; i < element.childNodes.length; i += 1) {
         const child = element.childNodes[i];
-        if (child && child.nodeType === 1) walk(child as Element, matrix, color);
+        if (child && child.nodeType === 1) walk(child as Element, matrix, color, stroke);
       }
       return;
     }
-    const rings = elementToRings(element);
-    if (rings.length === 0) {
-      if (elementStroke(element)) warnings.push(`Skipped stroke-only <${tag}> element (strokes are not embroidered yet).`);
+    const rings = color === 'none' ? [] : elementToRings(element);
+    if (!rings.some(ring => ring.length >= 3)) {
+      if (stroke) warnings.push(`Skipped stroke-only <${tag}> element (strokes are not embroidered yet).`);
       return;
     }
     const transformed = rings

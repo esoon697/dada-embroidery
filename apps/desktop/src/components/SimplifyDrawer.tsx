@@ -99,11 +99,11 @@ export function SimplifyDrawer({
   }, [actions]);
 
   const apply = useCallback(() => {
-    if (busy || !preview) return;
+    if (busy || error || !preview) return;
     requestRef.current += 1;
     actions.finishSimplifySession(true);
     actions.closeOverlay();
-  }, [actions, busy, preview]);
+  }, [actions, busy, error, preview]);
 
   useEffect(() => {
     if (leaving) return;
@@ -151,7 +151,7 @@ export function SimplifyDrawer({
           <div>
             <span className="studio-kicker">实时简化 · 画布草稿</span>
             <h3>简化设计</h3>
-            <p>调整配置会立即重绘画布，无需手动生成预览；取消后恢复原设计，应用后写入一条版本，之后点击“生成针迹”。</p>
+            <p>调整参数可预览简化效果。取消会恢复原设计，应用后新增一条版本记录。</p>
           </div>
           <button type="button" className="icon-btn" onClick={cancel} aria-label="关闭简化设计抽屉">
             <Icon name="cross" />
@@ -289,7 +289,7 @@ export function SimplifyDrawer({
                   </ul>
                 ) : null}
               </>
-            ) : (
+            ) : error ? null : (
               <div className="simplify-empty">
                 <span className="studio-spinner" />
                 <p>正在根据当前参数计算并更新画布…</p>
@@ -301,7 +301,7 @@ export function SimplifyDrawer({
         <footer className="modal-foot simplify-drawer-foot">
           <span className="muted small">取消会完整还原进入抽屉前的设计；应用后可通过撤销或版本历史回退。</span>
           <Button variant="ghost" onClick={cancel}>取消</Button>
-          <Button variant="gold" onClick={apply} disabled={busy || !preview}>
+          <Button variant="gold" onClick={apply} disabled={busy || !!error || !preview}>
             <Icon name="check" /> {busy ? '正在更新画布…' : '应用简化并关闭'}
           </Button>
         </footer>

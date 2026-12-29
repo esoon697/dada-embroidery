@@ -11,6 +11,7 @@ import {
   type AiValidationResult,
 } from '@aemb/core';
 import { utf8ToBase64 } from './base64';
+import { openAiEndpoint } from './openAiEndpoints';
 
 export type OpenAiSvgProviderOptions = {
   id?: string;
@@ -37,14 +38,6 @@ const CAPABILITIES: AiProviderCapabilities = {
 
 /** OpenAI-compatible chat-completions adapter for structured SVG generation. */
 export function createOpenAiSvgProvider(options: OpenAiSvgProviderOptions): AiProvider {
-  const legacy = createHttpDesignProvider({
-    endpoint: options.endpoint,
-    model: options.model,
-    apiKey: options.apiKey,
-    timeoutMs: options.timeoutMs,
-    fetchImpl: options.fetchImpl,
-    id: options.id ?? 'openai-svg',
-  });
   const provider: AiProvider = {
     id: options.id ?? 'openai-svg',
     name: options.name ?? 'OpenAI-compatible SVG Provider',
@@ -59,6 +52,11 @@ export function createOpenAiSvgProvider(options: OpenAiSvgProviderOptions): AiPr
         throw new AiProviderError('validation-failed', validation.issues.map((item) => item.message).join('；'));
       }
       try {
+        const legacy = createHttpDesignProvider({
+          ...options,
+          endpoint: openAiEndpoint(options.endpoint, 'chat/completions'),
+          id: provider.id,
+        });
         const result = await legacy.generate(
           {
             prompt: request.prompt,

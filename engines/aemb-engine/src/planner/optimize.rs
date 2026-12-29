@@ -35,6 +35,7 @@ pub struct OptimizeResult {
 struct TStitch {
     stitch: Stitch,
     thread: Option<String>,
+    anchor: bool,
 }
 
 fn expand_threads(stitches: &[Stitch], blocks: &[ColorBlock]) -> Vec<Option<String>> {
@@ -199,41 +200,47 @@ pub fn optimize_stitches(
     params_by_design: &BTreeMap<String, EmbroideryParameters>,
     cancel: &AtomicBool,
 ) -> Result<OptimizeResult, EngineError> {
+    optimize_with_anchors(stitches, color_blocks, params_by_design, &[], cancel)
+}
+
+/// Anchor indices refer to the assembled stream in ascending order. They are
+/// local to this run and never become part of a stitch or the wire format.
+pub(crate) fn optimize_with_anchors(
+    stitches: Vec<Stitch>,
+    color_blocks: &[ColorBlock],
+    params_by_design: &BTreeMap<String, EmbroideryParameters>,
+    anchors: &[usize],
+    cancel: &AtomicBool,
+) -> Result<OptimizeResult, EngineError> {
     let mut stats = OptimizeStats::default();
     let (tiny_before, long_before) = length_issues(&stitches, params_by_design);
     stats.tiny_before = tiny_before;
     stats.long_before = long_before;
 
     let threads = expand_threads(&stitches, color_blocks);
-    let threaded: Vec<TStitch> = stitches
+    let mut collapsed: Vec<TStitch> = Vec::with_capacity(stitches.len());
+    let mut threaded = stitches
         .into_iter()
         .zip(threads)
-        .map(|(stitch, thread)| TStitch { stitch, thread })
-        .collect();
+        .enumerate()
+        .map(|(index, (stitch, thread))| {
+            let anchor = stitch.kind == StitchKind::Jump && anchors.binary_search(&index).is_ok();
+            TStitch { stitch, thread, anchor }
+        })
+        .peekable();
 
-    // 1) Collapse consecutive jumps to a single jump at the final target.
+    // 1) Only automatic jumps may be elided. Stop at each requested waypoint.
     check_cancel(cancel)?;
-    let mut collapsed: Vec<TStitch> = Vec::with_capacity(threaded.len());
-    let mut i = 0usize;
-    while i < threaded.len() {
-        if threaded[i].stitch.kind == StitchKind::Jump {
-            let mut j = i;
-            while j + 1 < threaded.len() && threaded[j + 1].stitch.kind == StitchKind::Jump {
-                j += 1;
+    while let Some(mut item) = threaded.next() {
+        if item.stitch.kind == StitchKind::Jump {
+            let first_thread = item.thread.take();
+            while !item.anchor && threaded.peek().is_some_and(|next| next.stitch.kind == StitchKind::Jump) {
+                item = threaded.next().expect("peeked jump");
+                stats.jumps_collapsed += 1;
             }
-            if j > i {
-                stats.jumps_collapsed += j - i;
-            }
-            let mut last = threaded[j].clone();
-            if last.thread.is_none() {
-                last.thread = threaded[i].thread.clone();
-            }
-            collapsed.push(last);
-            i = j + 1;
-        } else {
-            collapsed.push(threaded[i].clone());
-            i += 1;
+            item.thread = item.thread.or(first_thread);
         }
+        collapsed.push(item);
     }
 
     // 2) Remove redundant trims (more than one trim without a normal stitch).
@@ -290,7 +297,10 @@ pub fn optimize_stitches(
                     || next_kind == Some(StitchKind::Trim)
                     || next_kind == Some(StitchKind::ColorChange);
                 let internal_same = previous_source.is_some() && previous_source == next_source;
-                if seen_normal
+                // Entry travel has already applied the routing trim policy.
+                // An exit anchor must precede any trim of its object.
+                if !item.anchor
+                    && seen_normal
                     && length > MAX_UNTRIMMED_JUMP_MM
                     && !trim_adjacent
                     && !internal_same
@@ -302,6 +312,7 @@ pub fn optimize_stitches(
                         trimmed.push(TStitch {
                             stitch: trim_stitch,
                             thread: previous.thread.clone().or_else(|| item.thread.clone()),
+                            anchor: false,
                         });
                         stats.trims_inserted += 1;
                         cut_since_normal = true;
@@ -343,6 +354,7 @@ pub fn optimize_stitches(
                             split.push(TStitch {
                                 stitch: intermediate,
                                 thread: item.thread.clone().or_else(|| previous_thread.clone()),
+                                anchor: false,
                             });
                             stats.max_splits_added += 1;
                         }

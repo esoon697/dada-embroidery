@@ -1,48 +1,28 @@
 import { usePreviewSession } from '../state/usePreviewSession';
 import { SampleSurface } from '../components/StitchSurface';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ModelSetupDialog } from '../components/ModelSetupDialog';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AiComposer, useAiImageInput } from '../components/AiComposer';
+import { AiHistory } from '../components/AiHistory';
+import { aiHistory, assetUrl, previewCounts, runningBatch, versionError } from '../state/aiCreation';
+import { aiRetryBlockReason, CUTOUT_PROMPT, imageProvider } from '../state/aiDraftSlice';
 import { PromptExamples } from '../components/artwork/PromptExamples';
-import {
-  intentLabel,
-  type AiCandidate,
-  type AiIntent,
-  type AiSession,
-  type AiTurn,
-  type PathObject,
-} from '@aemb/core';
-import { coloredTrace, canJoinDraft, traceFitsCanvas } from '../state/importDraftSlice';
+import type { PathObject } from '@aemb/core';
+import { coloredTrace, canJoinDraft, svgImportWarnings, traceFitsCanvas } from '../state/importDraftSlice';
 import { useWorkspace } from '../state/workspace';
 import { Button, NumberField, Segmented, Toggle } from '../components/Controls';
 import { Disclosure } from '../components/Disclosure';
-import { Fade, switchTab } from '../components/Motion';
+import { switchTab } from '../components/Motion';
 import { Select } from '../components/Select';
 import { Icon } from '../components/Icons';
 import { formatNumber, openRingsToPathD, ringsToPathD } from '../lib/format';
 import type { ImageSourcePayload, ImageTraceOptions } from '../shared/contracts';
 
 const STATUS_LABEL: Record<string, string> = {
-  queued: '排队中',
-  generating: '生成中',
-  completed: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-  adopted: '已加入',
   processing: '描摹中',
   ready: '可加入',
   error: '失败',
   done: '已加入',
 };
-
-function assetUrl(project: { design: { assets: Record<string, { mime: string; dataBase64?: string }> } }, assetId: string | undefined): string | null {
-  if (!assetId) return null;
-  const asset = project.design.assets[assetId];
-  return asset?.dataBase64 ? `data:${asset.mime};base64,${asset.dataBase64}` : null;
-}
-
-function candidateUrl(project: Parameters<typeof assetUrl>[0], candidate: AiCandidate | undefined): string | null {
-  return candidate ? assetUrl(project, candidate.outputAssetIds[0]) : null;
-}
 
 function tracedObjectsSvgUrl(objects: readonly PathObject[], widthMm: number, heightMm: number): string {
   const body = objects
@@ -80,11 +60,10 @@ function TracePresets({ options, onChange }: { options: ImageTraceOptions; onCha
   );
 }
 
-export function CreationWorkspace(): JSX.Element {
+export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Element {
   const state = useWorkspace();
-  const { project, shell, actions, aiDraft, aiProviderStatus, aiSelectedProviderId, aiActiveCandidateId, aiBusy, aiJobs, aiLocalPreview, aiLocalBusy, importDraft } = state;
+  const { project, shell, actions, aiDraft, aiProviderStatus, aiPreviewAssetId, aiActiveCandidateId, aiBusy, aiJobs, aiLocalPreview, aiLocalBusy, importDraft } = state;
   const module = shell.creationModule;
-  const [showModelDialog, setShowModelDialog] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [compare, setCompare] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -93,96 +72,54 @@ export function CreationWorkspace(): JSX.Element {
   const [joining, setJoining] = useState(false);
   const [localTolerance, setLocalTolerance] = useState(aiLocalPreview?.tolerance ?? 18);
 
-  const workspace = project.aiWorkspace;
-  const sessions = workspace?.sessions ?? [];
-  const activeSession: AiSession | undefined = useMemo(() => {
-    if (!workspace) return undefined;
-    return (
-      workspace.sessions.find((session) => session.id === workspace.activeSessionId) ??
-      workspace.sessions.find((session) => session.status === 'active') ??
-      workspace.sessions[workspace.sessions.length - 1]
-    );
-  }, [workspace]);
-  const sessionCandidates = useMemo(
-    () => (workspace && activeSession ? workspace.candidates.filter((candidate) => candidate.sessionId === activeSession.id) : []),
-    [workspace, activeSession],
-  );
-  const turns = useMemo(
-    () => (workspace && activeSession ? (workspace.turns ?? []).filter((turn) => turn.sessionId === activeSession.id).sort((a, b) => a.index - b.index) : []),
-    [workspace, activeSession],
-  );
-  const selectedCandidate =
-    sessionCandidates.find((candidate) => candidate.id === aiActiveCandidateId) ??
-    sessionCandidates.find((candidate) => candidate.id === activeSession?.activeCandidateId) ??
-    sessionCandidates[sessionCandidates.length - 1];
-  const parentCandidate = selectedCandidate?.parentCandidateId
-    ? workspace?.candidates.find((candidate) => candidate.id === selectedCandidate.parentCandidateId)
-    : undefined;
-
-  const draftBaseAsset = aiDraft.baseAssetId ? project.design.assets[aiDraft.baseAssetId] : undefined;
-  const baseAssetId = aiDraft.baseAssetId ?? selectedCandidate?.outputAssetIds[0];
-  const baseAsset = baseAssetId ? project.design.assets[baseAssetId] : undefined;
-  const hasBase = Boolean(baseAsset);
-  const baseImageUrl = aiDraft.baseAssetId ? assetUrl(project, aiDraft.baseAssetId) : candidateUrl(project, parentCandidate);
-  const selectedImageUrl = candidateUrl(project, selectedCandidate);
-
-  const providers = (aiProviderStatus?.providers ?? []).filter(p => p.capabilities.textToImage || p.capabilities.imageEdit);
-  const selectedProvider =
-    providers.find((provider) => provider.id === (aiSelectedProviderId ?? aiProviderStatus?.defaultProviderId)) ?? providers[0];
-  const providerSupportsImages = Boolean(selectedProvider?.capabilities.textToImage || selectedProvider?.capabilities.imageEdit);
-  const needsModel = !selectedProvider || !selectedProvider.configured || !providerSupportsImages;
-  const providerLabel = (provider: (typeof providers)[number]): string =>
-    `${provider.name.replace(/ Provider$/, '')}${provider.configured ? '' : '（未配置）'}`;
-
-  const draftText = hasBase ? aiDraft.instruction : aiDraft.prompt;
-  const providerBusy = aiBusy && aiJobs.some((job) => job.projectId === project.manifest.id && (job.status === 'queued' || job.status === 'running'));
-
-  useEffect(() => {
-    setCompare(false);
-  }, [selectedCandidate?.id]);
+  const history = useMemo(() => aiHistory(project), [project]);
+  const { active, version, candidates: sessionCandidates } = history;
+  const selectedCandidate = aiActiveCandidateId ? history.byId.get(aiActiveCandidateId)?.candidate : undefined;
+  const candidateId = selectedCandidate?.id;
+  const selectedIndex = version(candidateId);
+  const parentIndex = version(selectedCandidate?.parentCandidateId);
+  const previewAssetId = aiPreviewAssetId ?? selectedCandidate?.outputAssetIds[0];
+  const previewAsset = previewAssetId ? project.design.assets[previewAssetId] : undefined;
+  const selectedImageUrl = assetUrl(project, previewAssetId);
+  const unselectedResult = !selectedImageUrl && history.turns[0]?.versions.find(({ candidate }) =>
+    !!project.design.assets[candidate.outputAssetIds[0] ?? '']?.dataBase64);
+  const baseImageUrl = assetUrl(project, selectedCandidate?.baseAssetId ?? selectedCandidate?.requestSnapshot.baseAssetId);
+  const previewLabel = selectedCandidate ? `第 ${selectedIndex} 版` : previewAsset?.fileName ?? '本地图片';
+  const picture = aiDraft.picture;
+  const pictureUrl = assetUrl(project, picture?.assetId);
+  const pictureLabel = picture?.candidateId ? `第 ${version(picture.candidateId)} 版`
+    : picture && project.design.assets[picture.assetId]?.fileName || '本地图片';
+  const samePicture = picture?.assetId === previewAssetId && picture?.candidateId === candidateId;
+  const selectedProvider = imageProvider(aiProviderStatus);
+  const batch = aiBusy ? runningBatch(project, aiJobs) : undefined;
+  const providerBusy = !!batch;
+  const otherSession = batch && batch.sessionId !== active?.id;
+  const failed = sessionCandidates.find(candidate => candidate.turnId === aiDraft.followTurnId && !!aiDraft.followTurnId &&
+    (candidate.status === 'failed' || candidate.status === 'cancelled') && candidate.providerId === selectedProvider?.id &&
+    candidate.modelId === selectedProvider?.modelId);
+  const modelRejected = failed?.error?.code === 'image-model-required' || failed?.error?.code === 'image-edit-unavailable';
+  const needsSetup = !selectedProvider || modelRejected || failed?.error?.code === 'auth';
+  const retry = !!failed && aiDraft.count === 1 && !aiRetryBlockReason(project, failed, selectedProvider);
+  const files = useAiImageInput({
+    enabled: module === 'ai' && !aiLocalPreview && !joining,
+    onImage: image => { actions.openAiForAsset('', image); composer.current?.focus(); },
+  });
+  const submitAi = () => {
+    if (providerBusy || aiLocalBusy || files.loading || !aiDraft.prompt.trim()) return;
+    if (needsSetup) { onSetup(); return; }
+    if (retry) void actions.retryAiCandidate(failed.id);
+    else void actions.generateAi();
+  };
+  const submitLabel = modelRejected ? '更换模型' : needsSetup ? '设置 AI' : retry ? '重试'
+    : (picture ? '修改图片' : '生成图片') + (aiDraft.count > 1 ? ` · ${aiDraft.count} 张` : '');
+  const appendPrompt = (text: string) => {
+    const current = aiDraft.prompt.trimEnd();
+    if (!current.endsWith(text)) actions.updateAiDraft({ prompt: current ? current + '，' + text : text });
+    composer.current?.focus();
+  };
   useEffect(() => {
     if (aiLocalPreview) setLocalTolerance(aiLocalPreview.tolerance);
   }, [aiLocalPreview?.tolerance, aiLocalPreview?.baseAssetId]);
-
-  const selectCandidate = (candidateId: string): void => {
-    actions.selectAiCandidate(candidateId);
-  };
-
-  const baseParams = (): { baseAssetId?: string; baseCandidateId?: string } => {
-    if (aiDraft.baseAssetId) return { baseAssetId: aiDraft.baseAssetId };
-    if (selectedCandidate?.outputAssetIds[0]) {
-      return { baseAssetId: selectedCandidate.outputAssetIds[0], baseCandidateId: selectedCandidate.id };
-    }
-    return {};
-  };
-
-  const submitAi = (): void => {
-    if (needsModel || providerBusy || aiLocalBusy) return;
-    const text = draftText.trim();
-    if (!text) return;
-    const base = baseParams();
-    const intent: AiIntent = hasBase ? aiDraft.editTab : 'text-to-image';
-    void actions.generateAi(text, {
-      intent,
-      instruction: hasBase ? text : undefined,
-      ...base,
-      count: aiDraft.count,
-      ratio: aiDraft.ratio,
-      style: aiDraft.style,
-      providerId: selectedProvider?.id,
-    });
-  };
-
-  const quickCutout = (): void => {
-    if (needsModel || providerBusy || aiLocalBusy) return;
-    void actions.generateAi('抠图，只保留主体，边缘干净', {
-      intent: 'cutout',
-      instruction: '抠图，只保留主体，边缘干净',
-      ...baseParams(),
-      count: 1,
-      providerId: selectedProvider?.id,
-    });
-  };
 
   const joinSelected = async (): Promise<void> => {
     if (!selectedCandidate || joining) return;
@@ -194,106 +131,65 @@ export function CreationWorkspace(): JSX.Element {
     }
   };
 
-  const activeTurnForSelected = selectedCandidate?.turnId
-    ? turns.find((turn) => turn.id === selectedCandidate.turnId)
-    : undefined;
-  const selectedIndex = selectedCandidate ? sessionCandidates.findIndex((candidate) => candidate.id === selectedCandidate.id) + 1 : 0;
-
-  const joinLabel = selectedCandidate?.outputType === 'svg' ? '加入画布' : '调整绣版';
-  const primaryAiAction = (): JSX.Element => {
-    if (aiLocalPreview) {
-      return (
-        <>
-          <Button variant="gold" onClick={() => void actions.applyAiRemoveBackground()} disabled={aiLocalBusy} data-testid="ai-primary-action">
-            {aiLocalBusy ? '处理中…' : '应用为新版本'}
-          </Button>
-          <Button variant="ghost" onClick={() => actions.cancelAiLocalPreview()}>取消</Button>
-        </>
-      );
-    }
-    if (providerBusy) {
-      return (
-        <Button variant="secondary" onClick={() => void actions.cancelAi()} data-testid="ai-primary-action">
-          取消生成
-        </Button>
-      );
-    }
-    if (needsModel && selectedCandidate && (selectedCandidate.status === 'completed' || selectedCandidate.status === 'adopted')) {
-      return (
-        <Button variant="gold" onClick={() => void joinSelected()} disabled={joining} data-testid="ai-primary-action">
-          {joinLabel}
-        </Button>
-      );
-    }
-    if (needsModel) {
-      return (
-        <Button variant="gold" onClick={() => setShowModelDialog(true)} data-testid="ai-primary-action">
-          配置模型
-        </Button>
-      );
-    }
-    const retryable = selectedCandidate?.status === 'failed' || selectedCandidate?.status === 'cancelled';
-    if (draftText.trim() && !(retryable && draftText.trim() === (selectedCandidate.requestSnapshot.instruction || selectedCandidate.prompt))) {
-      return (
-        <>
-          <Button variant="gold" onClick={submitAi} data-testid="ai-primary-action">
-            {hasBase ? '应用修改' : '生成图片'}
-          </Button>
-          {selectedCandidate && (selectedCandidate.status === 'completed' || selectedCandidate.status === 'adopted') ? (
-            <Button variant="ghost" onClick={() => void joinSelected()} disabled={joining}>
-              {joinLabel}
-            </Button>
-          ) : null}
-        </>
-      );
-    }
-    if (selectedCandidate?.status === 'failed' || selectedCandidate?.status === 'cancelled') {
-      return (
-        <>
-          <Button variant="gold" onClick={() => void actions.retryAiCandidate(selectedCandidate.id)} data-testid="ai-primary-action">
-            重试
-          </Button>
-          <Button variant="ghost" onClick={() => { composer.current?.focus(); composer.current?.select(); }}>修改指令</Button>
-        </>
-      );
-    }
-    if (selectedCandidate && (selectedCandidate.status === 'completed' || selectedCandidate.status === 'adopted')) {
-      return (
-        <Button variant="gold" onClick={() => void joinSelected()} disabled={joining} data-testid="ai-primary-action">
-          {joining ? '准备中…' : joinLabel}
-        </Button>
-      );
-    }
-    return (
-      <Button variant="gold" onClick={submitAi} disabled={!draftText.trim()} data-testid="ai-primary-action">
-        {hasBase ? '应用修改' : '生成图片'}
-      </Button>
-    );
-  };
-
-  const candidateId = selectedCandidate?.id;
-  const aiItem = candidateId ? importDraft.items.find(item => item.aiSource?.aiCandidateId === candidateId) : undefined;
+  const aiItem = candidateId ? importDraft.items.find(item => item.aiSource?.aiCandidateId === candidateId)
+    : aiPreviewAssetId && previewAsset ? importDraft.items.find(item => !item.aiSource && item.source &&
+      item.source.fileName === previewAsset.fileName && item.source.mime === previewAsset.mime && item.source.dataBase64 === previewAsset.dataBase64) : undefined;
   const activeImport = module === 'ai' ? aiItem : importDraft.items.find(item => item.id === importDraft.activeId);
+  // The trace item is created asynchronously. Its arrival must not reset a tab the user has chosen.
+  const previewKey = module === 'ai' ? candidateId ?? aiPreviewAssetId : activeImport?.id;
+  const generated = module === 'ai' && !!selectedCandidate && selectedCandidate.execution !== 'local' &&
+    selectedCandidate.requestSnapshot.intent !== 'remove-background';
+  useLayoutEffect(() => {
+    setImportView(generated ? 'original' : 'thread');
+    setCompare(false);
+  }, [module, previewKey, generated]);
+
   const lastRequested = useRef<string>();
-  const canTraceAi = module === 'ai' && !aiLocalPreview && !providerBusy && !!selectedImageUrl &&
-    selectedCandidate?.outputType !== 'svg' && selectedCandidate?.status === 'completed';
+  const canTraceAi = module === 'ai' && !aiLocalPreview && !!selectedImageUrl && previewAsset?.mime !== 'image/svg+xml';
   useEffect(() => {
-    if (!canTraceAi || !candidateId) { lastRequested.current = undefined; return; }
+    const key = candidateId ?? aiPreviewAssetId;
+    if (!canTraceAi || !key) { lastRequested.current = undefined; return; }
     if (aiItem) {
+      lastRequested.current = undefined;
       if (aiItem.id !== importDraft.activeId) actions.selectImportItem(aiItem.id);
-    } else if (lastRequested.current !== candidateId) {
-      lastRequested.current = candidateId;
-      void actions.joinAiCandidate(candidateId, true);
+    } else if (lastRequested.current !== key) {
+      lastRequested.current = key;
+      if (candidateId) void actions.joinAiCandidate(candidateId, true);
+      else if (previewAsset?.dataBase64) {
+        const { fileName, mime, dataBase64, widthPx, heightPx } = previewAsset;
+        actions.stageLocalBitmap({ fileName: fileName ?? '本地图片', mime, dataBase64, widthPx, heightPx }, true);
+      }
     }
-  }, [actions, candidateId, canTraceAi, aiItem, importDraft.activeId]);
+  }, [actions, candidateId, aiPreviewAssetId, previewAsset, canTraceAi, aiItem, importDraft.activeId]);
+  const linkedSources = useMemo(() => new Set(project.design.objects.flatMap(object =>
+    object.sourceRef.artworkSourceId ? [object.sourceRef.artworkSourceId] : [])), [project.design.objects]);
+  const linked = !!activeImport?.sourceId && linkedSources.has(activeImport.sourceId);
+  const adopted = linked && activeImport?.status === 'done';
+  const canJoin = activeImport && canJoinDraft(activeImport, project);
+  const stale = activeImport?.kind === 'image' && !!activeImport.traceRequest && !traceFitsCanvas(activeImport, project);
+  // An unchanged adoption already has authoritative stitches, including manual edits.
+  const adoptedCanvas = useMemo(() => {
+    if (!adopted || !state.planStatus.fresh) return;
+    const final = project.stitchEditing?.finalDocument;
+    const current = final ? { ...project, stitches: final.stitches, colorBlocks: final.colorBlocks } : project;
+    return current.stitches.length ? current : undefined;
+  }, [adopted, state.planStatus.fresh, project]);
+  // Both tabs refer to the same trial, including when a user stops or retries it.
   const sample = usePreviewSession(module === 'ai' && !canTraceAi ? undefined : activeImport);
-  const sampleView = sample.session ? (
+  const sampleProject = adoptedCanvas ?? sample.session?.project;
+  const sampleView = sampleProject ? (
     <div className="creation-preview sample-board">
-      <SampleSurface project={sample.session.project} linen={linen}/>
+      <SampleSurface project={sampleProject} linen={linen}/>
     </div>
   ) : (
     <div className="creation-preview sample-board" role="status">
-      {sample.error ? <div className="sample-error"><p>{sample.error}</p>
+      {adopted ? <p>已加入画布。请返回工作台更新针迹后查看绣效。</p>
+        : activeImport && !canJoin && (stale || activeImport.status !== 'processing') ?
+          <div className="sample-error"><p>{stale ? '画布尺寸已变化，请重新预览。' : activeImport.error ??
+            (activeImport.status === 'cancelled' ? '已停止分区。' : '未找到可制版的图形，请检查原稿或调整分区。')}</p>
+            {activeImport.kind === 'image' && <Button size="sm" onClick={actions.retryImportTrace}>重新分区</Button>}
+          </div>
+        : sample.error ? <div className="sample-error"><p>{sample.error}</p>
         <Button size="sm" onClick={sample.retry}>重新试算</Button></div> :
         <span className="sample-progress"><span className="studio-spinner"/> {sample.pending ? '正在试算绣效…' : '正在划分色块…'}
           {sample.pending && <Button size="sm" variant="secondary" onClick={sample.cancel} data-testid="cancel-trial">停止试算</Button>}
@@ -302,14 +198,25 @@ export function CreationWorkspace(): JSX.Element {
   );
   const fabricToggle = <button className="fabric-toggle" title="切换棉麻或纯色布面" aria-pressed={linen}
     onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/>{linen ? '棉麻' : '纯色'}</button>;
-  const sampleStats = sample.session && <small className="sample-stats">{formatNumber(sample.session.project.stitches.length)} 条针迹
-    {sample.session.needsReview ? ' · 采用时需核对' : ''}</small>;
+  const counts = useMemo(() => sampleProject && previewCounts(sampleProject), [sampleProject]);
+  const sampleStats = counts && <small className="sample-stats">{adopted ? '当前画布' : '试算合计'} · {formatNumber(counts.needles)} 针 · {counts.colors} 色
+    {sample.session?.needsReview ? ' · 采用时需核对' : ''}</small>;
+  const traceIssue = aiItem && !adopted && !canJoin && aiItem.status !== 'processing';
+  const previewState = sampleStats ?? (adopted ? '请回画布更新针迹'
+    : traceIssue ? <>
+      <span title={aiItem.error}>{stale ? '画布尺寸已变化' : aiItem.status === 'cancelled' ? '已停止分区'
+        : aiItem.error || '没有可绣区域，请调整分区'}</span>
+      {importView === 'original' && <button className="ai-text-link" disabled={aiItem.id !== importDraft.activeId}
+        onClick={actions.retryImportTrace}>重新分区</button>}
+    </> : sample.error ? <>
+      <span title={sample.error}>{sample.error}</span>
+      {importView === 'original' && <button className="ai-text-link" onClick={sample.retry}>重新试算</button>}
+    </> : <><span className="studio-spinner"/>{sample.pending ? '正在试算绣效…' : '正在划分色块…'}</>);
 
-  const offerAiPreview = !!selectedImageUrl && selectedCandidate?.outputType !== 'svg' &&
+  const offerAiPreview = !!selectedCandidate && !!selectedImageUrl && selectedCandidate?.outputType !== 'svg' &&
     (selectedCandidate?.status === 'completed' || selectedCandidate?.status === 'adopted') &&
     !importDraft.items.some(item => item.aiSource?.aiCandidateId === selectedCandidate.id);
   const canvas = activeImport?.draftCanvas ?? project.design.canvas;
-  const stale = activeImport?.kind === 'image' && !!activeImport.traceRequest && !traceFitsCanvas(activeImport, project);
   const trace = useMemo(() => activeImport && !stale ? coloredTrace(activeImport) : undefined, [activeImport, stale]);
   const preview = useMemo(() => {
     if (module !== 'import' || !trace?.objects.length) return null;
@@ -318,19 +225,16 @@ export function CreationWorkspace(): JSX.Element {
       colors: [...new Set((activeImport?.traceResult ?? trace).objects.map(object => object.fillColor.toUpperCase()))],
     };
   }, [module, trace, activeImport, canvas.widthMm, canvas.heightMm]);
-  useEffect(() => { setImportView('thread'); setCompare(false); }, [activeImport?.id, module, candidateId]);
-  const linked = activeImport && project.design.objects.some(o => o.sourceRef.artworkSourceId === activeImport.sourceId);
   const updateImport = (patch: Partial<ImageTraceOptions>): void => {
     actions.updateImportOptions(patch);
   };
 
-  const canJoin = activeImport && canJoinDraft(activeImport, project);
   const importHint = !activeImport ? '选择文件' : stale ? '画布尺寸已变化'
     : activeImport.status === 'processing' ? '正在分区…'
     : activeImport.status === 'cancelled' ? '分区已停止'
     : activeImport.status === 'error' ? '请检查文件或重试'
     : canJoin ? sample.pending ? '试算中' : sample.error ? '试算失败' : '预览中'
-    : linked && activeImport.status === 'done' ? '已加入画布' : '未找到可用对象';
+    : adopted ? '已加入画布' : '未找到可用对象';
 
   const joinImport = async (): Promise<void> => {
     if (joining) return;
@@ -346,69 +250,7 @@ export function CreationWorkspace(): JSX.Element {
     <div className="creation-workspace" data-testid="creation-workspace">
       {module === 'ai' ? (
         <div className="creation-body creation-body--ai">
-          <aside className="creation-rail" aria-label="AI 会话与版本">
-            <div className="creation-rail-head">
-              <span>会话</span>
-              <Button size="sm" variant="secondary" onClick={() => actions.newAiSession()} data-testid="ai-new-session">
-                <Icon name="plus" size={13} /> 新对话
-              </Button>
-            </div>
-            <div className="creation-scroll">
-              {sessions.length > 0 ? (
-                <div className="creation-session-list">
-                  {sessions.slice().reverse().map((session) => (
-                    <button
-                      key={session.id}
-                      type="button"
-                      className={session.id === activeSession?.id ? 'creation-session is-active' : 'creation-session'}
-                      onClick={() => actions.selectAiSession(session.id)}
-                    >
-                      <span className="ellipsis" title={session.title}>{session.title}</span>
-                      <small>{session.candidateIds.length}</small>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {activeSession && turns.length > 0 ? (
-                <div className="creation-turns">
-                  {turns.map((turn) => {
-                    const turnCandidates = turn.candidateIds
-                      .map((id) => sessionCandidates.find((candidate) => candidate.id === id))
-                      .filter((candidate): candidate is AiCandidate => Boolean(candidate));
-                    return (
-                      <article key={turn.id} className="creation-turn" data-testid="ai-turn">
-                        <header>
-                          <span>第 {turn.index + 1} 轮 · {intentLabel(turn.intent)}</span>
-                          <small>{STATUS_LABEL[turn.status] ?? turn.status}</small>
-                        </header>
-                        <p className="ellipsis" title={turn.instruction}>{turn.instruction}</p>
-                        <div className="creation-thumbs">
-                          {turnCandidates.map((candidate) => {
-                            const url = candidateUrl(project, candidate);
-                            const active = candidate.id === selectedCandidate?.id;
-                            return (
-                              <button
-                                key={candidate.id}
-                                type="button"
-                                className={active ? 'creation-thumb is-active' : 'creation-thumb'}
-                                onClick={() => selectCandidate(candidate.id)}
-                                title={STATUS_LABEL[candidate.status] ?? candidate.status}
-                                data-testid="ai-version-thumb"
-                              >
-                                {url ? <img src={url} alt="" /> : <span>{STATUS_LABEL[candidate.status] ?? candidate.status}</span>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="creation-muted">生成的图片会保留在这里，可随时选回上一版。</p>
-              )}
-            </div>
-          </aside>
+          <AiHistory history={history} onReuse={appendPrompt} disabled={files.loading || joining}/>
 
           <section className="creation-canvas" aria-label="版本预览">
             {aiLocalPreview ? (
@@ -418,7 +260,7 @@ export function CreationWorkspace(): JSX.Element {
                 </div>
                 <span className="creation-preview-caption">去背景预览</span>
               </div>
-            ) : selectedImageUrl || baseImageUrl ? (
+            ) : selectedImageUrl ? (
               <div className="creation-preview-wrap">
                 <div className="creation-preview-toolbar">
                   {canTraceAi && <Segmented<'original' | 'thread'>
@@ -431,34 +273,70 @@ export function CreationWorkspace(): JSX.Element {
                       value={compare ? 'compare' : 'single'}
                       options={[
                         { value: 'single', label: '当前版本' },
-                        { value: 'compare', label: '对比上一版' },
+                        { value: 'compare', label: '对比修改前' },
                       ]}
-                      onChange={(value) => setCompare(value === 'compare')}
+                      onChange={(value) => { setCompare(value === 'compare'); if (value === 'compare') setImportView('original'); }}
                       ariaLabel="预览方式"
                     />
-                  ) : null}
-                  {providerBusy ? (
-                    <span className="creation-preview-status"><span className="studio-spinner" /> 生成中…</span>
                   ) : null}
                 </div>
                 {compare && baseImageUrl && selectedImageUrl ? (
                   <div className="creation-compare">
-                    <div className="creation-preview is-checker"><img src={baseImageUrl} alt="上一版" /></div>
-                    <div className="creation-preview is-checker"><img src={selectedImageUrl} alt="当前版本" /></div>
+                    <div className="creation-preview is-checker"><img src={baseImageUrl} alt="修改前" />
+                      <span>修改前{parentIndex > 0 && ` · 第 ${parentIndex} 版`}</span></div>
+                    <div className="creation-preview is-checker"><img src={selectedImageUrl} alt="当前版本" />
+                      <span>修改后 · {previewLabel}</span></div>
                   </div>
-                ) : canTraceAi && importView === 'thread' && (!aiItem || aiItem.status === 'processing' || canJoin) ? sampleView : (
+                ) : canTraceAi && importView === 'thread' ? sampleView : (
                   <div className="creation-preview is-checker">
-                    <img src={selectedImageUrl ?? baseImageUrl ?? undefined} alt={selectedImageUrl ? `第 ${selectedIndex} 个版本` : '待修改的原图'} />
+                    <img src={selectedImageUrl} alt={previewLabel} data-testid="ai-original" />
                   </div>
                 )}
-                <span className="creation-preview-caption">
-                  {selectedImageUrl ? `第 ${selectedIndex} 个版本` : '待修改的原图'}
-                  {aiItem?.error ? ' · ' + aiItem.error : aiItem?.status === 'ready' && !canJoin ? ' · 未找到可用色块，请调整分区' : sampleStats}
-                  {activeTurnForSelected?.baseCandidateId ? ' · 基于上一版' : ''}
-                </span>
+                <div className="ai-preview-footer">
+                  <div className="creation-preview-caption" aria-live="polite">
+                    <span className="ellipsis" title={previewLabel}>预览 · {previewLabel}</span>
+                    {parentIndex > 0 && <span>来自第 {parentIndex} 版</span>}
+                    {canTraceAi && <span className="ai-preview-state" data-testid="ai-preview-state">{previewState}</span>}
+                  </div>
+                  <div className="ai-preview-buttons">
+                    {canTraceAi && previewAssetId && !samePicture && <Button size="sm" variant="secondary" disabled={files.loading} data-testid="ai-use-preview"
+                      onClick={() => {
+                        actions.updateAiDraft({ picture: { assetId: previewAssetId, candidateId } });
+                        composer.current?.focus();
+                      }}>用这张修改</Button>}
+                    {canTraceAi ? <>
+                      <Button size="sm" variant="secondary" data-testid="ai-adjust" disabled={joining || !aiItem || aiItem.id !== importDraft.activeId}
+                        onClick={() => {
+                          if (candidateId && (aiItem?.status === 'done' || stale)) void joinSelected();
+                          else if (aiPreviewAssetId && aiItem?.source && (aiItem.status === 'done' || stale)) actions.stageLocalBitmap(aiItem.source);
+                          else switchTab('creation', () => actions.setCreationModule('import'));
+                        }}>调整绣版</Button>
+                      <Button size="sm" variant="gold" data-testid="ai-join" title={previewLabel + ' · ' + importHint}
+                        disabled={joining || !sample.session || !canJoin || aiItem?.id !== importDraft.activeId}
+                        onClick={() => void joinImport()}>{linked && aiItem?.status === 'done' ? '已加入画布' : linked ? '更新画布' : '加入画布'}</Button>
+                    </> : selectedCandidate?.outputType === 'svg' &&
+                      <Button variant="secondary" size="sm" data-testid="ai-join"
+                        disabled={joining || linkedSources.has(selectedCandidate.artworkSourceId ?? '')}
+                        onClick={() => void joinSelected()}>
+                        {linkedSources.has(selectedCandidate.artworkSourceId ?? '') ? '已加入画布' : '加入画布'}
+                      </Button>}
+                  </div>
+                </div>
               </div>
-            ) : providerBusy ? (
-              <div className="creation-empty" role="status"><span className="studio-spinner" /><strong>正在生成图案…</strong></div>
+            ) : providerBusy && !otherSession ? (
+              <div className="creation-empty" role="status"><span className="studio-spinner" /><strong>正在生成图案…</strong>
+                <p>可以继续写下一轮描述，新结果会保存在创作记录里。</p></div>
+            ) : unselectedResult ? (
+              <div className="creation-empty" role="status">
+                <strong>新图片已保存到创作记录</strong>
+                <p>当前输入已保留，预览新图不会更换底图。</p>
+                <Button onClick={() => actions.selectAiCandidate(unselectedResult.candidate.id)}>
+                  查看第 {unselectedResult.number} 版
+                </Button>
+              </div>
+            ) : failed ? (
+              <div className="creation-empty"><strong>{failed.status === 'cancelled' ? '已取消生成' : '这次没有生成图片'}</strong>
+                <p>输入已保留。{needsSetup ? '请检查 AI 设置。' : '可以调整描述，或在创作记录中查看详情。'}</p></div>
             ) : (
               <PromptExamples draft={aiDraft.prompt} onChange={(prompt) => {
                 actions.updateAiDraft({ prompt });
@@ -467,173 +345,92 @@ export function CreationWorkspace(): JSX.Element {
             )}
           </section>
 
-          <aside className="creation-panel" aria-label="AI 生图操作">
+          <aside className="creation-panel" aria-label="AI 创作">
             <div className="creation-rail-head">
-              <strong>{aiLocalPreview ? '去背景预览' : hasBase ? '修改图案' : '生成图案'}</strong>
-              <small>{needsModel ? '待配置' : selectedProvider?.synthetic ? '演示模式' : '模型已配置'}</small>
+              <strong>{aiLocalPreview ? '去背景预览' : 'AI 创作'}</strong>
+              <small>{!selectedProvider ? '未设置 AI' : selectedProvider.synthetic ? '演示模式' : '图片模型已配置'}</small>
             </div>
             <div className="creation-panel-scroll">
-              <div className="creation-model-row">
-                <Select
-                  className="input select" disabled={!providers.length}
-                  value={selectedProvider?.id ?? ''}
-                  onChange={(event) => actions.setAiProvider(event.target.value)}
-                  aria-label="模型"
-                >
-                  {!providers.length && <option value="">未配置图片模型</option>}
-                  {providers.map((provider) => (
-                    <option key={provider.id} value={provider.id}>{providerLabel(provider)}</option>
-                  ))}
-                </Select>
-                {!needsModel && <Button size="sm" variant="ghost" onClick={() => setShowModelDialog(true)} data-testid="ai-open-model-setup">
-                  配置模型
-                </Button>}
-              </div>
-
-              {needsModel ? (
-                <div className="creation-block-card">
-                  <strong>尚未连接生图模型</strong>
-                  <p>连接后可生成和修改图片，也可以直接导入本地图片。</p>
-                  <Button variant="secondary" onClick={() => void actions.startImportPick()}>导入本地文件</Button>
-                </div>
-              ) : null}
-
-              {hasBase ? (
-                <div className="creation-base">
-                  <span>底图</span>
-                  <strong className="ellipsis">
-                    {draftBaseAsset?.fileName ?? (selectedCandidate ? `第 ${selectedIndex} 个版本` : '当前底图')}
-                  </strong>
-                </div>
-              ) : null}
-
-              {hasBase && !aiLocalPreview ? (
-                <div className="creation-edit-tabs" role="tablist" aria-label="修图方式">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={aiDraft.editTab === 'image-to-image'}
-                    className={aiDraft.editTab === 'image-to-image' ? 'creation-edit-tab is-active' : 'creation-edit-tab'}
-                    onClick={() => aiDraft.editTab !== 'image-to-image' && switchTab('edit', () => actions.updateAiDraft({ editTab: 'image-to-image' }))}
-                  >
-                    图生图
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={aiDraft.editTab === 'image-edit'}
-                    className={aiDraft.editTab === 'image-edit' ? 'creation-edit-tab is-active' : 'creation-edit-tab'}
-                    onClick={() => aiDraft.editTab !== 'image-edit' && switchTab('edit', () => actions.updateAiDraft({ editTab: 'image-edit' }))}
-                  >
-                    指令修图
-                  </button>
-                </div>
-              ) : null}
-
               {aiLocalPreview ? (
                 <div className="creation-local">
                   <label className="studio-field">
                     <span>背景容差 {localTolerance}</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={120}
-                      value={localTolerance}
-                      onChange={(event) => setLocalTolerance(Number(event.target.value))}
-                      onPointerUp={() => void actions.previewAiRemoveBackground(localTolerance)}
-                      onKeyUp={() => void actions.previewAiRemoveBackground(localTolerance)}
-                    />
+                    <input type="range" min={0} max={120} value={localTolerance}
+                      onChange={event => {
+                        const next = Number(event.target.value);
+                        setLocalTolerance(next);
+                        void actions.previewAiRemoveBackground(next);
+                      }}/>
                   </label>
-                  {aiLocalPreview.stats.confidence === 'low' ? (
-                    <p className="creation-warning">未检测到统一背景，可调高容差，或改用 AI 抠图。</p>
-                  ) : null}
+                  {aiLocalPreview.stats.confidence === 'low' && <p className="creation-warning">未检测到统一背景，可调高容差，或取消后尝试 AI 抠图。</p>}
                 </div>
-              ) : (
-                <>
-                  {hasBase && !needsModel ? (
-                    <div className="creation-quick">
-                      <button type="button" onClick={() => void actions.previewAiRemoveBackground(18)} disabled={providerBusy || aiLocalBusy} data-testid="ai-quick-remove-bg">
-                        去背景
-                      </button>
-                      <button type="button" onClick={quickCutout} disabled={providerBusy || !selectedProvider?.capabilities.imageEdit} data-testid="ai-quick-cutout">
-                        AI 抠图
-                      </button>
-                      <button type="button" onClick={() => actions.updateAiDraft({ editTab: 'image-to-image' })} disabled={providerBusy}>
-                        改风格
-                      </button>
-                    </div>
-                  ) : null}
-                  <label className="studio-field">
-                    <span>{hasBase ? (aiDraft.editTab === 'image-to-image' ? '描述想变成什么样' : '描述要改什么') : '描述你想生成的图案'}</span>
-                    <textarea
-                      ref={composer}
-                      value={draftText}
-                      rows={5}
-                      placeholder={
-                        hasBase
-                          ? aiDraft.editTab === 'image-to-image'
-                            ? '例如：改成扁平刺绣风格，保留主体'
-                            : '例如：去掉背景，只保留中间的猫'
-                          : '例如：一朵玫瑰徽章，扁平刺绣风格'
-                      }
-                      onChange={(event) =>
-                        hasBase
-                          ? actions.updateAiDraft({ instruction: event.target.value })
-                          : actions.updateAiDraft({ prompt: event.target.value })
-                      }
-                      onKeyDown={(event) => {
-                        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                          event.preventDefault();
-                          submitAi();
-                        }
-                      }}
-                      data-testid="ai-composer-input"
-                    />
-                    <small className="composer-hint">{selectedProvider?.synthetic ? '演示模型用于体验流程，生成结果为示例图。' : needsModel ? '输入内容会保留，配置后即可生成。' : 'Ctrl + Enter 提交描述'}</small>
-                  </label>
-                </>
-              )}
-
-              {selectedCandidate?.error ? (
-                <div className="creation-error" role="alert">
-                  <strong>生成失败：{selectedCandidate.error.message}</strong>
-                </div>
-              ) : null}
-
-              <Disclosure className="creation-advanced" open={showAdvanced} onToggle={(event) => setShowAdvanced((event.target as HTMLDetailsElement).open)}>
-                <summary>高级设置</summary>
-                <div className="creation-form">
-                  {!hasBase ? (
-                    <div className="creation-ratio-row">
-                      <span>比例</span>
-                      <div className="creation-chips">
-                        {['1:1', '3:2', '2:3'].map((ratio) => (
-                          <button
-                            key={ratio}
-                            type="button"
-                            className={aiDraft.ratio === ratio ? 'is-active' : ''}
-                            onClick={() => actions.updateAiDraft({ ratio })}
-                          >
-                            {ratio}
-                          </button>
-                        ))}
+              ) : <>
+                <AiComposer input={composer} text={aiDraft.prompt} files={files} onChange={prompt => actions.updateAiDraft({ prompt })}
+                  picture={picture ? { url: pictureUrl ?? '', label: pictureLabel } : undefined}
+                  onPreview={picture && !samePicture ? () => picture.candidateId
+                    ? actions.selectAiCandidate(picture.candidateId) : actions.openAiForAsset(picture.assetId) : undefined}
+                  onRemove={() => { actions.updateAiDraft({ picture: null }); composer.current?.focus(); }}
+                  onSubmit={submitAi} hint={selectedProvider?.synthetic ? '演示模式使用示例图片' : !selectedProvider
+                    ? '可直接预览和制版，使用 AI 前请先设置图片模型。' : 'Ctrl + Enter 提交 · 仅发送本次内容'}/>
+                {picture && <div className="creation-quick">
+                  <button type="button" disabled={providerBusy || aiLocalBusy || files.loading || !pictureUrl} data-testid="ai-quick-remove-bg"
+                    onClick={() => void actions.previewAiRemoveBackground(18)}>{aiLocalBusy ? '处理中…' : '本地去背景'}</button>
+                  <button type="button" onClick={() => appendPrompt(CUTOUT_PROMPT)} data-testid="ai-quick-cutout">AI 抠图</button>
+                  <button type="button" onClick={() => appendPrompt('保留主体轮廓，合并相近色块，去掉零碎装饰和细线')}>简化细节</button>
+                  <button type="button" data-testid="ai-quick-style" onClick={() => appendPrompt('将整张图改成简洁的平涂插画，保留主体特征，用轮廓清晰的大色块替代纹理和细线')}>改风格</button>
+                </div>}
+                {failed && !providerBusy && <div className="creation-error" role="alert">
+                  <strong>{failed.status === 'cancelled' ? '已取消生成，输入已保留。' : '生成失败：' + versionError(failed)}</strong>
+                </div>}
+                <Disclosure className="creation-advanced" open={showAdvanced} onToggle={(event) => setShowAdvanced((event.target as HTMLDetailsElement).open)}>
+                  <summary>高级设置 <small>{picture ? '跟随底图' : aiDraft.ratio} · {aiDraft.count} 张</small></summary>
+                  <div className="creation-form">
+                    {!picture ? (
+                      <div className="creation-ratio-row">
+                        <span>比例</span>
+                        <div className="creation-chips">
+                          {['1:1', '3:2', '2:3'].map((ratio) => (
+                            <button
+                              key={ratio}
+                              type="button"
+                              aria-pressed={aiDraft.ratio === ratio}
+                              className={aiDraft.ratio === ratio ? 'is-active' : ''}
+                              onClick={() => actions.updateAiDraft({ ratio })}
+                            >
+                              {ratio}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  ) : null}
-                  <label className="studio-field">
-                    <span>数量</span>
-                    <Select className="input select" value={aiDraft.count} onChange={(event) => actions.updateAiDraft({ count: Number(event.target.value) })}>
-                      {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count}</option>)}
-                    </Select>
-                  </label>
-                </div>
-              </Disclosure>
+                    ) : null}
+                    <label className="studio-field">
+                      <span>数量</span>
+                      <Select className="input select" value={aiDraft.count} onChange={(event) => actions.updateAiDraft({ count: Number(event.target.value) })}>
+                        {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count}</option>)}
+                      </Select>
+                    </label>
+                    {aiDraft.count > 1 && <small className="composer-hint">将分别请求 {aiDraft.count} 张图片，服务商可能按张计费。</small>}
+                  </div>
+                </Disclosure>
+              </>}
             </div>
+            {batch && <div className="ai-batch-progress" role="status" data-testid="ai-batch-progress">
+              {otherSession && <button type="button" className="ai-text-link ellipsis"
+                onClick={() => actions.selectAiSession(batch.sessionId)}>前往生成中的对话 · {batch.title}</button>}
+              <div><span className="studio-spinner"/>{batch.editing ? '正在修改图片' : '正在生成图片'}
+                {batch.total > 1 && <span>已处理 {batch.finished} / {batch.total}{batch.failed ? ` · ${batch.failed} 张失败` : ''}</span>}
+              </div>
+              {batch.total > 1 && <progress max={batch.total} value={batch.finished} aria-label="本轮已处理图片"/>}
+            </div>}
             <div className="creation-panel-actions">
-              {sample.session && canTraceAi && !draftText.trim() && aiItem?.id === importDraft.activeId ? <>
-                <Button variant="gold" disabled={joining} data-testid="ai-primary-action" onClick={() => void joinImport()}>采用绣版</Button>
-                <Button variant="secondary" data-testid="ai-adjust" onClick={() => switchTab('creation', () => actions.setCreationModule('import'))}>调整绣版</Button>
-              </> : primaryAiAction()}
+              {aiLocalPreview ? <>
+                <Button variant="gold" disabled={aiLocalBusy} data-testid="ai-primary-action"
+                  onClick={() => void actions.applyAiRemoveBackground()}>应用为新版本</Button>
+                <Button variant="ghost" onClick={actions.cancelAiLocalPreview}>取消</Button>
+              </> : providerBusy ? <Button variant="secondary" onClick={() => void actions.cancelAi()} data-testid="ai-primary-action">
+                {otherSession ? '取消另一对话的生成' : batch.total > 1 ? '取消剩余任务' : '取消生成'}
+              </Button> : <Button variant="gold" disabled={aiLocalBusy || files.loading || !aiDraft.prompt.trim()}
+                onClick={submitAi} data-testid="ai-primary-action">{submitLabel}</Button>}
             </div>
           </aside>
         </div>
@@ -660,7 +457,9 @@ export function CreationWorkspace(): JSX.Element {
                     <div key={item.id} className={item.id === activeImport?.id ? 'creation-import-item is-active' : 'creation-import-item'}>
                       <button type="button" onClick={() => actions.selectImportItem(item.id)}>
                         <span title={item.fileName} className="ellipsis">{item.fileName}</span>
-                        <small>{item.status === 'cancelled' ? '已停止' : STATUS_LABEL[item.status] ?? item.status}</small>
+                        <small>{item === activeImport && (sample.error || sample.pending || stale) ? importHint
+                          : item.status === 'done' && !linkedSources.has(item.sourceId ?? item.id) ? '可加入'
+                          : item.status === 'cancelled' ? '已停止' : STATUS_LABEL[item.status] ?? item.status}</small>
                       </button>
                       <button type="button" className="creation-import-remove" aria-label={`移除 ${item.fileName}`} onClick={() => actions.removeImportItem(item.id)}>
                         <Icon name="cross" size={12} />
@@ -677,16 +476,21 @@ export function CreationWorkspace(): JSX.Element {
           <section className="creation-canvas" aria-label="导入预览">
             {activeImport ? (
               <div className="creation-preview-wrap">
-                {importView === 'thread' && canJoin ? sampleView :
+                {activeImport.status === 'cancelled' && activeImport.source && importView !== 'original' ? (
+                  <div className="creation-preview creation-trace-pending">
+                    <img decoding="async" src={`data:${activeImport.source.mime};base64,${activeImport.source.dataBase64}`} alt={`原图 · ${activeImport.fileName}`}/>
+                    <div className="creation-empty" role="status">
+                      <strong>分区已停止，当前显示原图</strong>
+                      <p>参数已保留，可重新预览。</p>
+                    </div>
+                  </div>
+                ) : importView === 'thread' ? sampleView :
                   activeImport.kind === 'image' && importView !== 'original' && !preview ? (
                   <div className="creation-preview creation-trace-pending">
-                    {activeImport.source && activeImport.status !== 'processing' ? (
-                      <img decoding="async" src={`data:${activeImport.source.mime};base64,${activeImport.source.dataBase64}`} alt={`原图 · ${activeImport.fileName}`} />
-                    ) : null}
                     <div className="creation-empty" role="status">
                       {stale ? <strong>画布尺寸已变化，请重新预览</strong>
                         : activeImport.status === 'processing' ? <><span className="studio-spinner" /><strong>正在划分色块…</strong></>
-                        : activeImport.status === 'cancelled' ? <><strong>已停止分区</strong><p>当前显示原图，参数已保留。</p></>
+                        : activeImport.status === 'cancelled' ? <><strong>已停止分区</strong><p>参数已保留，可重新预览。</p></>
                         : activeImport.status === 'error' ? <strong>分区失败，请重试</strong>
                         : <><strong>没有可用区域</strong><p>尝试保留背景或降低杂点过滤尺寸。</p></>}
                     </div>
@@ -726,7 +530,7 @@ export function CreationWorkspace(): JSX.Element {
                       onChange={setImportView}
                       ariaLabel="导入预览"
                     />
-                    {importView === 'thread' && fabricToggle}
+                    {importView === 'thread' && activeImport.status !== 'cancelled' && fabricToggle}
                     {sampleStats}
                     {!stale && activeImport.status === 'processing' ? (
                       <Button size="sm" variant="secondary" data-testid="trace-cancel" onClick={() => actions.cancelImportTrace(activeImport.id)}>
@@ -739,7 +543,8 @@ export function CreationWorkspace(): JSX.Element {
                     ) : null}
                     <span className="creation-preview-caption">
                       {preview && trace ? `${formatNumber(trace.objects.length)} 个对象 · ${preview.colors.length} 色`
-                        : stale ? '预览已过期' : activeImport.source ? `${activeImport.source.widthPx} × ${activeImport.source.heightPx} px` : '暂无可用分区'}
+                        : stale ? '预览已过期' : activeImport.source ? `${activeImport.source.widthPx} × ${activeImport.source.heightPx} px`
+                        : activeImport.svgCandidate ? `${formatNumber(activeImport.svgCandidate.objects.length)} 个对象` : '暂无可用分区'}
                     </span>
                   </div>
                 )}
@@ -771,6 +576,14 @@ export function CreationWorkspace(): JSX.Element {
                     <span>{activeImport.aiSource ? 'AI 位图' : activeImport.kind === 'svg' ? 'SVG' : '本地图片'}</span>
                     <strong className="ellipsis" title={activeImport.fileName}>{activeImport.fileName}</strong>
                   </div>
+                  {sample.error && importView !== 'thread' && (
+                    <div className="creation-error" role="status">
+                      <p>{sample.error}</p>
+                      <Button size="sm" variant="secondary" onClick={() => { setImportView('thread'); sample.retry(); }}>
+                        重新试算绣效
+                      </Button>
+                    </div>
+                  )}
                   {activeImport.kind === 'image' && activeImport.traceOptions ? (
                     <div className="creation-form">
                       {!project.design.objects.length && !project.stitches.length && <div>
@@ -861,6 +674,7 @@ export function CreationWorkspace(): JSX.Element {
                     <div className="creation-form">
                       <div className="creation-kv"><span>对象</span><strong>{formatNumber(activeImport.svgCandidate?.objects.length ?? 0)}</strong></div>
                       <div className="creation-kv"><span>颜色</span><strong>{activeImport.svgCandidate?.palette.length ?? 0}</strong></div>
+                      {svgImportWarnings(activeImport.svgWarnings ?? []).map(message => <p key={message} className="creation-warning">{message}</p>)}
                       {activeImport.error ? <p className="creation-warning">{activeImport.error}</p> : null}
                     </div>
                   )}
@@ -879,7 +693,7 @@ export function CreationWorkspace(): JSX.Element {
                   {joining ? '正在加入…' : linked && activeImport.status === 'done' ? '已加入画布' : linked ? '更新画布' : '采用绣版'}
                 </Button>
                 {activeImport.aiSource ? (
-                  <Button variant="ghost" onClick={() => switchTab('creation', () => actions.setCreationModule('ai'))}>返回 AI 生图</Button>
+                  <Button variant="ghost" onClick={() => switchTab('creation', () => actions.setCreationModule('ai'))}>返回 AI 创作</Button>
                 ) : activeImport.kind === 'image' && activeImport.source ? (
                   <Button
                     variant="ghost"
@@ -896,7 +710,7 @@ export function CreationWorkspace(): JSX.Element {
         </div>
       )}
 
-      <Fade>{showModelDialog ? <ModelSetupDialog onClose={() => setShowModelDialog(false)} /> : null}</Fade>
+      {files.dragging && <div className="home-drop">松开以{picture ? '替换' : '添加'}图片</div>}
     </div>
   );
 }

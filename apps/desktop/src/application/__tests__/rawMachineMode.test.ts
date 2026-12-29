@@ -157,6 +157,28 @@ describe('raw machine document mode', () => {
     expect(outcome.verification.join('\n')).toContain('未重新编码');
   });
 
+  it('rejects a corrupted original copy and keeps the existing target for a clean retry', async () => {
+    const { bytes, activated } = importedRaw();
+    const files = new MemoryFiles();
+    const original = Uint8Array.of(10, 20, 30);
+    files.files.set('/out/raw.dst', original);
+    const service = new ExportService({ files });
+    const request = { project: activated.project, finalDocument: activated.editing.finalDocument };
+    const read = files.readBytes.bind(files);
+    files.readBytes = async path => {
+      const staged = await read(path);
+      staged[512] ^= 1;
+      return staged;
+    };
+    await expect(service.exportRawMachineFile(request)).rejects.toMatchObject({ name: 'ExportVerificationError' });
+    expect([...files.files]).toEqual([['/out/raw.dst', original]]);
+    expect(files.removed).toHaveLength(1);
+    files.readBytes = read;
+    await expect(service.exportRawMachineFile(request)).resolves.toMatchObject({ saved: true, verified: true });
+    expect(files.files.get('/out/raw.dst')).toEqual(new Uint8Array(bytes));
+    expect(files.files.get('/out/raw.dst.bak')).toEqual(original);
+  });
+
   it('blocks raw direct export after manual stitch edits while keeping the edit layer', async () => {
     const { activated } = importedRaw();
     const normal = activated.editing.finalDocument.stitches.find((stitch) => stitch.kind === 'normal')!;

@@ -20,6 +20,13 @@ pub struct TravelStats {
     pub trim_inserted: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TravelMode {
+    First,
+    Automatic,
+    JumpOnly,
+}
+
 /// True when sampled interior points of the straight travel segment lie inside
 /// the union of the previous and next compensated shapes.
 pub fn segment_hidden(prev: Option<&Shape>, next: &Shape, from: Point, to: Point) -> bool {
@@ -59,6 +66,21 @@ pub fn route_travel(
     cancel: &AtomicBool,
     stats: &mut TravelStats,
 ) -> Result<(), EngineError> {
+    let mode = if is_first { TravelMode::First } else { TravelMode::Automatic };
+    route_travel_with_mode(builder, previous, next, target, same_thread, trim_already, mode, cancel, stats)
+}
+
+pub(crate) fn route_travel_with_mode(
+    builder: &mut StitchBuilder,
+    previous: Option<&PlannedObject>,
+    next: &PlannedObject,
+    target: Point,
+    same_thread: bool,
+    trim_already: bool,
+    mode: TravelMode,
+    cancel: &AtomicBool,
+    stats: &mut TravelStats,
+) -> Result<(), EngineError> {
     check_cancel(cancel)?;
     let from = builder.current_point();
     let distance = from.distance(target);
@@ -66,7 +88,7 @@ pub fn route_travel(
         return Ok(());
     }
 
-    if is_first || !builder.is_started() {
+    if mode == TravelMode::First || !builder.is_started() {
         builder.set_source_object(Some(&next.design_object_id));
         builder.set_role(Some(next.entry_role.unwrap_or(StitchRole::Top)));
         builder.jump_to(target.x, target.y);
@@ -75,7 +97,8 @@ pub fn route_travel(
     }
 
     let previous_object = previous.expect("non-first travel requires a previous object");
-    let can_underpath = same_thread
+    let can_underpath = mode == TravelMode::Automatic
+        && same_thread
         && !trim_already
         && !next.trim_before
         && previous_object.thread_color_id == next.thread_color_id

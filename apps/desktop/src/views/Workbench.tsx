@@ -1,12 +1,15 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { workbenchWorkflow, type StudioStage, type WorkflowStage } from '../application/WorkbenchWorkflow';
 import { useWorkspace } from '../state/workspace';
+import { pendingImports } from '../state/pendingImports';
 import { Button, EmptyState } from '../components/Controls';
 import { Fade, switchTab } from '../components/Motion';
 import { Icon } from '../components/Icons';
 import { ExportModal } from '../components/ExportModal';
+import { ThreadMatching } from '../components/ThreadMatching';
 import { SimplifyDrawer } from '../components/SimplifyDrawer';
 import { AdoptPanel } from '../components/artwork/AdoptPanel';
+import { ModelSetupDialog } from '../components/ModelSetupDialog';
 import { CreationWorkspace } from './CreationWorkspace';
 import '../studio.css';
 import '../creation.css';
@@ -22,6 +25,7 @@ function VersionsPanel({ onClose }: { onClose: () => void }): JSX.Element {
         <header className="workbench-drawer-head">
           <div>
             <h3>版本历史</h3>
+            <p className="muted small">版本保留图形与工艺参数。恢复手修针迹请用撤销或重做。</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭版本历史">
             <Icon name="cross" />
@@ -38,7 +42,7 @@ function VersionsPanel({ onClose }: { onClose: () => void }): JSX.Element {
                     <strong>{version.label}</strong>
                     <small>{new Date(version.createdAt).toLocaleString('zh-CN')} · {version.design.objects.length} 个对象</small>
                   </div>
-                  <Button
+                  {index === 0 ? <small>最新版本</small> : <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => {
@@ -47,7 +51,7 @@ function VersionsPanel({ onClose }: { onClose: () => void }): JSX.Element {
                     }}
                   >
                     回退
-                  </Button>
+                  </Button>}
                 </li>
               ))}
             </ul>
@@ -63,10 +67,12 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
   const { project, shell, busy, actions } = state;
   const workflow = workbenchWorkflow(state);
   const [destination, setDestination] = useState<StudioStage | 'craft' | null>(null);
+  const [showAiSettings, setShowAiSettings] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewSlot, setViewSlot] = useState<HTMLDivElement | null>(null);
   const creationOpen = shell.creationOpen;
   const pendingAdoptSource = state.pendingAdoptSource;
+  const hasPreview = useMemo(() => pendingImports(state).length > 0, [state.importDraft, project]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -98,7 +104,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
   return (
     <div className="workbench-shell studio-shell">
       <header className="topbar workbench-topbar studio-topbar">
-        <button className="studio-home" type="button" onClick={() => void actions.closeProject()} data-testid="go-home">
+        <button className="studio-home" type="button" onClick={actions.showLauncher} data-testid="go-home">
           <Icon name="chevronLeft" size={16}/>首页
         </button>
         <div className="project-menu-wrap">
@@ -106,7 +112,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
             <span className="brand-mark brand-mark--small"><Icon name="needle" size={15} /></span>
             <span className="project-switch-copy">
               <strong>{project.design.metadata.name || project.manifest.name}</strong>
-              <small>{busy === 'save' ? '保存中…' : state.dirty || !state.filePath ? '未保存' : '已保存'}</small>
+              <small>{busy === 'save' ? '保存中…' : state.dirty || !state.filePath ? '未保存' : hasPreview ? '预览未保存' : '已保存'}</small>
             </span>
             <Icon name="chevronDown" size={14} />
           </button>
@@ -122,18 +128,13 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
                     else event.target.value = project.design.metadata.name;
                   }}/>
               </label>
-              {!creationOpen ? (
-                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); actions.openCreation(); }}>
-                  <Icon name="plus" /> 添加内容
-                </button>
-              ) : null}
               <button type="button" role="menuitem" onClick={() => { navigate('craft'); }}>
                 <Icon name="file" /> 工艺与项目设置
               </button>
               <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); actions.openOverlay('versions'); }}>
                 <Icon name="layers" /> 版本历史
               </button>
-              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); actions.openOverlay('simplify'); }} disabled={project.embroidery.objects.length === 0}>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); actions.openOverlay('simplify'); }} disabled={busy !== null || project.embroidery.objects.length === 0}>
                 <Icon name="refresh" /> 简化设计…
               </button>
               <hr />
@@ -145,6 +146,12 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
               </button>
               <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void actions.openProject(); }}>
                 <Icon name="folder" /> 打开其他项目…
+              </button>
+              <button type="button" role="menuitem" data-testid="workbench-help" onClick={() => {
+                setMenuOpen(false);
+                window.dispatchEvent(new Event('aemb:help'));
+              }}>
+                <Icon name="help" /> 使用帮助与快捷键
               </button>
               <hr />
               <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void actions.closeProject(); }}>
@@ -165,6 +172,8 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
           </div>
         </>}
         <div className="studio-topbar-right">
+          {creationOpen && shell.creationModule === 'ai' && <Button size="sm" variant="ghost"
+            data-testid="ai-open-model-setup" onClick={() => setShowAiSettings(true)}><Icon name="settings" size={16}/>AI 设置</Button>}
           <div className="studio-history-actions">
             <button type="button" className="icon-btn" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={creationOpen || state.past.length === 0} onClick={() => actions.undo()}>
               <Icon name="undo" size={16} />
@@ -187,6 +196,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
             disabled={creationOpen}
             onClick={() => actions.openOverlay('export')}
             data-testid="open-export-modal"
+            data-original-available={workflow.canCopyOriginal}
           >
             <Icon name="download" size={15} /> {workflow.source ? '导出文件' : '导出 DST'}
             {!creationOpen && workflow.canExport ? <span className="studio-export-ready-dot" /> : null}
@@ -195,7 +205,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
       </header>
 
       <main className="studio-main">
-        {creationOpen ? <CreationWorkspace /> : (
+        {creationOpen ? <CreationWorkspace onSetup={() => setShowAiSettings(true)} /> : (
           <Suspense fallback={<div className="studio-loading" role="status"><span className="studio-spinner" /> 正在准备画布…</div>}>
             <StudioWorkspace viewSlot={viewSlot} onNoticeSlot={onNoticeSlot} workflow={workflow} destination={destination} onNavigate={navigate}
               onArrive={setDestination} />
@@ -203,8 +213,10 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
         )}
       </main>
 
+      <Fade>{showAiSettings ? <ModelSetupDialog onClose={() => setShowAiSettings(false)} /> : null}</Fade>
       <Fade>{shell.overlay === 'export' ? <ExportModal workflow={workflow} onFix={() => navigate(workflow.fixStage)} onClose={actions.closeOverlay} /> : null}</Fade>
       <Fade>{shell.overlay === 'versions' ? <VersionsPanel onClose={() => actions.closeOverlay()} /> : null}</Fade>
+      <Fade>{shell.overlay === 'threads' ? <ThreadMatching onBack={actions.closeOverlay} /> : null}</Fade>
       <Fade>{shell.overlay === 'simplify' ? (
         <SimplifyDrawer
           design={project.design}

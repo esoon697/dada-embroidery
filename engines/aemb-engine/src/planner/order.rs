@@ -8,9 +8,12 @@
 //!    input sequence), then zOrder, sequence and id for determinism.
 //! 3. Constraints derived from strict z-order are acyclic; a deterministic
 //!    fallback still protects malformed data.
+//! 4. A lettering line is scheduled as one unit. Its separate contours retain
+//!    their input order, so the final stop follows all of the line's stitches.
 
 use crate::planner::PlannedObject;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderResult {
@@ -31,8 +34,31 @@ fn bounds_overlap(a: &PlannedObject, b: &PlannedObject) -> bool {
         && a.bounds.max_y > b.bounds.min_y + OVERLAP_EPSILON
 }
 
+// normalizeStitchInput retains the original embroidery ID on the first
+// component and emits contiguous part_ IDs in sewing order for the rest.
+fn scheduling_units(objects: &[PlannedObject]) -> Vec<Range<usize>> {
+    let mut units: Vec<Range<usize>> = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        if let Some(unit) = units.last_mut() {
+            let first = &objects[unit.start];
+            if object.embroidery_object_id.starts_with("part_")
+                && object.design_object_id == first.design_object_id
+                && object.thread_color_id == first.thread_color_id
+                && object.z_order == first.z_order
+            {
+                unit.end += 1;
+                continue;
+            }
+        }
+        units.push(index..index + 1);
+    }
+    units
+}
+
 pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
-    let count = objects.len();
+    let units = scheduling_units(objects);
+    let count = units.len();
+    let first = |index: usize| &objects[units[index].start];
     if count == 0 {
         return OrderResult {
             order: Vec::new(),
@@ -59,9 +85,13 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
     for i in 0..count {
         for j in (i + 1)..count {
-            let a = &objects[i];
-            let b = &objects[j];
-            if !bounds_overlap(a, b) || a.z_order == b.z_order {
+            let a = first(i);
+            let b = first(j);
+            // Check the actual component boxes. A gap between letters must
+            // not introduce a precedence constraint for a nearby object.
+            if a.z_order == b.z_order || !objects[units[i].clone()].iter().any(|left| {
+                objects[units[j].clone()].iter().any(|right| bounds_overlap(left, right))
+            }) {
                 continue;
             }
             let (from, to) = if a.z_order < b.z_order { (i, j) } else { (j, i) };
@@ -74,10 +104,10 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
     }
 
     let mut remaining = vec![true; count];
-    let mut order: Vec<usize> = Vec::with_capacity(count);
+    let mut order: Vec<usize> = Vec::with_capacity(objects.len());
     let mut previous_thread: Option<String> = None;
 
-    while order.len() < count {
+    while order.len() < objects.len() {
         let mut ready: Vec<usize> = (0..count)
             .filter(|index| remaining[*index] && indegree[*index] == 0)
             .collect();
@@ -85,16 +115,16 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
             // Defensive fallback (should not happen for z-order-derived edges).
             ready = (0..count).filter(|index| remaining[*index]).collect();
             ready.sort_by(|left, right| {
-                let a = &objects[*left];
-                let b = &objects[*right];
+                let a = first(*left);
+                let b = first(*right);
                 a.sequence
                     .total_cmp(&b.sequence)
                     .then_with(|| a.embroidery_object_id.cmp(&b.embroidery_object_id))
             });
         }
         ready.sort_by(|left, right| {
-            let a = &objects[*left];
-            let b = &objects[*right];
+            let a = first(*left);
+            let b = first(*right);
             let same_a = usize::from(previous_thread.as_deref() != Some(a.thread_color_id.as_str()));
             let same_b = usize::from(previous_thread.as_deref() != Some(b.thread_color_id.as_str()));
             let rank_a = *color_rank.get(&a.thread_color_id).unwrap_or(&usize::MAX);
@@ -109,8 +139,8 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
         });
         let chosen = ready[0];
         remaining[chosen] = false;
-        order.push(chosen);
-        previous_thread = Some(objects[chosen].thread_color_id.clone());
+        order.extend(units[chosen].clone());
+        previous_thread = Some(first(chosen).thread_color_id.clone());
         for target in &adjacency[chosen] {
             if indegree[*target] > 0 {
                 indegree[*target] -= 1;
@@ -220,6 +250,57 @@ mod tests {
         assert_eq!(result.order, vec![0, 2, 1]);
         assert_eq!(result.color_changes, 1);
         assert_eq!(result.constraints, 1);
+    }
+
+    fn line_and_background(background_x: f64) -> Vec<PlannedObject> {
+        let first = object("line", "th_red", 0.0, 1.0, 0.0, 0.0, 5.0);
+        let mut middle = object("line", "th_red", 1.0, 1.0, 20.0, 0.0, 5.0);
+        let mut last = object("line", "th_red", 2.0, 1.0, 40.0, 0.0, 5.0);
+        middle.embroidery_object_id = "part_1234567890abcdef_1".into();
+        last.embroidery_object_id = "part_1234567890abcdef_2".into();
+        last.stop_after = true;
+        let background = object("bg", "th_blue", 3.0, 0.0, background_x, 0.0, 5.0);
+        vec![first, middle, last, background]
+    }
+
+    #[test]
+    fn lower_layer_overlapping_one_component_precedes_the_whole_line_and_its_stop() {
+        for x in [0.0, 20.0, 40.0] {
+            let objects = line_and_background(x);
+            let result = order_objects(&objects);
+            assert_eq!(result.order, vec![3, 0, 1, 2]);
+            assert_eq!(result.constraints, 1);
+            assert_eq!(result.color_changes, 1);
+            assert_eq!(result.order.iter().position(|&i| objects[i].stop_after), Some(3));
+        }
+    }
+
+    #[test]
+    fn inter_letter_space_and_touching_edges_do_not_count_as_overlap() {
+        for x in [5.0, 10.0, 15.0] {
+            let result = order_objects(&line_and_background(x));
+            assert_eq!(result.order, vec![0, 1, 2, 3]);
+            assert_eq!(result.constraints, 0);
+        }
+    }
+
+    #[test]
+    fn ordinary_rows_and_unrelated_parts_keep_their_own_precedence() {
+        let mut objects = line_and_background(0.0);
+        objects[1].embroidery_object_id = "emb_other".into();
+        objects[2].embroidery_object_id = "emb_last".into();
+        assert_eq!(order_objects(&objects).order, vec![1, 2, 3, 0]);
+
+        for field in ["design", "thread", "z"] {
+            let mut objects = line_and_background(0.0);
+            match field {
+                "design" => objects[1].design_object_id = "different".into(),
+                "thread" => objects[1].thread_color_id = "th_green".into(),
+                _ => objects[1].z_order = 2.0,
+            }
+            // The final part cannot rejoin a line across an unrelated row.
+            assert_eq!(scheduling_units(&objects), vec![0..1, 1..2, 2..3, 3..4]);
+        }
     }
 
     #[test]

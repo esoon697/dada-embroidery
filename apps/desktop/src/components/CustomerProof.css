@@ -1,0 +1,83 @@
+body .modal-backdrop.proof-backdrop { background: var(--bg-panel-2); backdrop-filter: none; }
+body:has(> .proof-backdrop:not([inert])) .toast { display: none; }
+.modal.customer-proof { width: min(1050px, 96vw); }
+.proof-content { min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 276px minmax(0, 1fr); }
+.proof-form {
+  overflow: auto;
+  padding: 22px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.proof-form h3 { margin: 0; font-size: 15px; }
+.proof-form h3 span { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.proof-form p { margin: 6px 0; font-size: 12px; color: var(--text-dim); }
+.proof-form label { display: grid; gap: 5px; margin: 14px 0; }
+.proof-form .input { min-width: 0; font: inherit; }
+.proof-form textarea { resize: vertical; }
+.proof-form .order-feedback { margin: 10px 0; }
+.proof-page { min-height: 100%; }
+.proof-page .order-title span { font-size: 1em; font-family: var(--font); font-weight: 400; }
+.proof-page .proof-name { font: 600 1.4em/1.5 var(--serif); margin-top: 12px; text-align: center; }
+.proof-artwork {
+  margin: 12px auto;
+  height: clamp(185px, 32vh, 350px);
+  --linen: #f3eddf;
+}
+.proof-artwork .sample-surface { display: block; width: 100%; height: 100%; filter: none; }
+.proof-measures { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 10px 0; border-block: 1px solid var(--border); }
+.proof-measures div { flex: 1 1 100px; }
+.proof-measures div:first-child { flex-basis: 150px; }
+.proof-measures dd { font-weight: 600; font-size: 1.15em; line-height: 1.5; }
+.proof-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 12px 0 6px; }
+.proof-colors span { display: inline-flex; align-items: center; gap: 5px; font: .94em var(--mono); }
+.proof-colors i {
+  width: 1.15em;
+  height: 1.15em;
+  border: 1px solid #39292338;
+  border-radius: 50%;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.proof-disclaimer { color: var(--text-dim); font-size: .94em; line-height: 1.65; }
+.proof-notes, .proof-sign { margin-top: 16px; }
+.proof-notes h3, .proof-sign h3 { margin-bottom: 6px; font-size: 1.12em; }
+.proof-notes div { white-space: pre-wrap; line-height: 1.6; }
+.proof-sign { padding-top: 12px; border-top: 1px solid var(--border-strong); }
+.proof-decision, .proof-signatures { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+.proof-decision span, .proof-line { display: flex; gap: 8px; align-items: center; }
+.proof-decision span::before { content: ''; width: .9em; height: .9em; border: 1px solid currentColor; }
+.proof-line { flex: 1; align-items: baseline; margin-top: 20px; }
+.proof-line::after { content: ''; border-bottom: 1px solid currentColor; flex: 1; min-width: 70px; }
+@media screen and (max-width: 740px) {
+  .proof-content { display: block; overflow: auto; }
+  .proof-form { border-right: 0; border-bottom: 1px solid var(--border); }
+  .proof-form label { margin: 8px 0; }
+  .proof-page { padding: 18px; }
+}
+
+/* Use the order A4 margins and page reset. No editor, status text or other portal is printable. */
+@media print {
+  body .modal-backdrop.proof-backdrop { background: white; }
+  .proof-measures dd { font-family: Arial, var(--font); font-variant-numeric: normal; }
+  body:has(> .proof-backdrop) > :not(.proof-backdrop),
+  body > .proof-backdrop[inert],
+  .proof-backdrop :is(.proof-tools, .proof-form),
+  .proof-backdrop .proof-page:not([data-testid="proof-page"]) { display: none !important; }
+  body .modal.customer-proof, .proof-content {
+    display: block;
+    position: static;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+    background: white;
+  }
+  .proof-page { min-height: 0; font-size: 10pt; }
+  .proof-artwork { height: 103mm; margin: 5mm auto; break-inside: avoid; }
+  .proof-colors span, .proof-sign, .proof-measures { break-inside: avoid; }
+  .proof-line { margin-top: 10mm; }
+  .proof-notes div { orphans: 2; widows: 2; }
+}

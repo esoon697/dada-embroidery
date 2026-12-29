@@ -1,7 +1,7 @@
 import {
-  canonicalJson, createBaseStitchPlan, createEmptyStitchEditLayer, createStitchEditingState,
-  restoreStitchEditingState, type BaseStitchPlan, type IdentifiedStitch, type ProjectSnapshot,
-  type StitchEditOperation, type StitchEditingState, type StitchPlanMeta,
+  canonicalJson, createBaseStitchPlan, createEmptyStitchEditLayer, createStitchEditingState, fnv1a64,
+  restoreStitchEditingState, validLettering, type BaseStitchPlan, type IdentifiedStitch, type ProjectSnapshot,
+  type StitchEditOperation, type StitchEditingState, type StitchInputObjectSnapshot, type StitchPlanMeta,
 } from '@aemb/core';
 
 type Result = { ok: true; editing: StitchEditingState } | { ok: false; reason: string };
@@ -13,6 +13,32 @@ function stitchGroups(base: BaseStitchPlan, affected: Set<string>) {
     const group = groups.get(stitch.sourceObjectId);
     if (group) group.push(stitch);
     else groups.set(stitch.sourceObjectId, [stitch]);
+  }
+  return groups;
+}
+
+// A lettering line has one editable embroidery row but several consecutive
+// engine inputs. Never infer ownership from repeated design IDs alone.
+function inputGroups(rows: StitchInputObjectSnapshot[], lettering: Map<string, number>, priorOwners?: Set<string>) {
+  const groups = new Map<string, StitchInputObjectSnapshot[]>();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (ids.has(row.embroideryObjectId)) return null;
+    ids.add(row.embroideryObjectId);
+    const group = groups.get(row.designObjectId);
+    if (!group) {
+      groups.set(row.designObjectId, [row]);
+      continue;
+    }
+    if (group.at(-1)!.sequence + 1 !== row.sequence) return null;
+    if (!lettering.has(row.designObjectId)) {
+      // The old snapshot can still contain a removed or converted sibling.
+      // Recognize only our generated part IDs, never edits owned by that sibling.
+      const prefix = 'part_' + fnv1a64(group[0]!.embroideryObjectId) + '_';
+      if (!priorOwners || priorOwners.has(row.designObjectId) || !row.embroideryObjectId.startsWith(prefix) ||
+        !/^[1-9]\d*$/.test(row.embroideryObjectId.slice(prefix.length))) return null;
+    }
+    group.push(row);
   }
   return groups;
 }
@@ -59,9 +85,13 @@ export function prepareStitchRework(
   const affected = new Set(owners.values());
   const original = stitchGroups(old.basePlan, affected);
   const updated = stitchGroups(basePlan, affected);
-  const priorRows = new Map(previous.objects.map(row => [row.designObjectId, row]));
-  const nextRows = new Map(next.objects.map(row => [row.designObjectId, row]));
-  if (priorRows.size !== previous.objects.length || nextRows.size !== next.objects.length) {
+  const lettering = new Map<string, number>();
+  for (const path of project.design.objects) {
+    if (path.type === 'path' && validLettering(path)) lettering.set(path.id, path.lettering!.ringCounts.length);
+  }
+  const priorRows = inputGroups(previous.objects, lettering, affected);
+  const nextRows = inputGroups(next.objects, lettering);
+  if (!priorRows || !nextRows || [...lettering].some(([id, count]) => nextRows.get(id)?.length !== count)) {
     return { ok: false, reason: '同一区域对应多个刺绣对象，无法确定手修归属。' };
   }
 
@@ -70,9 +100,10 @@ export function prepareStitchRework(
     const after = updated.get(id);
     const a = priorRows.get(id);
     const b = nextRows.get(id);
-    if (!after || !a || !b || before.length !== after.length) continue;
-    // Position in the sequence may change. The object-local inputs must still agree.
-    if (canonicalJson({ ...a, sequence: b.sequence, zOrder: b.zOrder }) !== canonicalJson(b)) continue;
+    if (!after || !a || !b || a.length !== b.length || before.length !== after.length) continue;
+    // The entire line may move in the sewing order. Every local input must match.
+    if (a.some((row, i) => canonicalJson({ ...row, sequence: b[i]!.sequence, zOrder: b[i]!.zOrder })
+      !== canonicalJson(b[i]))) continue;
     if (before.some((s, i) => s.x !== after[i]!.x || s.y !== after[i]!.y || s.role !== after[i]!.role)) continue;
     for (let i = 0; i < before.length; i++) {
       const priorId = before[i]!.id;

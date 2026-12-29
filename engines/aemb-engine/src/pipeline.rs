@@ -18,8 +18,8 @@ use crate::model::{
     PLAN_SCHEMA_VERSION,
 };
 use crate::planner::{
-    check_plan_quality, optimize_stitches, order_objects, route_travel, OptimizeStats, OrderResult,
-    PlannedObject, TravelStats,
+    check_plan_quality, optimize::optimize_with_anchors, order_objects,
+    travel::{route_travel_with_mode, TravelMode}, OptimizeStats, OrderResult, PlannedObject, TravelStats,
 };
 use crate::stitch::StitchBuilder;
 use aemb_geometry::{Point, Ring, Shape};
@@ -485,6 +485,7 @@ fn generate_production(
     let mut previous_object: Option<&PlannedObject> = None;
     let mut is_first = true;
     let mut travel_stats = TravelStats::default();
+    let mut anchors = Vec::new();
     let ordered_count = order.order.len();
 
     for (position, object_index) in order.order.iter().enumerate() {
@@ -515,17 +516,35 @@ fn generate_production(
             }
         }
 
-        route_travel(
+        let source = &input.snapshot.objects[object.input_index];
+        let has_start = source.start_point.is_some();
+        let from_end = previous_object
+            .is_some_and(|prev| input.snapshot.objects[prev.input_index].end_point.is_some());
+        // A manual waypoint must not become a hidden line of normal stitches.
+        let mode = if is_first {
+            TravelMode::First
+        } else if has_start || from_end {
+            TravelMode::JumpOnly
+        } else {
+            TravelMode::Automatic
+        };
+        let before_travel = builder.stitch_count();
+        route_travel_with_mode(
             &mut builder,
             previous_object,
             object,
             object.target,
             same_thread,
             trim_already,
-            is_first,
+            mode,
             cancel,
             &mut travel_stats,
         )?;
+        if has_start && builder.stitch_count() > before_travel
+            && builder.last_stitch_kind() == Some(StitchKind::Jump)
+        {
+            anchors.push(builder.stitch_count() - 1);
+        }
 
         for stitch in &object.stitches {
             builder.append_raw_stitch(stitch.clone());
@@ -533,6 +552,14 @@ fn generate_production(
 
         builder.set_source_object(Some(&object.design_object_id));
         builder.set_role(Some(StitchRole::Top));
+        if let Some(end) = source.end_point {
+            let index = builder.stitch_count();
+            builder.jump_to(end.x, end.y);
+            if builder.stitch_count() > index {
+                anchors.push(index);
+                travel_stats.jump_count += 1;
+            }
+        }
         if object.trim_after && builder.last_stitch_kind() != Some(StitchKind::Trim) {
             builder.trim();
         }
@@ -568,7 +595,7 @@ fn generate_production(
             )
         })
         .collect();
-    let optimized = optimize_stitches(raw_stitches, &raw_blocks, &params_by_design, cancel)?;
+    let optimized = optimize_with_anchors(raw_stitches, &raw_blocks, &params_by_design, &anchors, cancel)?;
     if optimized.stitches.len() > MAX_STITCHES {
         return Err(EngineError::new(
             "unsupported-feature",
@@ -653,7 +680,7 @@ pub fn generate_plan_with_mode(
 mod tests {
     use super::*;
     use crate::model::{
-        CanvasSize, EmbroideryParameters, EngineRef, StitchInputObject, StitchInputSnapshot,
+        CanvasSize, EmbroideryParameters, EngineRef, Point as InputPoint, StitchInputObject, StitchInputSnapshot,
         ENGINE_VERSION,
     };
     use serde_json::json;
@@ -740,10 +767,64 @@ mod tests {
         compare(&job, 1);
         job.snapshot.objects[0].stop_after = true;
         compare(&job, 1);
+        job.snapshot.objects[1].start_point = Some(InputPoint { x: 45., y: 1. });
+        compare(&job, 1);
+        job.snapshot.objects[1].end_point = Some(InputPoint { x: 66., y: 8. });
+        compare(&job, 1);
+        compare(&job, 2);
         job.snapshot.objects.remove(0);
         compare(&job, 1);
         assert!(cache.generate(&job, &AtomicBool::new(true), |_, _| {}).is_err());
         assert_eq!(cache.entries.len(), 1);
+    }
+
+    #[test]
+    fn lettering_uses_one_entry_and_exit_before_trim_and_stop() {
+        let mut first = object(true, 0., "running", vec![vec![[10., 10.], [15., 10.]]]);
+        let mut last = object(true, 0., "running", vec![vec![[20., 10.], [25., 10.]]]);
+        first.start_point = Some(InputPoint { x: 6.123, y: 6. });
+        last.embroidery_object_id = "part_2".into();
+        last.sequence = 1.;
+        last.end_point = Some(InputPoint { x: 105., y: 105. });
+        last.trim_after = true;
+        last.stop_after = true;
+        let plan = generate_plan(&input(vec![first, last]), &AtomicBool::new(false), |_, _| {}).unwrap();
+        use StitchKind::*;
+        let events: Vec<_> = plan.stitches.iter()
+            .filter(|s| s.kind != Normal)
+            .map(|s| (s.kind, s.x, s.y))
+            .collect();
+        assert_eq!(events, vec![
+            (Jump, 6.12, 6.), (Jump, 10., 10.), (Trim, 15., 10.), (Jump, 20., 10.),
+            (Jump, 105., 105.), (Trim, 105., 105.), (Stop, 105., 105.), (End, 105., 105.),
+        ]);
+        assert_eq!(plan.statistics.normal, 4);
+        assert_eq!(plan.color_blocks.len(), 2);
+        assert!(plan.stitches.iter().all(|s| s.source_object_id.as_deref() == Some("obj_1")));
+    }
+
+    #[test]
+    fn adjacent_exit_and_entry_are_not_collapsed_trimmed_or_sewn_as_underpath() {
+        let mut first = object(false, 0., "running", vec![vec![
+            [5., 5.], [35., 5.], [35., 35.], [5., 35.],
+        ]]);
+        first.end_point = Some(InputPoint { x: 14., y: 14. });
+        let mut second = object(true, 0., "running", vec![vec![[16., 14.], [21., 14.]]]);
+        second.embroidery_object_id = "emb_2".into();
+        second.design_object_id = "obj_2".into();
+        second.sequence = 1.;
+        second.trim_before = false;
+        second.start_point = Some(InputPoint { x: 15., y: 14. });
+        let plan = generate_plan(&input(vec![first, second]), &AtomicBool::new(false), |_, _| {}).unwrap();
+        let jumps: Vec<_> = plan.stitches.iter()
+            .filter(|s| s.kind == StitchKind::Jump)
+            .map(|s| (s.x, s.y, s.source_object_id.as_deref().unwrap()))
+            .collect();
+        assert_eq!(jumps, vec![
+            (5., 5., "obj_1"), (14., 14., "obj_1"), (15., 14., "obj_2"), (16., 14., "obj_2"),
+        ]);
+        assert_eq!(plan.statistics.trim, 0);
+        assert!(!plan.stitches.iter().any(|s| s.role == Some(StitchRole::Underlay)));
     }
 
     #[test]

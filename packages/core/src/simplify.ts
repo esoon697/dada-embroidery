@@ -106,7 +106,7 @@ export function applySimplify(
   if (options.removeSmallDetails) {
     const kept = [];
     for (const object of design.objects) {
-      if (object.type === 'path' && objectArea(object) < options.minAreaMm2) {
+      if (object.type === 'path' && !object.lettering && objectArea(object) < options.minAreaMm2) {
         removedObjectIds.push(object.id);
       } else {
         kept.push(object);
@@ -183,7 +183,7 @@ export function applySimplify(
       if (object.type !== 'path') continue;
       // Open machine-stitch runs are polylines, not fill outlines: boolean union
       // would turn them into polygons, so never group them as merge-compatible fills.
-      if (object.openContours) continue;
+      if (object.openContours || object.lettering) continue;
       const objectEmbroidery = embroidery.objects.find((item) => item.designObjectId === object.id);
       if (!objectEmbroidery) continue;
       const key = [

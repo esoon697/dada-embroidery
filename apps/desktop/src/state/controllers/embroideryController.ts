@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import {
-  applyFabricSuggestion as applyFabricSuggestionToDocument,
   clampParameters,
   DEFAULT_PARAMETERS,
   FABRIC_PROFILES,
@@ -156,6 +155,22 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     [commit, ensureEditable, stateRef],
   );
 
+  const assignThread = useCallback<WorkspaceActions['assignThread']>((id, spool) => {
+    const current = stateRef.current.project.embroidery.threadPalette.find(item => item.id === id);
+    if (!current) return;
+    // Whitelist the snapshot fields. The UI also knows about local stock availability.
+    const next = spool && {
+      brand: spool.brand, code: spool.code, name: spool.name, hex: spool.hex, designHex: current.hex,
+    };
+    if (JSON.stringify(current.assignment ?? null) === JSON.stringify(next)) return;
+    commit(draft => {
+      const thread = draft.embroidery.threadPalette.find(item => item.id === id);
+      if (!thread) return;
+      if (next) thread.assignment = next;
+      else delete thread.assignment;
+    }, { stitches: false, label: next ? '确认项目配线' : '清除项目配线' });
+  }, [commit, stateRef]);
+
   const mergeThreads = useCallback(
     (sourceId: string, targetId: string) => {
       if (sourceId === targetId) {
@@ -305,28 +320,38 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
   );
 
   const applyFabricSuggestionAction = useCallback(() => {
-    const current = stateRef.current;
-    const fabricId = current.project.embroidery.fabric.id;
-    const result = applyFabricSuggestionToDocument(current.project.embroidery, fabricId);
-    if (result.warnings.length > 0) {
-      notify('warn', result.warnings[0]!);
-      return;
+    const { design, embroidery } = stateRef.current.project;
+    const profile = FABRIC_PROFILES.find(item => item.id === embroidery.fabric.id);
+    if (!profile) return notify('warn', '未知的面料预设，请重新选择面料。');
+    const locked = new Set(design.objects.filter(item => item.locked).map(item => item.id));
+    const changes = new Set<string>();
+    let skipped = 0;
+    for (const row of embroidery.objects) {
+      if (locked.has(row.designObjectId)) {
+        skipped++;
+        continue;
+      }
+      if (row.parameters.maxStitchLengthMm !== profile.maxStitchLengthMm ||
+          row.parameters.pullCompensationMm !== profile.defaultPullCompensationMm) {
+        changes.add(row.id);
+      }
     }
-    commit(
-      (draft) => {
-        draft.embroidery = result.embroidery;
-        draft.embroidery.fabric = { ...result.embroidery.fabric };
-      },
-      { label: `应用面料建议：${result.embroidery.fabric.name}` },
-    );
-    notify(
-      'success',
-      `已把面料「${result.embroidery.fabric.name}」的最大针长 ${result.embroidery.fabric.maxStitchLengthMm} mm 与补偿 ${result.embroidery.fabric.defaultPullCompensationMm} mm 应用到全部对象；请重新制版。`,
-    );
-  }, [commit, notify]);
+    const note = skipped ? `已跳过 ${skipped} 个锁定对象。` : '';
+    if (!changes.size) return notify('info', `没有需要调整的对象。${note}`);
+    commit(draft => {
+      for (const row of draft.embroidery.objects) {
+        if (!changes.has(row.id)) continue;
+        row.parameters.maxStitchLengthMm = profile.maxStitchLengthMm;
+        row.parameters.pullCompensationMm = profile.defaultPullCompensationMm;
+        row.status = 'stale';
+      }
+    }, { label: `应用面料建议：${profile.name}` });
+    notify('success', `已调整 ${changes.size} 个对象的最大针长和补偿。${note}`);
+  }, [commit, notify, stateRef]);
 
   const setSelectedHoop = useCallback((hoopId: string | null) => {
     setState((prev) => {
+      if ((prev.project.runtime?.selectedHoopId ?? null) === hoopId) return prev;
       const project = cloneProjectLight(prev.project);
       const runtime = project.runtime ?? {
         schemaVersion: 2,
@@ -347,6 +372,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
   const setMachineName = useCallback((name: string) => {
     const value = name.trim().slice(0, 80);
     setState((prev) => {
+      if ((prev.project.runtime?.machineName ?? '') === value) return prev;
       const project = cloneProjectLight(prev.project);
       const runtime = project.runtime ?? {
         schemaVersion: 2,
@@ -367,6 +393,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     reorderSequence,
     resetEmbroideryParameters,
     updateThread,
+    assignThread,
     mergeThreads,
     setCanvasSize,
     setFabricProfile,

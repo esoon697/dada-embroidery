@@ -1,50 +1,120 @@
 import { useRef, useState } from 'react';
 import { useWorkspace } from '../state/workspace';
+import { pendingImports } from '../state/pendingImports';
 import { Button } from '../components/Controls';
 import { Fade } from '../components/Motion';
 import { Icon } from '../components/Icons';
 import type { RecentEntry, ImageSourcePayload } from '../shared/contracts';
 import { ModelSetupDialog } from '../components/ModelSetupDialog';
-import { BadgeArt, examples } from '../components/artwork/PromptExamples';
-import { badgeArtwork, readArtwork } from '../lib/localFile';
+import { BadgeArt, examples, withExample } from '../components/artwork/PromptExamples';
+import { badgeArtwork } from '../lib/localFile';
+import { AiComposer, useAiImageInput } from '../components/AiComposer';
+import { imageProvider } from '../state/aiDraftSlice';
 
 const brandLogo = new URL('../assets/dadastitch-logo.svg', import.meta.url).href;
-const SOURCE_LABEL: Record<string, string> = { ai: 'AI 创作', import: '导入', blank: '空白' };
+const SOURCE_LABEL = { ai: 'AI 创作', import: '导入', blank: '画布' };
 
 function recentMeta(entry: RecentEntry): string {
-  const parts: string[] = [];
-  if (entry.widthMm && entry.heightMm) parts.push(`${entry.widthMm}×${entry.heightMm} mm`);
-  if (typeof entry.objectCount === 'number') parts.push(`${entry.objectCount} 个对象`);
-  if (entry.sourceLabel) parts.push(SOURCE_LABEL[entry.sourceLabel] ?? '项目');
-  return parts.join(' · ') || '项目';
-}
-
-function recentStatus(entry: RecentEntry): string {
   if (entry.missing) return '文件已移动或删除';
-  if (typeof entry.hasPlan === 'boolean') return entry.hasPlan ? '已生成针迹' : '待制版';
-  return '';
+  const parts = [entry.sourceLabel ? SOURCE_LABEL[entry.sourceLabel] : '项目'];
+  if (typeof entry.objectCount === 'number') parts.push(`${entry.objectCount} 个对象`);
+  const date = new Date(entry.modifiedAt);
+  if (Number.isFinite(date.getTime())) parts.push(date.toLocaleDateString('zh-CN'));
+  return parts.join(' · ');
 }
 
 function RecentThumb({ entry }: { entry: RecentEntry }): JSX.Element {
-  if (entry.thumbnailDataUrl) {
-    return <img src={entry.thumbnailDataUrl} alt="" className="home-thumb-img" />;
+  const [failed, setFailed] = useState<string>();
+  const src = typeof entry.thumbnailDataUrl === 'string' ? entry.thumbnailDataUrl : undefined;
+  // Older summaries stored a dashed empty canvas as an actual SVG.
+  const legacyBlank = src?.startsWith('data:image/svg+xml') && src.includes('stroke%3D%22%233b4654%22') && src.includes('stroke-dasharray');
+  if (!entry.missing && src?.startsWith('data:image/') && src !== failed && !legacyBlank) {
+    return <img src={src} alt="" className="home-thumb-img" onError={() => setFailed(src)} />;
   }
   return (
-    <span className="home-thumb-placeholder">
+    <span className="home-thumb-placeholder" role="img" aria-label="暂无预览" title="暂无预览">
       <Icon name="image" size={22} />
-      {entry.widthMm && entry.heightMm ? <small>{entry.widthMm}×{entry.heightMm}</small> : null}
     </span>
   );
 }
 
+function RecentCard({ entry, disabled, onRemove }: {
+  entry: RecentEntry; disabled: boolean; onRemove?: () => void;
+}): JSX.Element {
+  const { actions } = useWorkspace();
+  return (
+    <article>
+      <button type="button" disabled={disabled || entry.missing} onClick={() => void actions.openRecent(entry.filePath)}>
+        <span className="home-thumb"><RecentThumb entry={entry}/></span>
+        <strong className="ellipsis" title={entry.name}>{entry.name}</strong>
+        <small className="ellipsis">{recentMeta(entry)}</small>
+      </button>
+      <button type="button" className="home-remove" aria-label={'从最近作品移除 ' + entry.name}
+        title="从最近作品移除" onClick={() => {
+          onRemove?.();
+          void actions.removeRecent(entry.filePath);
+        }}><Icon name="cross"/></button>
+    </article>
+  );
+}
+
+function RecentDrawer({ disabled, onClose }: { disabled: boolean; onClose: () => void }): JSX.Element {
+  const { recent } = useWorkspace();
+  const [query, setQuery] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const keyword = query.trim().toLowerCase();
+  const matches = recent.filter(entry => entry.name.toLowerCase().includes(keyword));
+  const focusSearch = () => input.current?.focus({ preventScroll: true });
+  const filter = (value: string) => {
+    setQuery(value);
+    results.current?.scrollTo(0, 0);
+  };
+  const clear = () => { filter(''); focusSearch(); };
+
+  return (
+    <div className="modal-backdrop recent-backdrop" onMouseDown={event => {
+      if (event.target === event.currentTarget) onClose();
+    }} onKeyDown={event => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing) onClose();
+    }}>
+      <section role="dialog" aria-modal="true" aria-label="全部最近作品" className="recent-drawer">
+        <header>
+          <h2>最近作品</h2>
+          <span role="status">{keyword ? `找到 ${matches.length} 件` : `共 ${recent.length} 件`}</span>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭最近作品"><Icon name="cross" size={20}/></button>
+        </header>
+        <div className="recent-search">
+          <Icon name="search" size={18}/>
+          <input ref={input} data-autofocus aria-label="按作品名称筛选" placeholder="按作品名称筛选"
+            value={query} onChange={event => filter(event.target.value)} />
+          {query && <button type="button" className="icon-btn" onClick={clear} aria-label="清空筛选"><Icon name="cross"/></button>}
+        </div>
+        {matches.length ? (
+          <div className="home-gallery recent-results" ref={results}>
+            {matches.map(entry => <RecentCard key={entry.filePath} entry={entry} disabled={disabled} onRemove={focusSearch}/>)}
+          </div>
+        ) : (
+          <div className="recent-empty">
+            <Icon name={recent.length ? 'search' : 'folder'} size={32}/>
+            <strong>{recent.length ? '没有匹配的作品' : '暂无最近作品'}</strong>
+            {recent.length > 0 && <button type="button" className="link-btn" onClick={clear}>清空筛选</button>}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
-  const state = useWorkspace();
+  const { actions, busy, hasOpenProject, shell } = useWorkspace();
+  const resume = hasOpenProject && shell.screen === 'launcher';
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="modal modal--compact" role="dialog" aria-modal="true" aria-label="帮助" data-testid="help-dialog">
         <header className="modal-head">
           <div>
-            <h3>帮助</h3>
+            <h3>帮助 · 第一次做刺绣</h3>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
             <Icon name="cross" />
@@ -52,76 +122,87 @@ export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
         </header>
         <div className="modal-body">
           <div className="home-help-list">
-            <div><strong>创建图案</strong><span>用 AI 生图、导入文件，或在空白画布上直接绘制。</span></div>
-            <div><strong>预处理</strong><span>自动试算绣效，调整颜色和细节，满意后点「采用绣版」。</span></div>
-            <div><strong>制版与导出</strong><span>切换到「针迹」精修或播放，点击「质检」定位问题，通过检查后导出 DST。</span></div>
-            <div><strong>快捷键</strong><span>Ctrl+S 保存 · Ctrl+Z 撤销 · Ctrl+Enter 提交 · Space 播放针迹。</span></div>
-          </div>
-          <div className="home-help-footer">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onClose();
-                void state.actions.createProject({ name: '示例项目', widthMm: 120, heightMm: 120 }, true);
-              }}
-            >
-              加载示例模板
-            </Button>
+            <div>
+              <strong>绣一个名字</strong>
+              <span>从首页打开「空白画布」，点左侧「绣字」。输入一行文字，调好字高，点「添加绣字」。选中绣字后，可在右侧「属性」点「编辑绣字」或「批量姓名贴」。</span>
+            </div>
+            <div>
+              <strong>用图片做图案</strong>
+              <span>首页点「体验本地制版」或「导入文件」，确认图片预览后点「采用绣版」。也可输入描述让 AI 生成图片，点「加入画布」或先「调整绣版」再采用。</span>
+            </div>
+            <div>
+              <strong>保存项目，下次接着改</strong>
+              <span>回到「首页」可点「继续编辑」返回当前项目。关闭项目前按 Ctrl+S 保存为 .aemb，下次用「打开项目」恢复编辑。未采用的导入预览不会随项目保存。</span>
+            </div>
+            <div>
+              <strong>检查针迹，导出上机文件</strong>
+              <span>画布自动生成针迹后，点「播放绣程」看顺序。用「质检」定位问题，修复阻断项后重新质检。核对警告，再点右上角「导出 DST」。</span>
+              <span>DST 不保存实际线色，请保留换线单。导出后查看回读结果，量产前用实际面料试绣。</span>
+            </div>
+            <details>
+              <summary className="link-btn">导入机器文件后，怎么加字？</summary>
+              <span>先保留原文件，再点「预览转换为对象」。确认转换并采用后即可加字。转换会重新生成针迹，请重新质检并试绣。</span>
+            </details>
+            <details>
+              <summary className="link-btn">快捷键</summary>
+              <span>画布上按 Ctrl+Z 撤销，Ctrl+Shift+Z 重做，空格播放或暂停绣程，Ctrl+E 打开导出窗口。</span>
+              <span>在 AI 输入框中按 Ctrl+Enter 提交内容。</span>
+            </details>
           </div>
         </div>
+        <footer className="modal-foot">
+          {!hasOpenProject && (
+            <Button variant="ghost" disabled={busy !== null} onClick={() => {
+              onClose();
+              void actions.createProject({ name: '示例项目', widthMm: 120, heightMm: 120 }, true);
+            }}>新建示例项目</Button>
+          )}
+          <Button variant="primary" disabled={resume && busy === 'open'} onClick={() => {
+            onClose();
+            if (resume) actions.enterWorkbench();
+          }}>{resume ? '继续编辑' : '知道了'}</Button>
+        </footer>
       </div>
     </div>
   );
 }
 
 export function LauncherView(): JSX.Element {
-  const { recent, busy, project, dirty, actions, aiProviderStatus, aiSelectedProviderId } = useWorkspace();
+  const state = useWorkspace();
+  const { recent, busy, project, dirty, actions, aiProviderStatus, hasOpenProject, filePath, aiBusy } = state;
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState<ImageSourcePayload>();
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [listView, setListView] = useState(false);
   const [loading, setLoading] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const source = useRef<HTMLSpanElement>(null);
   const [sampleIndex, setSampleIndex] = useState(1);
-  const [listView, setListView] = useState(false);
   const sample = examples[sampleIndex]!;
   const cycle = (step: number) => setSampleIndex(i => (i + step + examples.length) % examples.length);
   const fillPrompt = (index: number) => {
     setSampleIndex(index);
-    setPrompt(examples[index]!.prompt);
+    setPrompt(current => withExample(current, examples[index]!.prompt));
     input.current?.focus();
   };
-  const disabled = busy !== null || loading;
-  const providers = aiProviderStatus?.providers.filter(p => p.configured &&
-    (reference ? p.capabilities.imageEdit : p.capabilities.textToImage)) ?? [];
-  const provider = providers.find(p => p.id === aiSelectedProviderId) ?? providers.find(p => !p.synthetic) ?? providers[0];
+  const provider = imageProvider(aiProviderStatus);
   const example = examples.find(e => e.prompt === prompt.trim());
   const options = (name: string) => ({ name: name.trim().slice(0, 40) || '未命名设计', widthMm: 120, heightMm: 120 });
-  const start = () => {
-    if (disabled) return;
-    void actions.startNewProject(options(example?.name || prompt.split(/[，。\n]/)[0]!.slice(0, 18)), 'ai',
-      { prompt: prompt.trim(), providerId: provider?.id, reference });
-  };
-  const load = async (file: File, asReference = false) => {
-    if (disabled) return;
-    setLoading(true);
-    try {
-      if (!asReference && /\.aemb$/i.test(file.name)) {
-        await actions.openProject(file);
-        return;
-      }
-      const picked = await readArtwork(file);
-      if (asReference) {
-        if (picked.kind !== 'image') throw new Error('请选择 PNG、JPEG、WebP 或 BMP 图片作为参考。');
-        setReference(picked);
-        input.current?.focus();
-      } else await actions.startNewProject(options(file.name.replace(/\.[^.]+$/, '')), 'import', { picked });
-    } catch (error) {
-      actions.notify('error', (error as Error).message);
-    } finally { setLoading(false); }
+  const files = useAiImageInput({
+    enabled: !busy && !loading && !modelDialogOpen && !recentOpen,
+    onImage: image => { setReference(image); input.current?.focus(); },
+    onProject: file => void actions.openProject(file),
+    onImport: picked => void actions.startNewProject(options(picked.fileName.replace(/\.[^.]+$/, '')), 'import', { picked }),
+  });
+  const disabled = busy !== null || loading || files.loading;
+  const text = prompt.trim();
+  const setup = !!text && !provider;
+  const start = (localOnly = false) => {
+    if (disabled || (!text && !reference)) return;
+    if (setup && !localOnly) { setModelDialogOpen(true); return; }
+    void actions.startNewProject(options(example?.name || text.split(/[，。\n]/)[0]!.slice(0, 18) || reference?.fileName.replace(/\.[^.]+$/, '') || ''), 'ai',
+      { prompt: text, providerId: localOnly ? undefined : provider?.id, reference });
   };
   const localExample = async () => {
     const svg = source.current?.querySelector('svg');
@@ -134,17 +215,19 @@ export function LauncherView(): JSX.Element {
     finally { setLoading(false); }
   };
 
-  return <div className={'home' + (dragging ? ' is-dragging' : '')} data-testid="launcher"
-    onDragOver={event => { event.preventDefault(); setDragging(true); }}
-    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
-    onDrop={event => {
-      event.preventDefault();
-      setDragging(false);
-      const file = event.dataTransfer.files[0];
-      if (file && !modelDialogOpen) void load(file);
-    }}>
+  return <div className={'home' + (files.dragging ? ' is-dragging' : '')} data-testid="launcher">
     <header className="home-header">
       <img className="home-brand" src={brandLogo} alt="DaDaStitch" />
+      {hasOpenProject && (
+        <button type="button" className="home-resume" data-testid="home-resume" disabled={busy === 'open' || loading || files.loading}
+          onClick={actions.enterWorkbench}>
+          <strong>继续编辑</strong>
+          <span className="ellipsis" title={project.design.metadata.name}>{project.design.metadata.name}</span>
+          <small>{busy === 'save' ? '保存中…' : busy === 'digitize' ? '制版中…' : busy === 'quality' ? '质检中…'
+            : aiBusy ? '生成中…' : dirty || !filePath ? '未保存' : pendingImports(state).length ? '预览未保存' : '已保存'}</small>
+          <Icon name="arrowRight" size={17}/>
+        </button>
+      )}
       <div className="home-links">
         <Button variant="ghost" disabled={disabled} onClick={() => void actions.openProject()}><Icon name="folder"/>打开项目</Button>
         <Button variant="ghost" onClick={() => setModelDialogOpen(true)}><Icon name="settings"/>设置</Button>
@@ -152,34 +235,15 @@ export function LauncherView(): JSX.Element {
       </div>
     </header>
     <main className="home-content">
-      {dirty && <button className="home-resume" onClick={actions.enterWorkbench}>继续编辑「{project.design.metadata.name}」 · 未保存</button>}
       <section className="home-create" aria-label="开始新设计">
         <div className="home-intro">
           <div className="home-eyebrow">刺绣创作室</div>
           <h1>今天想绣点什么？</h1>
-          <div className="home-composer">
-            <textarea aria-label="描述刺绣图案" data-testid="home-prompt" value={prompt} ref={input}
-              placeholder={reference ? '想对参考图做哪些修改？' : '描述你的图案，或添加一张参考图…'}
-              onChange={event => setPrompt(event.target.value)}
-              onKeyDown={event => {
-                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); start(); }
-              }}/>
-            <div className="home-compose-actions">
-              <input ref={picker} type="file" hidden accept=".jpg,.jpeg,.png,.bmp,.webp" onChange={event => {
-                const file = event.target.files?.[0];
-                if (file) void load(file, true);
-                event.target.value = '';
-              }}/>
-              {reference ? <button className="home-reference" title="移除参考图" onClick={() => setReference(undefined)}>
-                <img src={'data:' + reference.mime + ';base64,' + reference.dataBase64} alt="参考图"/>
-                <span className="ellipsis">{reference.fileName}</span><Icon name="cross"/>
-              </button> : <Button variant="ghost" disabled={disabled} onClick={() => picker.current?.click()}><Icon name="image" size={20}/>添加参考图</Button>}
-              <span className="home-model">{!provider ? '未配置图像模型' : provider.synthetic ? '演示模式' : 'AI 已就绪'}</span>
-              <Button size="lg" disabled={disabled} variant="gold" onClick={start} data-testid="home-start-ai">
-                开始创作 <Icon name="arrowRight" size={18}/>
-              </Button>
-            </div>
-          </div>
+          <AiComposer home input={input} files={files} text={prompt} onChange={setPrompt} disabled={disabled}
+            picture={reference && { label: reference.fileName, url: 'data:' + reference.mime + ';base64,' + reference.dataBase64 }}
+            onRemove={() => setReference(undefined)} onSubmit={() => start()} onPreview={() => start(true)}
+            hint={reference && !text ? '本地预览' : provider?.synthetic ? '演示模式' : provider ? 'AI 创作' : '未设置 AI'}
+            submitLabel={setup ? '设置 AI' : !reference ? '生成图片' : text ? '修改图片' : '查看图片'}/>
           <div className="home-shortcuts">
             <button data-testid="home-start-import" disabled={disabled} onClick={() => void actions.startNewProject(options(''), 'import')}>
               <Icon name="folder" size={21}/> 导入文件
@@ -216,6 +280,10 @@ export function LauncherView(): JSX.Element {
       <section className="home-recent" aria-label={recent.length ? '最近作品' : '灵感示例'}>
         <header>
           <h2>{recent.length ? '最近作品' : '灵感示例'}</h2>
+          {recent.length > 0 && (
+            <button type="button" className="gallery-all" aria-haspopup="dialog" aria-expanded={recentOpen}
+              onClick={() => setRecentOpen(true)}>查看全部<Icon name="chevronRight" size={16}/></button>
+          )}
           <div className="gallery-mode" role="group" aria-label="排列方式">
             <button aria-pressed={!listView} aria-label="网格视图" onClick={() => setListView(false)}><Icon name="grid"/></button>
             <button aria-pressed={listView} aria-label="列表视图" onClick={() => setListView(true)}><Icon name="list"/></button>
@@ -231,21 +299,12 @@ export function LauncherView(): JSX.Element {
                 <Icon name="arrowRight" size={18}/>
               </button>
             </article>
-          )) : recent.map(entry => (
-            <article key={entry.filePath}>
-              <button disabled={disabled || entry.missing} onClick={() => void actions.openRecent(entry.filePath)}>
-                <span className="home-thumb"><RecentThumb entry={entry}/></span>
-                <strong className="ellipsis">{entry.name}</strong>
-                <small>{entry.missing ? recentStatus(entry) : recentMeta(entry) + ' · ' + new Date(entry.modifiedAt).toLocaleDateString('zh-CN')}</small>
-              </button>
-              <button className="home-remove" aria-label={'从最近作品移除 ' + entry.name}
-                title="从最近作品移除" onClick={() => void actions.removeRecent(entry.filePath)}><Icon name="cross"/></button>
-            </article>
-          ))}
+          )) : recent.slice(0, 3).map(entry => <RecentCard key={entry.filePath} entry={entry} disabled={disabled}/>)}
         </div>
       </section>
     </main>
-    {dragging && <div className="home-drop">松开以打开文件</div>}
+    {files.dragging && <div className="home-drop">松开以添加图片或打开文件</div>}
+    <Fade>{recentOpen && <RecentDrawer disabled={disabled} onClose={() => setRecentOpen(false)}/>}</Fade>
     <Fade>{modelDialogOpen && <ModelSetupDialog onClose={() => setModelDialogOpen(false)}/>}</Fade>
   </div>;
 }

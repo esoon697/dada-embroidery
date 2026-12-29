@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { findHoop } from '@aemb/core';
+import { findHoop, type ProjectSnapshot, type QualityReport } from '@aemb/core';
 import { StitchPlanService, VerificationService } from '../../application/index';
 import { errorText } from '../workspaceHelpers';
 import type { WorkspaceControllerContext } from '../workspaceControllerContext';
@@ -31,6 +31,13 @@ export function useQualityController(ctx: WorkspaceControllerContext) {
     const finalDigest = captured.stitchEditing?.finalDocument.digest ?? null;
     const hasManualStitchEdits = StitchPlanService.hasManualStitchEdits(captured);
     const projectId = captured.manifest.id;
+    const matches = (project: ProjectSnapshot, report: QualityReport) =>
+      project.manifest.id === projectId &&
+      project.runtime?.plan?.id === plan.id &&
+      project.runtime.plan.inputDigest === plan.inputDigest &&
+      (project.stitchEditing?.finalDocument.digest ?? null) === finalDigest &&
+      VerificationService.matchesFitArea(project, report) &&
+      StitchPlanService.isFresh(project);
     const runPromise = coordinatorRef.current!.run(
       { projectId, kind: 'quality', inputDigest: plan.inputDigest },
       async () => {
@@ -51,17 +58,7 @@ export function useQualityController(ctx: WorkspaceControllerContext) {
         return StitchPlanService.bindQualityReport(report, plan);
       },
       {
-        validate: () => {
-          const latest = stateRef.current;
-          const latestStatus = StitchPlanService.status(latest.project);
-          return latest.project.manifest.id === projectId &&
-            latestStatus.plan?.id === plan.id &&
-            latestStatus.plan?.inputDigest === plan.inputDigest &&
-            StitchPlanService.isFresh(latest.project, latestStatus.plan) &&
-            (latest.project.stitchEditing?.finalDocument.digest ?? null) === finalDigest
-            ? { projectId, inputDigest: plan.inputDigest }
-            : false;
-        },
+        validate: report => matches(stateRef.current.project, report),
       },
     );
     const context = coordinatorRef.current!.activeJob;
@@ -70,35 +67,31 @@ export function useQualityController(ctx: WorkspaceControllerContext) {
       jobs: { active: context, progress: 0 },
     }));
     const outcome = await runPromise;
+    const jobId = outcome.context.jobId;
     if (outcome.status === 'completed') {
       const report = outcome.value;
-      const latest = stateRef.current;
-      if (
-        latest.project.manifest.id !== projectId ||
-        StitchPlanService.status(latest.project).plan?.id !== plan.id ||
-        (latest.project.stitchEditing?.finalDocument.digest ?? null) !== finalDigest
-      ) {
-        setState((prev) => ({ ...prev, jobs: { active: null, progress: 0 } }));
-        notify('info', '项目或针迹已变化，本次质检结果已丢弃。');
-        return;
-      }
-      setState((prev) => ({
-        ...prev,
-        project: VerificationService.attachReport(prev.project, report),
-        quality: report,
-        jobs: { active: null, progress: 0 },
-        dirty: true,
-        focusedStitchIndex: null,
-      }));
+      setState((prev) => {
+        if (prev.jobs.active?.jobId !== jobId) return prev;
+        const jobs = { active: null, progress: 0 };
+        if (!matches(prev.project, report)) return { ...prev, jobs };
+        return {
+          ...prev,
+          project: VerificationService.attachReport(prev.project, report),
+          quality: report,
+          jobs,
+          dirty: true,
+          focusedStitchIndex: null,
+        };
+      });
       notify(
         report.passed ? 'success' : 'warn',
         `质检完成：${report.score} 分，${report.checks.filter((c) => c.status === 'fail').length} 项失败。`,
       );
       return;
     }
-    setState((prev) => ({ ...prev, jobs: { active: null, progress: 0 } }));
+    setState((prev) => prev.jobs.active?.jobId === jobId ? { ...prev, jobs: { active: null, progress: 0 } } : prev);
     if (outcome.status === 'cancelled') notify('info', '已取消质检，原结果保持不变。');
-    else if (outcome.status === 'stale') notify('warn', '设计或计划已变化，本次质检结果已丢弃。');
+    else if (outcome.status === 'stale') notify('warn', '设计、针迹或绣框已变化，请重新运行质检。');
     else if (outcome.status === 'failed') notify('error', `质检失败：${errorText(outcome.error)}`);
   }, [coordinatorRef, notify, ports, setState, stateRef]);
 

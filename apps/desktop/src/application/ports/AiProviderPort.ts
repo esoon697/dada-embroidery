@@ -2,6 +2,7 @@ import type {
   AiCancelResult,
   AiConfigurePayload,
   AiGeneratePayload,
+  AiModelListPayload,
   AiProviderConfigStatus,
 } from '../../shared/contracts';
 import type { AiGenerationResult } from '@aemb/core';
@@ -12,6 +13,7 @@ import type { AiGenerationResult } from '@aemb/core';
  */
 export type AiProviderPort = {
   config(): Promise<AiProviderConfigStatus>;
+  listModels(payload: AiModelListPayload): Promise<string[]>;
   configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
   generate(payload: AiGeneratePayload): Promise<AiGenerationResult>;
   cancel(requestId?: string): Promise<AiCancelResult>;

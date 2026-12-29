@@ -7,6 +7,7 @@ export type IconName =
   | 'sparkles'
   | 'grid'
   | 'editor'
+  | 'lettering'
   | 'play'
   | 'pause'
   | 'download'
@@ -73,6 +74,7 @@ const paths: Record<IconName, string> = {
   sparkles: 'M10 4C11.5 11 12 11.5 19 13 12 14.5 11.5 15 10 22 8.5 15 8 14.5 1 13 8 11.5 8.5 11 10 4ZM19 1v7m-3.5-3.5h7',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   editor: 'M4 20l4-1 10-10-3-3L5 16l-1 4zM14 6l3 3',
+  lettering: 'M4 8V4h16v4M12 4v16M8 20h8M17 14h1M20 14h1M18 17h1',
   play: 'M8 5v14l11-7z',
   pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
   download: 'M12 3v12m0 0 4-4m-4 4-4-4M4 19h16',

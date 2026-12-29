@@ -69,7 +69,7 @@ details[open]:not([data-collapsing=true]) > summary::before { rotate: 135deg; }
     animation: home-gather 680ms cubic-bezier(.25, .65, .25, 1) backwards;
   }
   .home-recent {
-    --home-from: 0 clamp(26px, 4.6vh, 38px);
+    --home-from: 0 22px;
     animation-duration: 600ms;
     animation-delay: 80ms;
   }
@@ -112,7 +112,6 @@ details[open]:not([data-collapsing=true]) > summary::before { rotate: 135deg; }
   :root[data-switching=rail] .studio-rail--left,
   :root[data-switching=creation] .creation-body,
   :root[data-switching=preview] .creation-preview-wrap > :is(.creation-preview, .creation-compare, .creation-empty),
-  :root[data-switching=edit] .creation-edit-tabs ~ label.studio-field,
   :root[data-switching=issues] .studio-issue-filter + *,
   :root[data-switching=view] .studio-pattern-stage {
     view-transition-name: var(--pane-name, none);
@@ -149,7 +148,7 @@ details[open]:not([data-collapsing=true]) > summary::before { rotate: 135deg; }
   .icon-btn, .project-menu button, .studio-home, .plan-summary, .creation-mode button,
   .studio-dock button, .studio-tool-btn, .studio-quick-icon, .studio-footer-play,
   .stitch-type-card, .fabric-toggle, .segmented-item, .creation-session,
-  .creation-import-item, .creation-edit-tab, .trace-presets button, .creation-chips button {
+  .creation-import-item, .trace-presets button, .creation-chips button {
     transition: color var(--feedback), background-color var(--feedback), border-color var(--feedback);
   }
   .creation-thumb { transition: border-color var(--feedback), box-shadow var(--feedback); }
@@ -179,10 +178,13 @@ details[open]:not([data-collapsing=true]) > summary::before { rotate: 135deg; }
     transition: opacity 300ms ease-in-out, translate 300ms var(--ease-out), scale 300ms var(--ease-out);
   }
   .fade-slot > .modal-backdrop > .modal:not(.simplify-drawer) { transition: translate 300ms var(--ease-out); }
+  .recent-drawer { transition: translate 300ms var(--ease-out); }
+  .fade-slot[inert] .recent-drawer { translate: -100% 0; }
   .fade-slot[inert] > :is(.project-menu, .select-popup) { translate: 0 var(--popup-offset, -5px); scale: .985; }
   .fade-slot[inert] > .modal-backdrop > .modal:not(.simplify-drawer) { translate: 0 8px; }
   @starting-style {
     .fade-slot > * { opacity: 0; }
+    .recent-drawer { translate: -100% 0; }
     .fade-slot > :is(.project-menu, .select-popup) { translate: 0 var(--popup-offset, -5px); scale: .985; }
     .fade-slot > .modal-backdrop > .modal:not(.simplify-drawer) { translate: 0 8px; }
   }

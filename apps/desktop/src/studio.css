@@ -554,7 +554,9 @@
 .studio-empty { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px 42px; gap: 12px; background: var(--bg); }
 .studio-empty h2 { margin: 0; font-size: clamp(20px, 2.2vw, 30px); letter-spacing: -0.02em; line-height: 1.2; max-width: 600px; }
 .studio-empty > p { margin: 0; max-width: 650px; color: var(--text-dim); line-height: 1.65; font-size: 12.5px; }
-.studio-empty-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; width: min(720px, 100%); margin-top: 8px; }
+.studio-empty-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(560px, 100%); margin-top: 8px; }
+.studio-empty > svg:first-child { margin-top: auto; flex-shrink: 0; }
+.studio-empty-actions:last-child { margin-bottom: auto; }
 .studio-start-card {
   display: flex;
   flex-direction: column;

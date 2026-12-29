@@ -1,4 +1,6 @@
 import type { ArtworkReviewOptions } from '../application/ArtworkCommitService';
+import type { TrialPreview } from '../application/TrialService';
+import type { LetteringInput } from '../application/LetteringService';
 import {
   createContext,
   useCallback,
@@ -11,8 +13,6 @@ import {
   type ReactNode,
 } from 'react';
 import type {
-  AiGenerationMode,
-  AiIntent,
   ArtworkCommitMode,
   RemoveBackgroundStats,
   BooleanOperation,
@@ -29,6 +29,7 @@ import type {
   StitchPlanMeta,
   StitchType,
   ThreadColor,
+  ThreadAssignment,
   UnderlayType,
   ValidationIssue,
   Vec2,
@@ -36,9 +37,11 @@ import type {
 import { computeStatistics } from '@aemb/core';
 import type {
   AiConfigurePayload,
+  AiModelListPayload,
   AiProviderConfigStatus,
   AppInfo,
   ExportResultDto,
+  SaveReportResult,
   ImageSourcePayload,
   ImageTraceOptions,
   ImportImageResult,
@@ -69,6 +72,7 @@ import { checkEditable } from './invariants';
 import { createBlankProject } from './projectSlice';
 import { createInitialAiDraft, type AiDraftState } from './aiDraftSlice';
 import { createInitialImportDraft, type ImportDraftState } from './importDraftSlice';
+import { confirmProjectSwitch } from './pendingImports';
 import { createInitialJobsState } from './jobsSlice';
 import { selectWorkspaceDerived, selectWorkspacePlan } from './selectors';
 import { workspaceHostPortsFromWindow, type WorkspaceHostPorts } from './workspacePorts';
@@ -124,6 +128,9 @@ export type WorkspaceInternalState = {
   launch?: { picked?: import('../shared/contracts').PickedDesignFile; prompt?: string;
     reference?: import('../shared/contracts').ImageSourcePayload; providerId?: string };
   ready: boolean;
+  /** Reopening the same file starts a new lifetime, even with the same manifest ID. */
+  projectEpoch: number;
+  hasOpenProject: boolean;
   shell: ShellState;
   project: ProjectSnapshot;
   filePath: string | null;
@@ -141,10 +148,11 @@ export type WorkspaceInternalState = {
   jobs: JobsState;
   notice: Notice | null;
   aiProviderStatus: AiProviderConfigStatus | null;
-  aiSelectedProviderId: string | null;
+  aiVerified: { generation?: boolean; editing?: boolean; models?: boolean };
   aiJobs: AiJobSnapshot[];
   aiActiveCandidateId: string | null;
-  aiReferenceAssetIds: string[];
+  /** Locally selected preview, independent of the next request's picture. */
+  aiPreviewAssetId: string | null;
   aiBusy: boolean;
   aiDraft: AiDraftState;
   /** Local remove-background preview (not persisted until applied). */
@@ -269,41 +277,23 @@ export type WorkspaceActions = {
   beginSimplifySession(): void;
   updateSimplifyPreview(result: SimplifyPreviewResult): void;
   finishSimplifySession(apply: boolean): void;
-  setAiPrompt(prompt: string): void;
   updateAiDraft(patch: Partial<AiDraftState>): void;
-  setAiProvider(providerId: string): void;
-  saveAiProviderConfig(payload: AiConfigurePayload): Promise<string | null>;
-  toggleAiReferenceAsset(assetId: string): void;
-  addAiReferenceImage(): Promise<void>;
+  listAiModels(payload: AiModelListPayload): Promise<string[]>;
+  saveAiProviderConfig(payload: AiConfigurePayload, listed?: boolean): Promise<string | null>;
   newAiSession(): void;
   selectAiSession(sessionId: string): void;
   selectAiCandidate(candidateId: string | null): void;
-  generateAi(
-    prompt: string,
-    options?: {
-      style?: string;
-      count?: number;
-      maxColors?: number;
-      negativePrompt?: string;
-      mode?: AiGenerationMode;
-      intent?: AiIntent;
-      instruction?: string;
-      baseCandidateId?: string;
-      baseAssetId?: string;
-      referenceAssetIds?: string[];
-      providerId?: string;
-      ratio?: string;
-    },
-  ): Promise<void>;
+  generateAi(): Promise<void>;
+  stageLocalBitmap(image: ImageSourcePayload, inAi?: boolean): void;
   cancelAi(): Promise<void>;
-  retryAiCandidate(candidateId: string): Promise<void>;
+  retryAiCandidate(candidateId: string, preserveDraft?: boolean): Promise<void>;
   adoptAiCandidate(candidateId: string): void;
   joinAiCandidate(candidateId: string, previewOnly?: boolean): Promise<void>;
   deleteAiCandidate(candidateId: string): void;
   previewAiRemoveBackground(tolerance?: number): Promise<void>;
   applyAiRemoveBackground(): Promise<void>;
   cancelAiLocalPreview(): void;
-  openAiForAsset(assetId: string, fallback?: { fileName: string; mime: string; dataBase64: string; widthPx: number; heightPx: number }): string | undefined;
+  openAiForAsset(assetId: string, fallback?: ImageSourcePayload): void;
   updateEmbroidery(
     id: string,
     patch: Partial<EmbroideryParameters> & { stitchType?: StitchType; threadColorId?: string },
@@ -327,6 +317,7 @@ export type WorkspaceActions = {
   fitObjectToCanvas(objectId: string): void;
   resetEmbroideryParameters(id: string): void;
   updateThread(threadId: string, patch: { name?: string; hex?: string }): void;
+  assignThread(threadId: string, spool: Omit<ThreadAssignment, 'designHex'> | null): void;
   mergeThreads(sourceId: string, targetId: string): void;
   setCanvasSize(widthMm: number, heightMm: number): void;
   setFabricProfile(fabricId: string): void;
@@ -337,6 +328,8 @@ export type WorkspaceActions = {
   autoSortSequence(): void;
   setLayerOrder(topFirstIds: string[]): void;
   createManualPath(rings: Vec2[][], tool: 'rectangle' | 'ellipse' | 'pen' | 'curve'): void;
+  applyLettering(input: LetteringInput): boolean;
+  convertLettering(target: PathObject): void;
   insertPathPoint(objectId: string, ringIndex: number, afterIndex: number, x: number, y: number): void;
   deletePathPoint(objectId: string, ringIndex: number, pointIndex: number): void;
   roundObjectCorners(objectId: string, radiusMm: number): void;
@@ -369,9 +362,15 @@ export type WorkspaceActions = {
   runQuality(checkDeterminism: boolean): Promise<void>;
   focusStitch(index: number | null, panel?: EmbroideryPanel): void;
   exportDst(): Promise<ExportResultDto | null>;
+  exportTrial(preview: TrialPreview): Promise<ExportResultDto>;
   exportRawMachine(): Promise<ExportResultDto | null>;
   saveReport(json: string, suggestedName: string): Promise<void>;
   saveAuditReport(): Promise<void>;
+  saveOrderPdf?(): Promise<SaveReportResult>;
+  saveProofPdf?(): Promise<SaveReportResult>;
+  generateBatchItem(source: ProjectSnapshot, target: PathObject, name: string, index: number, signal: AbortSignal):
+    Promise<import('../application/BatchPreview').BatchResult>;
+  saveNameBatch(source: ProjectSnapshot, entries: import('@aemb/core').NameBatchEntry[]): Promise<SaveReportResult>;
   restoreRecovery(): void;
   discardRecovery(): void;
   confirmCloseSave(): Promise<void>;
@@ -399,9 +398,12 @@ export function WorkspaceProvider({
   ports?: WorkspaceHostPorts;
 }): JSX.Element {
   const ports = useMemo(() => injectedPorts ?? workspaceHostPortsFromWindow(), [injectedPorts]);
+  const [initialShell] = useState(() => shellStateFromSearch(typeof window !== 'undefined' ? window.location.search : ''));
   const [state, setState] = useState<WorkspaceInternalState>(() => ({
     ready: false,
-    shell: shellStateFromSearch(typeof window !== 'undefined' ? window.location.search : ''),
+    projectEpoch: 0,
+    hasOpenProject: initialShell.screen === 'workbench',
+    shell: initialShell,
     project: emptyProject(),
     filePath: null,
     dirty: false,
@@ -416,10 +418,10 @@ export function WorkspaceProvider({
     jobs: createInitialJobsState(),
     notice: null,
     aiProviderStatus: null,
-    aiSelectedProviderId: null,
+    aiVerified: {},
     aiJobs: [],
     aiActiveCandidateId: null,
-    aiReferenceAssetIds: [],
+    aiPreviewAssetId: null,
     aiBusy: false,
     aiDraft: createInitialAiDraft(),
     aiLocalPreview: null,
@@ -464,10 +466,8 @@ export function WorkspaceProvider({
     ((sourceId: string, mode: 'append' | 'replace' | 'update', options?: ArtworkReviewOptions, sourceOverride?: ArtworkSource) => boolean) | null
   >(null);
 
-  const confirmDiscardIfDirty = useCallback((actionLabel: string): boolean => {
-    if (!stateRef.current.dirty) return true;
-    return window.confirm(`当前项目有未保存修改，${actionLabel}会丢失这些修改。是否继续？`);
-  }, []);
+  const confirmDiscardIfDirty = useCallback((actionLabel: string) =>
+    confirmProjectSwitch(stateRef.current, actionLabel), []);
 
   /** Action-layer lock invariant (LC-11): locked objects reject every write, not only the UI. */
   const notify = useCallback((kind: NoticeKind, text: string) => {
@@ -561,8 +561,8 @@ export function WorkspaceProvider({
   const stitch = useStitchController(controllerContext);
   const qualityController = useQualityController(controllerContext);
   const exportController = useExportController(controllerContext);
-  const artwork = useArtworkController(controllerContext);
-  const ai = useAiController(controllerContext, artwork);
+  const artwork = useArtworkController(controllerContext, state);
+  const ai = useAiController(controllerContext, artwork, state.projectEpoch);
   const design = useDesignController(controllerContext);
   const {
     setSelected,
@@ -588,6 +588,8 @@ export function WorkspaceProvider({
     fitObjectToCanvas,
     setLayerOrder,
     createManualPath,
+    applyLettering,
+    convertLettering,
     insertPathPoint,
     deletePathPoint,
     roundObjectCorners,
@@ -609,6 +611,7 @@ export function WorkspaceProvider({
     reorderSequence,
     resetEmbroideryParameters,
     updateThread,
+    assignThread,
     mergeThreads,
     setCanvasSize,
     setFabricProfile,
@@ -643,7 +646,8 @@ export function WorkspaceProvider({
     cancelClosePrompt,
   } = projectController;
   const { runQuality } = qualityController;
-  const { exportDst, exportRawMachine, saveReport, saveAuditReport } = exportController;
+  const { exportDst, exportTrial, exportRawMachine, saveReport, saveAuditReport, saveOrderPdf,
+    saveProofPdf, generateBatchItem, saveNameBatch } = exportController;
   const {
     selectArtworkSource,
     dismissAdoption,
@@ -655,6 +659,7 @@ export function WorkspaceProvider({
     convertMachineSource,
     importDesignFile,
     startImportPick,
+    stageLocalBitmap,
     updateImportOptions,
     selectImportItem,
     retryImportTrace,
@@ -672,12 +677,9 @@ export function WorkspaceProvider({
     addReferenceSource,
   } = artwork;
   const {
-    setAiPrompt,
     updateAiDraft,
-    setAiProvider,
+    listAiModels,
     saveAiProviderConfig,
-    toggleAiReferenceAsset,
-    addAiReferenceImage,
     newAiSession,
     selectAiSession,
     selectAiCandidate,
@@ -721,11 +723,9 @@ export function WorkspaceProvider({
     setState(prev => ({ ...prev, launch: undefined }));
     if (state.shell.creationModule === 'import') void startImportPick(launch.picked);
     else if (launch.prompt && launch.providerId) {
-      void generateAi(launch.prompt, { providerId: launch.providerId, count: state.aiDraft.count,
-        intent: launch.reference ? 'image-edit' : 'text-to-image', baseAssetId: state.aiDraft.baseAssetId,
-        instruction: launch.reference ? launch.prompt : undefined });
+      void generateAi();
     }
-  }, [state.launch, state.shell.creationModule, state.aiDraft, startImportPick, generateAi]);
+  }, [state.launch, state.shell.creationModule, startImportPick, generateAi]);
 
   const {
     selectStitches,
@@ -822,6 +822,7 @@ export function WorkspaceProvider({
       closePendingAdopt,
       importDesignFile,
       startImportPick,
+      stageLocalBitmap,
       updateImportOptions,
       selectImportItem,
       retryImportTrace,
@@ -872,12 +873,9 @@ export function WorkspaceProvider({
       beginSimplifySession,
       updateSimplifyPreview,
       finishSimplifySession,
-      setAiPrompt,
       updateAiDraft,
-      setAiProvider,
+      listAiModels,
       saveAiProviderConfig,
-      toggleAiReferenceAsset,
-      addAiReferenceImage,
       newAiSession,
       selectAiSession,
       selectAiCandidate,
@@ -911,6 +909,7 @@ export function WorkspaceProvider({
       fitObjectToCanvas,
       resetEmbroideryParameters,
       updateThread,
+      assignThread,
       mergeThreads,
       setCanvasSize,
       setFabricProfile,
@@ -921,6 +920,8 @@ export function WorkspaceProvider({
       autoSortSequence,
       setLayerOrder,
       createManualPath,
+      applyLettering,
+      convertLettering,
       insertPathPoint,
       deletePathPoint,
       roundObjectCorners,
@@ -944,9 +945,14 @@ export function WorkspaceProvider({
       runQuality,
       focusStitch,
       exportDst,
+      exportTrial,
       exportRawMachine,
       saveReport,
       saveAuditReport,
+      saveOrderPdf,
+      saveProofPdf,
+      generateBatchItem,
+      saveNameBatch,
       restoreRecovery,
       discardRecovery,
       confirmCloseSave,
@@ -967,6 +973,7 @@ export function WorkspaceProvider({
       closePendingAdopt,
       importDesignFile,
       startImportPick,
+      stageLocalBitmap,
       updateImportOptions,
       selectImportItem,
       retryImportTrace,
@@ -1017,12 +1024,9 @@ export function WorkspaceProvider({
       beginSimplifySession,
       updateSimplifyPreview,
       finishSimplifySession,
-      setAiPrompt,
       updateAiDraft,
-      setAiProvider,
+      listAiModels,
       saveAiProviderConfig,
-      toggleAiReferenceAsset,
-      addAiReferenceImage,
       newAiSession,
       selectAiSession,
       selectAiCandidate,
@@ -1056,6 +1060,7 @@ export function WorkspaceProvider({
       fitObjectToCanvas,
       resetEmbroideryParameters,
       updateThread,
+      assignThread,
       mergeThreads,
       setCanvasSize,
       setFabricProfile,
@@ -1066,6 +1071,8 @@ export function WorkspaceProvider({
       autoSortSequence,
       setLayerOrder,
       createManualPath,
+      applyLettering,
+      convertLettering,
       insertPathPoint,
       deletePathPoint,
       roundObjectCorners,
@@ -1089,9 +1096,14 @@ export function WorkspaceProvider({
       runQuality,
       focusStitch,
       exportDst,
+      exportTrial,
       exportRawMachine,
       saveReport,
       saveAuditReport,
+      saveOrderPdf,
+      saveProofPdf,
+      generateBatchItem,
+      saveNameBatch,
       restoreRecovery,
       discardRecovery,
       confirmCloseSave,

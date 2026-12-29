@@ -9,6 +9,7 @@ import type {
   StitchPlanMeta,
 } from '@aemb/core';
 import { StitchPlanService } from './StitchPlanService';
+import { VerificationService } from './VerificationService';
 
 export type ExportPolicyInput = {
   project: ProjectSnapshot;
@@ -20,12 +21,25 @@ export type ExportPolicyInput = {
 function resolveCurrentExport(
   exports: readonly ExportRecord[],
   plan: StitchPlanMeta,
+  project: ProjectSnapshot,
+  quality: QualityReport,
 ): ExportRecord | null {
-  const matching = exports.filter(
-    (record) => record.planId === plan.id && record.inputDigest === plan.inputDigest,
-  );
-  if (matching.length === 0) return null;
-  return matching[matching.length - 1] ?? null;
+  const final = project.stitchEditing?.finalDocument;
+  // Moving a single stitch keeps the base plan ID and input digest unchanged.
+  for (let i = exports.length - 1; i >= 0; i--) {
+    const record = exports[i]!;
+    if (record.planId !== plan.id || record.inputDigest !== plan.inputDigest) continue;
+    if (record.rawMachine) {
+      if (plan.source?.kind === 'machine-document' && record.format === plan.source.format &&
+          final?.basePlanId === plan.id && !final.edited && final.operationCount === 0) return record;
+      continue;
+    }
+    // Older versions did not write reportId. Only retain that fallback for a pristine plan.
+    if (record.reportId ? record.reportId === quality.id : !StitchPlanService.hasManualStitchEdits(project)) {
+      return record;
+    }
+  }
+  return null;
 }
 
 /**
@@ -59,10 +73,10 @@ export function evaluatePlanAndExport(input: ExportPolicyInput | ProjectSnapshot
       : project.runtime?.exports ?? [];
 
   const planStatus = StitchPlanService.status(project, plan);
-  return { planStatus, exportReadiness: readinessForStatus(planStatus, quality, exports) };
+  return { planStatus, exportReadiness: readinessForStatus(project, planStatus, quality, exports) };
 }
 
-function readinessForStatus(status: PlanStatus, quality: QualityReport | null, exports: ExportRecord[]): ExportReadiness {
+function readinessForStatus(project: ProjectSnapshot, status: PlanStatus, quality: QualityReport | null, exports: ExportRecord[]): ExportReadiness {
   const plan = status.plan;
   if (!plan) {
     return {
@@ -101,6 +115,16 @@ function readinessForStatus(status: PlanStatus, quality: QualityReport | null, e
       currentExport: null,
     };
   }
+  if (!VerificationService.matchesFitArea(project, quality)) {
+    return {
+      ready: false,
+      reason: 'not-verified',
+      blockers: [{ checkId: 'fit-area', detail: '请按当前绣框或画布尺寸重新运行质检。' }],
+      warnings,
+      currentPlan: plan,
+      currentExport: null,
+    };
+  }
   const blockers: ExportBlocker[] = [];
   for (const check of quality.checks) {
     if (check.status === 'fail') {
@@ -115,7 +139,7 @@ function readinessForStatus(status: PlanStatus, quality: QualityReport | null, e
       warnings.push({ checkId: check.id, detail: check.detail });
     }
   }
-  const currentExport = resolveCurrentExport(exports, plan);
+  const currentExport = resolveCurrentExport(exports, plan, project, quality);
   if (blockers.length > 0) {
     return {
       ready: false,

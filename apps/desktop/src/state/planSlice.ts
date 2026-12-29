@@ -20,8 +20,7 @@ export function selectPlanStatus(project: ProjectSnapshot): PlanStatus {
 }
 
 export function selectCurrentQuality(project: ProjectSnapshot, quality: QualityReport | null): QualityReport | null {
-  const plan = project.runtime?.plan ?? null;
-  return StitchPlanService.qualityBelongsToPlan(quality, plan) ? quality : null;
+  return VerificationService.reportForCurrentPlan(project, quality);
 }
 
 export function selectPlanSlice(input: {

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import type { ExportRecord } from '@aemb/core';
+import { newId, type ExportRecord, type NameBatchEntry, type PathObject, type ProjectSnapshot } from '@aemb/core';
+import { generateName } from '../../application/NameBatch';
 import {
   StitchPlanService,
   buildExportReportJson,
@@ -7,6 +8,7 @@ import {
   evaluateExportReadiness,
 } from '../../application/index';
 import type { ExportResultDto } from '../../shared/contracts';
+import { checkedTrial, type TrialPreview } from '../../application/TrialService';
 import { errorText } from '../workspaceHelpers';
 import type { WorkspaceControllerContext } from '../workspaceControllerContext';
 
@@ -17,7 +19,7 @@ import type { WorkspaceControllerContext } from '../workspaceControllerContext';
  * the host exporter port performs encoding, read-back verification and atomic write.
  */
 export function useExportController(ctx: WorkspaceControllerContext) {
-  const { stateRef, setState, ports, notify } = ctx;
+  const { stateRef, setState, ports, notify, coordinatorRef } = ctx;
 
   const exportDst = useCallback(async (): Promise<ExportResultDto | null> => {
     const current = stateRef.current;
@@ -79,6 +81,15 @@ export function useExportController(ctx: WorkspaceControllerContext) {
       return null;
     }
   }, [notify, ports, setState, stateRef]);
+
+  // Trial exports never enter the source project's history or update its dirty flag.
+  const exportTrial = useCallback(async (preview: TrialPreview) => {
+    const project = checkedTrial(stateRef.current.project, preview);
+    return ports.exporter.dst({
+      project, plan: project.runtime!.plan, quality: project.runtime!.quality,
+      name: project.manifest.name,
+    });
+  }, [ports, stateRef]);
 
   const exportRawMachine = useCallback(async (): Promise<ExportResultDto | null> => {
     const current = stateRef.current;
@@ -169,5 +180,50 @@ export function useExportController(ctx: WorkspaceControllerContext) {
     await saveReport(json, `${base}-report`);
   }, [saveReport, stateRef]);
 
-  return { exportDst, exportRawMachine, saveReport, saveAuditReport };
+  const saveOrderPdf = useCallback(async () => {
+    const { project } = stateRef.current;
+    if (!ports.exporter.orderPdf || !StitchPlanService.isFresh(project)) {
+      throw new Error('请先更新针迹并重新打开工单。');
+    }
+    return ports.exporter.orderPdf(project.design.metadata.name || project.manifest.name);
+  }, [ports, stateRef]);
+
+  const saveProofPdf = useCallback(async () => {
+    if (!ports.exporter.proofPdf || !StitchPlanService.isFresh(stateRef.current.project)) {
+      throw new Error('请先更新针迹并重新打开客户签样单。');
+    }
+    return ports.exporter.proofPdf();
+  }, [ports, stateRef]);
+
+  const generateBatchItem = useCallback(async (source: ProjectSnapshot, target: PathObject,
+    name: string, index: number, signal: AbortSignal) => {
+    const jobs = coordinatorRef.current!;
+    const current = () => !signal.aborted && source === stateRef.current.project;
+    await jobs.waitForIdle();
+    if (!current() || jobs.isBusy) throw new DOMException('模板已变化或任务已停止。', 'AbortError');
+    const jobId = newId('job');
+    const cancel = () => { if (jobs.isCurrent(jobId)) jobs.cancelActive(); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const result = await jobs.run({
+        kind: 'digitize', jobId, projectId: source.manifest.id, inputDigest: jobId,
+      }, (_, token) => generateName(source, target, name, index, ports.engine, token), { validate: current });
+      if (result.status === 'failed') throw result.error;
+      if (result.status !== 'completed') throw new DOMException('制版已中断，请重试。', 'AbortError');
+      return result.value;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }, [coordinatorRef, ports, stateRef]);
+
+  const saveNameBatch = useCallback(async (source: ProjectSnapshot, entries: NameBatchEntry[]) => {
+    if (source !== stateRef.current.project || !StitchPlanService.canAutoDigitize(source)) {
+      throw new Error('模板已发生变化，请重新检查名单。');
+    }
+    return ports.exporter.nameBatch(entries);
+  }, [ports, stateRef]);
+
+  return { exportDst, exportTrial, exportRawMachine, saveReport, saveAuditReport, generateBatchItem, saveNameBatch,
+    saveProofPdf: ports.exporter.proofPdf ? saveProofPdf : undefined,
+    saveOrderPdf: ports.exporter.orderPdf ? saveOrderPdf : undefined };
 }

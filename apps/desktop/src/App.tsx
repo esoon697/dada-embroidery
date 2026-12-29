@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WorkspaceProvider, useWorkspace } from './state/workspace';
+import { canvasSaveWarning, pendingImports } from './state/pendingImports';
 import { LauncherView, HelpDialog } from './views/LauncherView';
 import { Icon } from './components/Icons';
 import { Button } from './components/Controls';
@@ -88,7 +89,7 @@ function AppShell(): JSX.Element {
         return;
       }
       if (inField) return;
-      if (shell.creationOpen) {
+      if (shell.screen === 'launcher' || shell.creationOpen) {
         // Keep image creation separate from shortcuts that mutate the underlying canvas.
         if (mod && ['z', 'y', 'g', 'e', 'd', '0', '+', '-', '='].includes(key)) event.preventDefault();
         if (!mod || !['s', 'o', 'n'].includes(key)) return;
@@ -193,12 +194,14 @@ function AppShell(): JSX.Element {
     </div>
   )}</Fade>;
   const dialogOpen = shell.overlay || state.pendingAdoptSource || recoveryOffer || closePromptOpen || help;
+  const pending = closePromptOpen ? pendingImports(state) : [];
+  const preview = pending.find(item => item.id === state.importDraft.activeId) ?? pending[0];
 
   return (
     <div className={`app-shell app-shell--${shell.screen}`}>
       {shell.screen === 'launcher' ? <LauncherView /> : (
         <Suspense fallback={<div className="boot-splash" role="status">正在打开工作台…</div>}>
-          <Workbench key={project.manifest.id} onNoticeSlot={setNoticeSlot} />
+          <Workbench key={state.projectEpoch} onNoticeSlot={setNoticeSlot} />
         </Suspense>
       )}
 
@@ -241,22 +244,30 @@ function AppShell(): JSX.Element {
           <div className="modal modal--compact">
             <header className="modal-head">
               <div>
-                <h3>项目有未保存修改</h3>
-                <p>关闭应用前要保存当前项目吗？</p>
+                <h3>{preview ? '还有预览未加入画布' : '项目有未保存修改'}</h3>
+                <p>{preview ? canvasSaveWarning(project, pending.length) : '关闭应用前要保存当前项目吗？'}</p>
               </div>
             </header>
             <div className="modal-body">
-              <p className="muted">选择“保存并关闭”会打开保存对话框；“不保存并关闭”会丢弃这些修改并清理自动恢复草稿。</p>
+              <p className="muted">{preview
+                ? '关闭应用会丢弃这些预览。要保留预览中的图案，请返回处理，加入画布后再保存。'
+                : '选择“不保存并关闭”会丢弃修改并清理自动恢复草稿。'}</p>
             </div>
             <footer className="modal-foot">
               <Button variant="gold" onClick={() => void actions.confirmCloseSave()} disabled={busy !== null}>
-                <Icon name="save" /> 保存并关闭
+                <Icon name="save" /> {preview ? '仅保存画布并关闭' : '保存并关闭'}
               </Button>
               <Button variant="danger" onClick={() => actions.confirmCloseDiscard()} disabled={busy !== null}>
-                不保存并关闭
+                {preview ? '丢弃并关闭' : '不保存并关闭'}
               </Button>
-              <Button variant="ghost" onClick={() => actions.cancelClosePrompt()} disabled={busy !== null}>
-                取消
+              <Button variant="ghost" data-autofocus={preview ? true : undefined} disabled={busy === 'save'} onClick={() => {
+                actions.cancelClosePrompt();
+                if (preview) {
+                  actions.selectImportItem(preview.id);
+                  actions.openCreation('import');
+                }
+              }}>
+                {preview ? '返回处理' : '取消'}
               </Button>
             </footer>
           </div>

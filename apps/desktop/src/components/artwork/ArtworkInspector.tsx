@@ -5,11 +5,16 @@ import { Button, NumberField, SwatchRow } from '../Controls';
 import { Icon } from '../Icons';
 import { formatNumber, STITCH_LABELS } from '../../lib/format';
 
-export function PatternInspector(): JSX.Element {
+export function PatternInspector({ onEditLettering, onBatch }: {
+  onEditLettering: (target: PathObject) => void;
+  onBatch: (target: PathObject) => void;
+}): JSX.Element {
   const state = useWorkspace();
   const { project, selectedId, actions } = state;
   const selected = project.design.objects.find((object) => object.id === selectedId) ?? null;
   const [nameDraft, setNameDraft] = useState(selected?.name ?? '');
+  const [confirmOutline, setConfirmOutline] = useState<string | null>(null);
+  useEffect(() => { setConfirmOutline(null); }, [selectedId, selected?.updatedAt]);
   useEffect(() => {
     setNameDraft(selected?.name ?? '');
   }, [selected?.id, selected?.name]);
@@ -46,10 +51,34 @@ export function PatternInspector(): JSX.Element {
         </section>
       ) : (
         <>
+          {pathObject?.lettering && <section className="studio-inspector-section" data-testid="lettering-properties">
+            <h4>单行绣字</h4>
+            <div className="ellipsis" title={pathObject.lettering.text} data-testid="lettering-content">{pathObject.lettering.text}</div>
+            <p className="small muted">{pathObject.lettering.font} · 字高 {pathObject.lettering.heightMm} mm · 字距 {pathObject.lettering.spacingMm} mm</p>
+            {state.planStatus.plan?.source?.kind === 'machine-document'
+              ? <p className="small muted">请先将机器针迹转换为图形。</p>
+              : confirmOutline === selectedId && !selected.locked ? <>
+                <p className="small">将拆为 {pathObject.lettering.ringCounts.length} 个普通图形，之后可编辑节点。若要再改字，请撤销转换。</p>
+                <div className="button-row">
+                  <Button size="sm" onClick={() => setConfirmOutline(null)}>取消</Button>
+                  <Button size="sm" data-testid="lettering-confirm-outline" onClick={() => {
+                    setConfirmOutline(null);
+                    actions.convertLettering(pathObject);
+                  }}>确认转换</Button>
+                </div>
+              </> : <div className="button-row studio-wrap-row">
+                <Button size="sm" variant="gold" disabled={selected.locked} data-testid="lettering-edit"
+                  onClick={() => onEditLettering(pathObject)}>编辑绣字</Button>
+                <Button size="sm" disabled={selected.locked} data-testid="lettering-batch"
+                  onClick={() => onBatch(pathObject)}>批量姓名贴</Button>
+                <Button size="sm" disabled={selected.locked} data-testid="lettering-outline"
+                  onClick={() => setConfirmOutline(selected.id)}>转为普通图形</Button>
+              </div>}
+          </section>}
           <section className="studio-inspector-section">
             <h4>对象属性</h4>
             <label className="field">
-              <span className="field-label">名称</span>
+              <span className="field-label">{pathObject?.lettering ? '图层名称' : '名称'}</span>
               <input
                 className="input"
                 value={nameDraft}
