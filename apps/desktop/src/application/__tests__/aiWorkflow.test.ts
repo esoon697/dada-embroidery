@@ -85,12 +85,16 @@ describe('shared AI composer', () => {
     const replaced = patchAiDraft(pending, { picture: { assetId: 'other' } });
     expect(replaced).toMatchObject({ prompt: '花瓣改蓝色', picture: { assetId: 'other' } });
     expect(replaced.followTurnId).toBeUndefined();
-    const cutout = patchAiDraft(pending, { prompt: pending.prompt + '，' + CUTOUT_PROMPT });
+    const cutout = patchAiDraft(pending, { cutout: true, prompt: pending.prompt + '，' + CUTOUT_PROMPT });
     expect(cutout.followTurnId).toBeUndefined();
     expect(draftIntent(cutout)).toBe('cutout');
     const removed = patchAiDraft(cutout, { picture: null });
     expect(draftIntent(removed)).toBe('text-to-image');
-    expect(removed.prompt).toBe(cutout.prompt);
+    expect(removed.prompt).toBe(pending.prompt);
+    expect(draftIntent(patchAiDraft(cutout, { prompt: cutout.prompt + '保留发丝' }))).toBe('cutout');
+    expect(draftIntent(patchAiDraft(cutout, { prompt: '改背景' }))).toBe('image-edit');
+    expect(draftIntent(patchAiDraft(cutout, { picture: replaced.picture }))).toBe('image-edit');
+    expect(draftIntent(patchAiDraft(pending, { prompt: CUTOUT_PROMPT }))).toBe('image-edit');
     expect(patchAiDraft(initial, { count: 0 }).count).toBe(1);
     expect(patchAiDraft(initial, { count: 10 }).count).toBe(4);
   });

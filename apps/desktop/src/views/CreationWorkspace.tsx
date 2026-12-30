@@ -1,9 +1,12 @@
+import { CraftStudio } from '../components/artwork/CraftStudio';
+import { TraceComparison } from '../components/artwork/TraceComparison';
+import { TraceModeSelect, TraceBrushCanvas, BrushTools, type Brush } from '../components/artwork/TraceTools';
 import { usePreviewSession } from '../state/usePreviewSession';
 import { SampleSurface } from '../components/StitchSurface';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AiComposer, useAiImageInput } from '../components/AiComposer';
 import { AiHistory } from '../components/AiHistory';
-import { aiHistory, assetUrl, previewCounts, runningBatch, versionError } from '../state/aiCreation';
+import { aiHistory, assetUrl, previewCounts, previewRisks, runningBatch, versionError } from '../state/aiCreation';
 import { aiRetryBlockReason, CUTOUT_PROMPT, imageProvider } from '../state/aiDraftSlice';
 import { PromptExamples } from '../components/artwork/PromptExamples';
 import type { PathObject } from '@aemb/core';
@@ -65,10 +68,14 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
   const { project, shell, actions, aiDraft, aiProviderStatus, aiPreviewAssetId, aiActiveCandidateId, aiBusy, aiJobs, aiLocalPreview, aiLocalBusy, importDraft } = state;
   const module = shell.creationModule;
   const composer = useRef<HTMLTextAreaElement>(null);
+  const [craftId,setCraftId]=useState<string>();
   const [compare, setCompare] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [importView, setImportView] = useState<'original' | 'trace' | 'thread'>('thread');
+  const [importView, setImportView] = useState<'original' | 'trace' | 'thread' | 'compare'>('thread');
   const [linen, setLinen] = useState(true);
+  const [brush,setBrush]=useState<Brush>();
+  const [radius,setRadius]=useState(2);
+  const baseTrial = useRef<string>();
   const [joining, setJoining] = useState(false);
   const [localTolerance, setLocalTolerance] = useState(aiLocalPreview?.tolerance ?? 18);
 
@@ -83,7 +90,8 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
   const selectedImageUrl = assetUrl(project, previewAssetId);
   const unselectedResult = !selectedImageUrl && history.turns[0]?.versions.find(({ candidate }) =>
     !!project.design.assets[candidate.outputAssetIds[0] ?? '']?.dataBase64);
-  const baseImageUrl = assetUrl(project, selectedCandidate?.baseAssetId ?? selectedCandidate?.requestSnapshot.baseAssetId);
+  const baseId = selectedCandidate?.baseAssetId ?? selectedCandidate?.requestSnapshot.baseAssetId;
+  const baseImageUrl = assetUrl(project, baseId);
   const previewLabel = selectedCandidate ? `第 ${selectedIndex} 版` : previewAsset?.fileName ?? '本地图片';
   const picture = aiDraft.picture;
   const pictureUrl = assetUrl(project, picture?.assetId);
@@ -117,6 +125,11 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
     if (!current.endsWith(text)) actions.updateAiDraft({ prompt: current ? current + '，' + text : text });
     composer.current?.focus();
   };
+  const toggleCutout = () => {
+    const prompt = aiDraft.prompt.replace(CUTOUT_PROMPT, '').replace(/，\s*$/, '').trim();
+    actions.updateAiDraft({ cutout: !aiDraft.cutout, prompt: aiDraft.cutout ? prompt : [prompt, CUTOUT_PROMPT].filter(Boolean).join('\n') });
+    composer.current?.focus();
+  };
   useEffect(() => {
     if (aiLocalPreview) setLocalTolerance(aiLocalPreview.tolerance);
   }, [aiLocalPreview?.tolerance, aiLocalPreview?.baseAssetId]);
@@ -140,7 +153,10 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
   const generated = module === 'ai' && !!selectedCandidate && selectedCandidate.execution !== 'local' &&
     selectedCandidate.requestSnapshot.intent !== 'remove-background';
   useLayoutEffect(() => {
-    setImportView(generated ? 'original' : 'thread');
+    setBrush(undefined);
+    setCraftId(undefined);
+    setImportView(generated && baseTrial.current!==previewAssetId ? 'original' : 'thread');
+    baseTrial.current=undefined;
     setCompare(false);
   }, [module, previewKey, generated]);
 
@@ -191,7 +207,7 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
           </div>
         : sample.error ? <div className="sample-error"><p>{sample.error}</p>
         <Button size="sm" onClick={sample.retry}>重新试算</Button></div> :
-        <span className="sample-progress"><span className="studio-spinner"/> {sample.pending ? '正在试算绣效…' : '正在划分色块…'}
+        <span className="sample-progress"><span className="studio-spinner"/> {sample.pending ? '正在试算绣效…' : '正在分析图像…'}
           {sample.pending && <Button size="sm" variant="secondary" onClick={sample.cancel} data-testid="cancel-trial">停止试算</Button>}
         </span>}
     </div>
@@ -199,7 +215,10 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
   const fabricToggle = <button className="fabric-toggle" title="切换棉麻或纯色布面" aria-pressed={linen}
     onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/>{linen ? '棉麻' : '纯色'}</button>;
   const counts = useMemo(() => sampleProject && previewCounts(sampleProject), [sampleProject]);
-  const sampleStats = counts && <small className="sample-stats">{adopted ? '当前画布' : '试算合计'} · {formatNumber(counts.needles)} 针 · {counts.colors} 色
+  const costs = useMemo(() => sampleProject && previewRisks(sampleProject), [sampleProject]);
+  const sampleStats = counts && <small className="sample-stats">{adopted ? '当前画布' : '试算合计'} · {formatNumber(counts.needles)} 针 · {counts.colors} 色 · 换色 {counts.changes} · 剪线 {formatNumber(counts.trims)}
+    {costs && ' · 约 '+costs.minutes+' 分钟'}
+    {costs?.warning && <span className="trace-risk" title="请放大图案、减少颜色或检查局部针法">{costs.warning}</span>}
     {sample.session?.needsReview ? ' · 采用时需核对' : ''}</small>;
   const traceIssue = aiItem && !adopted && !canJoin && aiItem.status !== 'processing';
   const previewState = sampleStats ?? (adopted ? '请回画布更新针迹'
@@ -211,7 +230,7 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
     </> : sample.error ? <>
       <span title={sample.error}>{sample.error}</span>
       {importView === 'original' && <button className="ai-text-link" onClick={sample.retry}>重新试算</button>}
-    </> : <><span className="studio-spinner"/>{sample.pending ? '正在试算绣效…' : '正在划分色块…'}</>);
+    </> : <><span className="studio-spinner"/>{sample.pending ? '正在试算绣效…' : '正在分析图像…'}</>);
 
   const offerAiPreview = !!selectedCandidate && !!selectedImageUrl && selectedCandidate?.outputType !== 'svg' &&
     (selectedCandidate?.status === 'completed' || selectedCandidate?.status === 'adopted') &&
@@ -229,6 +248,16 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
     actions.updateImportOptions(patch);
   };
 
+  const traceMode = activeImport?.traceOptions?.mode ?? 'auto';
+  const photoMode = traceMode==='portrait' || traceMode==='tone' ||
+    (traceMode==='auto' && (trace?.analysis?.mode==='portrait' || trace?.analysis?.mode==='tone' || brush || activeImport?.traceOptions?.strokes?.length));
+  const comparison = importView==='compare' && trace && activeImport?.source && sampleProject
+    ? <TraceComparison key={activeImport.id} source={activeImport.source} trace={trace} project={sampleProject} linen={linen}/>
+    : undefined;
+  const modeSelect = activeImport?.kind==='image' && activeImport.traceOptions &&
+    <TraceModeSelect options={activeImport.traceOptions} result={trace} onChange={patch=>{
+      setBrush(undefined); setImportView('thread'); setCompare(false); updateImport(patch);
+    }}/>;
   const importHint = !activeImport ? '选择文件' : stale ? '画布尺寸已变化'
     : activeImport.status === 'processing' ? '正在分区…'
     : activeImport.status === 'cancelled' ? '分区已停止'
@@ -246,6 +275,18 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
     }
   };
 
+  const craftButton=activeImport?.kind==='image' && activeImport.id===importDraft.activeId && !adopted &&
+    <Button size="sm" data-testid="open-craft" disabled={!canJoin || joining}
+      onClick={()=>setCraftId(activeImport.id)}>制版工作台</Button>;
+  if (activeImport?.kind==='image' && activeImport.id===craftId && activeImport.id===importDraft.activeId &&
+    activeImport.traceOptions && !adopted && !aiLocalPreview) {
+    return <div className="creation-workspace" data-testid="creation-workspace">
+      <CraftStudio key={activeImport.id} item={activeImport} trace={trace} sample={sampleProject} placeholder={sampleView}
+        stats={sampleStats} endpoint={selectedProvider?.endpoint} joining={joining} linked={linked}
+        ready={!!sample.session && !!canJoin} join={()=>void joinImport()}
+        close={()=>{setCraftId(undefined);setCompare(false);setImportView('thread');}}/>
+    </div>;
+  }
   return (
     <div className="creation-workspace" data-testid="creation-workspace">
       {module === 'ai' ? (
@@ -263,10 +304,12 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
             ) : selectedImageUrl ? (
               <div className="creation-preview-wrap">
                 <div className="creation-preview-toolbar">
-                  {canTraceAi && <Segmented<'original' | 'thread'>
-                    value={importView === 'thread' ? 'thread' : 'original'}
-                    options={[{value:'original',label:'原图'},{value:'thread',label:'绣效'}]}
+                  {canTraceAi && <Segmented<'original' | 'thread' | 'compare'>
+                    value={importView==='trace' ? 'original' : importView}
+                    options={[{value:'original',label:'原图'},{value:'thread',label:'绣效'},{value:'compare',label:'细节对照'}]}
                     onChange={v => {setImportView(v); setCompare(false);}} ariaLabel="图案预览"/>}
+                  {canTraceAi && aiItem?.id===importDraft.activeId && !adopted && modeSelect}
+                  {canTraceAi && craftButton}
                   {canTraceAi && importView === 'thread' && !compare && fabricToggle}
                   {baseImageUrl && selectedImageUrl ? (
                     <Segmented<'single' | 'compare'>
@@ -287,7 +330,7 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                     <div className="creation-preview is-checker"><img src={selectedImageUrl} alt="当前版本" />
                       <span>修改后 · {previewLabel}</span></div>
                   </div>
-                ) : canTraceAi && importView === 'thread' ? sampleView : (
+                ) : canTraceAi && (importView === 'thread' || importView === 'compare') ? comparison ?? sampleView : (
                   <div className="creation-preview is-checker">
                     <img src={selectedImageUrl} alt={previewLabel} data-testid="ai-original" />
                   </div>
@@ -299,6 +342,13 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                     {canTraceAi && <span className="ai-preview-state" data-testid="ai-preview-state">{previewState}</span>}
                   </div>
                   <div className="ai-preview-buttons">
+                    {baseImageUrl && baseId && <Button size="sm" variant="secondary" data-testid="ai-try-base"
+                      onClick={()=>{
+                        baseTrial.current=baseId;
+                        if(selectedCandidate?.parentCandidateId) actions.selectAiCandidate(selectedCandidate.parentCandidateId);
+                        else actions.openAiForAsset(baseId);
+                        setImportView('thread');
+                      }}>底图试绣</Button>}
                     {canTraceAi && previewAssetId && !samePicture && <Button size="sm" variant="secondary" disabled={files.loading} data-testid="ai-use-preview"
                       onClick={() => {
                         actions.updateAiDraft({ picture: { assetId: previewAssetId, candidateId } });
@@ -375,7 +425,7 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                 {picture && <div className="creation-quick">
                   <button type="button" disabled={providerBusy || aiLocalBusy || files.loading || !pictureUrl} data-testid="ai-quick-remove-bg"
                     onClick={() => void actions.previewAiRemoveBackground(18)}>{aiLocalBusy ? '处理中…' : '本地去背景'}</button>
-                  <button type="button" onClick={() => appendPrompt(CUTOUT_PROMPT)} data-testid="ai-quick-cutout">AI 抠图</button>
+                  <button type="button" onClick={toggleCutout} aria-pressed={!!aiDraft.cutout} data-testid="ai-quick-cutout">{aiDraft.cutout ? '取消抠图' : 'AI 抠图'}</button>
                   <button type="button" onClick={() => appendPrompt('保留主体轮廓，合并相近色块，去掉零碎装饰和细线')}>简化细节</button>
                   <button type="button" data-testid="ai-quick-style" onClick={() => appendPrompt('将整张图改成简洁的平涂插画，保留主体特征，用轮廓清晰的大色块替代纹理和细线')}>改风格</button>
                 </div>}
@@ -484,12 +534,12 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                       <p>参数已保留，可重新预览。</p>
                     </div>
                   </div>
-                ) : importView === 'thread' ? sampleView :
+                ) : importView === 'thread' || importView === 'compare' ? comparison ?? sampleView :
                   activeImport.kind === 'image' && importView !== 'original' && !preview ? (
                   <div className="creation-preview creation-trace-pending">
                     <div className="creation-empty" role="status">
                       {stale ? <strong>画布尺寸已变化，请重新预览</strong>
-                        : activeImport.status === 'processing' ? <><span className="studio-spinner" /><strong>正在划分色块…</strong></>
+                        : activeImport.status === 'processing' ? <><span className="studio-spinner" /><strong>正在分析图像…</strong></>
                         : activeImport.status === 'cancelled' ? <><strong>已停止分区</strong><p>参数已保留，可重新预览。</p></>
                         : activeImport.status === 'error' ? <strong>分区失败，请重试</strong>
                         : <><strong>没有可用区域</strong><p>尝试保留背景或降低杂点过滤尺寸。</p></>}
@@ -505,7 +555,10 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                   </div>
                 ) : activeImport.kind === 'image' && activeImport.source ? (
                   <div className="creation-preview">
-                    <img src={`data:${activeImport.source.mime};base64,${activeImport.source.dataBase64}`} alt={activeImport.fileName} data-testid="import-original-preview" />
+                    {brush && photoMode ? <TraceBrushCanvas key={activeImport.id} source={activeImport.source} brush={brush} radius={radius}
+                      strokes={activeImport.traceOptions?.strokes??[]}
+                      onCommit={stroke=>updateImport({strokes:[...(activeImport.traceOptions?.strokes??[]),stroke]})}/> :
+                    <img src={'data:'+activeImport.source.mime+';base64,'+activeImport.source.dataBase64} alt={activeImport.fileName} data-testid="import-original-preview" />}
                   </div>
                 ) : activeImport.kind === 'svg' && activeImport.svgCandidate?.previewSvg ? (
                   <div className="creation-preview">
@@ -520,16 +573,17 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                 )}
                 {(
                   <div className="creation-preview-toolbar">
-                    <Segmented<'original' | 'trace' | 'thread'>
+                    <Segmented<'original' | 'trace' | 'thread' | 'compare'>
                       value={importView}
                       options={[
                         { value: 'original', label: '原图' },
                         { value: 'thread', label: '绣效' },
-                        ...(activeImport.kind === 'image' ? [{ value: 'trace' as const, label: '分区' }] : []),
+                        ...(activeImport.kind === 'image' ? [{ value: 'trace' as const, label: '分区' }, { value: 'compare' as const, label: '细节对照' }] : []),
                       ]}
-                      onChange={setImportView}
+                      onChange={v=>{setBrush(undefined);setImportView(v);}}
                       ariaLabel="导入预览"
                     />
+                    {craftButton}
                     {importView === 'thread' && activeImport.status !== 'cancelled' && fabricToggle}
                     {sampleStats}
                     {!stale && activeImport.status === 'processing' ? (
@@ -599,6 +653,20 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                         <input type="range" min={10} max={100} data-testid="trace-scale" value={activeImport.traceOptions.scalePercent ?? 100}
                           onChange={event => updateImport({scalePercent:Number(event.target.value)})}/>
                       </label>
+                      {modeSelect}
+                      {!photoMode && !!activeImport.traceOptions.strokes?.length && <small className="trace-detail">
+                        当前方式不应用照片标记。切回结构照片或连续色调即可恢复。
+                      </small>}
+                      {trace?.analysis && <small className="trace-detail" title={Object.entries(trace.analysis.timings).map(([k,v])=>k+' '+v+' ms').join(' · ')}>
+                        {trace.analysis.width} × {trace.analysis.height} px · {trace.objects.length} 个对象 · {trace.analysis.timings.cache?'已复用分区':'分析 '+trace.analysis.timings.total+' ms'}
+                        {trace.analysis.merged>0 && ' · 归并 '+trace.analysis.merged+' 个碎片'}
+                      </small>}
+                      {(traceMode==='tone' || trace?.analysis?.mode==='tone') && <small className="trace-detail">按原图明暗交错用线，每种颜色生成一层开放针路。建议先局部试绣。</small>}
+                      <Toggle checked={activeImport.traceOptions.removeBackground}
+                        onChange={value=>updateImport({removeBackground:value})} label="忽略纯色背景"/>
+                      {photoMode && <BrushTools options={activeImport.traceOptions} onChange={updateImport}
+                        brush={brush} radius={radius} onRadius={setRadius}
+                        onBrush={next=>{setBrush(next);setImportView(next?'original':'thread');}}/>}
                       <TracePresets options={activeImport.traceOptions} onChange={updateImport} />
                       <label className="studio-field">
                         <span>最多颜色数 {activeImport.traceOptions.maxColors}</span>
@@ -612,6 +680,15 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                         />
                       </label>
                       <Disclosure className="creation-advanced"><summary>高级设置</summary>
+                      {traceMode!=='legacy' && <>
+                        <Toggle label="指定针向" checked={activeImport.traceOptions.angleDeg!==undefined}
+                          onChange={enabled=>updateImport({angleDeg:enabled?45:undefined})}/>
+                        {activeImport.traceOptions.angleDeg!==undefined && <label className="studio-field">
+                          <span>针向 {activeImport.traceOptions.angleDeg}°</span>
+                          <input type="range" min={0} max={179} value={activeImport.traceOptions.angleDeg}
+                            onChange={e=>updateImport({angleDeg:Number(e.target.value)})}/>
+                        </label>}
+                      </>}
                       <label className="studio-field">
                         <span>细节 {activeImport.traceOptions.detail ?? 80}</span>
                         <input
@@ -637,12 +714,7 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                       <Toggle
                         checked={activeImport.traceOptions.thinLinesToStitches ?? false}
                         onChange={(value) => updateImport({ thinLinesToStitches: value })}
-                        label="保留细线和小色块"
-                      />
-                      <Toggle
-                        checked={activeImport.traceOptions.removeBackground}
-                        onChange={(value) => updateImport({ removeBackground: value })}
-                        label="忽略纯色背景"
+                        label={photoMode ? "保留更多细线" : "保留细线和小色块"}
                       />
                       {activeImport.traceOptions.removeBackground ? (
                         <label className="studio-field">

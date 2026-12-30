@@ -78,6 +78,7 @@ export function candidateDigestOf(objects: readonly PathObject[], extra = ''): s
     fillColor: object.fillColor,
     rings: object.rings,
     openContours: object.openContours === true,
+    recipe: object.sourceRef.rasterRecipe,
   }));
   return fnv1a64(JSON.stringify({ objects: canonical, extra }));
 }
@@ -96,10 +97,21 @@ export function prepareCandidateObjects(objects: readonly PathObject[], sourceId
   }));
 }
 
+// Face indices and measured centerlines describe the source segmentation.
+// Renumbering neighbors after a split must not trigger a manual/locked edit
+// on an unchanged region. Compare only settings that can alter its stitch-out.
+function processSettings(object: PathObject) {
+  const recipe=object.sourceRef.rasterRecipe;
+  if (!recipe) return undefined;
+  const {mode,version,technique,angleDeg,spacingMm,flowBendDeg}=recipe;
+  return JSON.stringify([mode,version,technique,angleDeg,spacingMm,flowBendDeg??0]);
+}
+
 function isSameGeometry(a: PathObject, b: PathObject): boolean {
   return (
     a.fillColor.toLowerCase() === b.fillColor.toLowerCase() &&
     a.openContours === b.openContours &&
+    processSettings(a) === processSettings(b) &&
     JSON.stringify(a.rings) === JSON.stringify(b.rings)
   );
 }
@@ -367,6 +379,7 @@ export function applyArtworkCommit(project: ProjectSnapshot, input: ArtworkCommi
             return;
           }
           const changed = !isSameGeometry(object, target) || target.name !== object.name;
+          const updateRecipe = !!(target.sourceRef.rasterRecipe || object.sourceRef.rasterRecipe);
           const colorChanged = target.fillColor.toLowerCase() !== object.fillColor.toLowerCase();
           target.rings = object.rings;
           target.fillColor = object.fillColor;
@@ -382,6 +395,11 @@ export function applyArtworkCommit(project: ProjectSnapshot, input: ArtworkCommi
             const emb = embByDesignId.get(target.id);
             if (emb) {
               emb.status = 'stale';
+              if (updateRecipe && !emb.manuallyEdited) {
+                const [fresh] = embroideryForObjects([target], [], draft.embroidery.threadPalette, emb.sequence);
+                emb.stitchType = fresh!.stitchType;
+                emb.parameters = fresh!.parameters;
+              }
               if (colorChanged && !emb.manuallyEdited) {
                 emb.threadColorId = nearestThreadId(object.fillColor, draft.embroidery.threadPalette);
               }

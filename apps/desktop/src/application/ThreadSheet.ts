@@ -1,7 +1,7 @@
 import { findHoop, type ProjectSnapshot, type ThreadColor } from '@aemb/core';
 import { StitchPlanService } from './StitchPlanService';
 import { designReference } from './DesignReference';
-import { spoolKey, type Spool } from './ThreadChart';
+import { measuredHex, spoolKey, type Spool } from './ThreadChart';
 import { matchStatus, stockIndex, type ThreadMatch } from './ThreadMatch';
 
 type ThreadStep = ThreadMatch & {
@@ -66,7 +66,7 @@ export function buildThreadSheet(project: ProjectSnapshot, stock: Spool[] | null
     const match = thread ? matchStatus(thread, inventory) : { stockNote: '线色待确认' };
     Object.assign(step, match);
     // Keep differing references for the same number visible for reconciliation.
-    const key = step.assignment ? spoolKey(step.assignment) + step.assignment.hex.toLowerCase() + step.assignment.name
+    const key = step.assignment ? spoolKey(step.assignment) + JSON.stringify([step.assignment.hex.toLowerCase(), step.assignment.name, step.assignment.measured])
       : thread ? 'design:' + thread.id : 'unknown:' + index;
     let supply = bySpool.get(key);
     if (!supply) {
@@ -76,7 +76,7 @@ export function buildThreadSheet(project: ProjectSnapshot, stock: Spool[] | null
     supply.steps.push(index + 1);
     supply.count += step.count;
   });
-  return { steps, supplies: [...bySpool.values()], normal, target, footprint, review,
+  return { widthMm: normal ? right - left : 0, heightMm: normal ? bottom - top : 0, steps, supplies: [...bySpool.values()], normal, target, footprint, review,
     reference: normal ? designReference(project) : '' };
 }
 
@@ -97,7 +97,7 @@ export function threadSheetText(sheet: ThreadSheet, name: string, status: string
     '顺序\t操作\t设计色\t普通针\t实物线色\t备线提示',
     ...sheet.steps.map(({ action, thread, count, assignment, stockNote }, index) =>
       [index + 1, action, thread ? clean(threadName(thread) + ' ' + thread.hex) : count ? '线色待确认' : '—', count,
-        assignment ? clean([assignment.brand, assignment.code, assignment.name, assignment.hex].filter(Boolean).join(' ')) : '—',
+        assignment ? clean([assignment.brand, assignment.code, assignment.name, measuredHex(assignment), assignment.measured && '实测批号 ' + assignment.measured.lot].filter(Boolean).join(' ')) : '—',
         stockNote ?? (assignment ? '有货' : '—')].join('\t')),
     ...(sheet.review ? ['有线色缺失或未找到对应换色指令，请核对后再上机。'] : []),
     'DST 不保存实际线色。请按实物线卡核对，先用目标面料试绣。',

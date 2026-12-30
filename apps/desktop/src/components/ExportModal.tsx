@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { computeStitchMetrics } from '@aemb/core';
+import { computeStitchMetrics, trimsOutlastSewing } from '@aemb/core';
 import { useWorkspace } from '../state/workspace';
 import { Badge, Button } from './Controls';
 import { Disclosure } from './Disclosure';
@@ -11,6 +11,8 @@ import { buildThreadSheet } from '../application/ThreadSheet';
 import { pendingImports } from '../state/pendingImports';
 import { ThreadSheetPanel } from './ThreadSheetPanel';
 import { ThreadMatching, readInventory } from './ThreadMatching';
+import { SewOutDialog } from './SewOutDialog';
+import { latestSample, sewOutTarget } from '../application/SewOutService';
 import { ProductionOrder } from './ProductionOrder';
 import { CustomerProof, type ProofDraft } from './CustomerProof';
 
@@ -26,7 +28,7 @@ export function ExportModal({ onClose, workflow, onFix }: {
   const [result, setResult] = useState<typeof state.lastExport>(null);
   const [showAllBlockers, setShowAllBlockers] = useState(false);
   const [showVerification, setShowVerification] = useState(false);
-  const [detail, setDetail] = useState<'matching' | 'order' | 'proof' | null>(null);
+  const [detail, setDetail] = useState<'matching' | 'order' | 'proof' | 'sewOut' | null>(null);
   const [notes, setNotes] = useState('');
   const [proof, setProof] = useState<ProofDraft>({ title: '', placement: '', quantity: '', notes: '' });
   const [inventory, setInventory] = useState(readInventory);
@@ -35,6 +37,8 @@ export function ExportModal({ onClose, workflow, onFix }: {
   const metrics = useMemo(() => computeStitchMetrics(stitches, blocks), [stitches, blocks]);
   const sheet = useMemo(() => workflow.fresh && metrics.normal ? buildThreadSheet(project, inventory.error ? null : inventory.stock) : null,
     [workflow.fresh, metrics.normal, project, inventory]);
+  const target = useMemo(() => sheet && sewOutTarget(project, sheet, metrics), [sheet, project, metrics]);
+  const lastSample = target && latestSample(project, target);
   const name = project.design.metadata.name || project.manifest.name;
   const previews = pendingImports(state);
   const preview = previews.find(item => item.id === state.importDraft.activeId) ?? previews.at(-1);
@@ -89,6 +93,7 @@ export function ExportModal({ onClose, workflow, onFix }: {
     }
   };
 
+  if (detail === 'sewOut' && target) return <SewOutDialog target={target} key={target.reference + target.setup} onBack={() => setDetail(null)}/>;
   if (detail === 'matching') return <ThreadMatching fromExport onBack={() => {
     setInventory(readInventory());
     setDetail(null);
@@ -174,6 +179,12 @@ export function ExportModal({ onClose, workflow, onFix }: {
               ) : null}
             </div>
           ) : null}
+          {sheet && trimsOutlastSewing(metrics) && <div className="inline-warning" role="status">
+            剪线 {formatNumber(metrics.trimCount)} 次，预计剪线比缝制更耗时。请先减少颜色或细节，再对比试算结果。
+          </div>}
+          {lastSample?.actual.verdict === 'rework' && <div className="inline-warning" role="status">
+            最近一次试绣标记为需返工，请核对缺陷后再安排生产。
+          </div>}
           {exportReadiness.warnings.length > 0 ? (
             <Disclosure className="export-warnings">
               <summary className="link-btn">{exportReadiness.warnings.length} 类警告（可继续导出）</summary>
@@ -194,7 +205,7 @@ export function ExportModal({ onClose, workflow, onFix }: {
               <div className="stat"><span className="stat-label">格式</span><strong className="stat-value">{rawExportAvailable && rawMachinePlan ? `${rawMachinePlan.format.toUpperCase()} 原文件 / DST` : 'Tajima DST'}</strong></div>
               <div className="stat"><span className="stat-label">绣线颜色</span><strong className="stat-value">{new Set(blocks.map(b => b.threadColorId)).size} 色</strong></div>
               <div className="stat"><span className="stat-label">普通针</span><strong className="stat-value">{formatNumber(metrics.normal)}</strong></div>
-              <div className="stat"><span className="stat-label">换色次数</span><strong className="stat-value">{formatNumber(metrics.colorChanges)} 次</strong><span className="stat-hint">停机 {formatNumber(metrics.stopCount)} 次</span></div>
+              <div className="stat"><span className="stat-label">换色次数</span><strong className="stat-value">{formatNumber(metrics.colorChanges)} 次</strong><span className="stat-hint">剪线 {formatNumber(metrics.trimCount)} · 停机 {formatNumber(metrics.stopCount)} 次</span></div>
               <div className="stat"><span className="stat-label">{result?.saved ? '本次导出大小' : rawExportAvailable ? '原文件大小' : '预计 DST 大小'}</span><strong className="stat-value">{result?.saved ? `${formatNumber(result.bytes)} B` : estimatedBytes > 0 ? `${formatNumber(estimatedBytes)} B` : '—'}</strong></div>
               <div className="stat"><span className="stat-label">估计线长</span><strong className="stat-value">{metrics.estimatedThreadMm > 0 ? `${(metrics.estimatedThreadMm / 1000).toFixed(2)} m` : '—'}</strong></div>
             </div>
@@ -209,6 +220,9 @@ export function ExportModal({ onClose, workflow, onFix }: {
               </span>
               <Button size="sm" data-testid="export-match" disabled={exportingBlocked}
                 onClick={() => setDetail('matching')}>线卡与配线</Button>
+              <Button size="sm" data-testid="sew-open" disabled={exportingBlocked} onClick={() => setDetail('sewOut')}>
+                实物试绣 · {lastSample ? lastSample.actual.verdict === 'accept' ? '已记录' : '需返工' : '待记录'}
+              </Button>
               <Button size="sm" data-testid="preview-order" disabled={exportingBlocked}
                 onClick={() => setDetail('order')}>预览生产工单</Button>
               <Button size="sm" data-testid="preview-proof" disabled={exportingBlocked}
@@ -258,7 +272,7 @@ export function ExportModal({ onClose, workflow, onFix }: {
                 <Icon name="download" /> {exporting === 'dst' ? '正在编码与校验…' : activeJob?.kind === 'digitize' ? '制版中，暂不可导出' : rawMachinePlan ? '重新编码导出 DST' : '导出 DST'}
               </Button>
             </div>
-            <p className="muted small">DST 不保存实际线色，请保留换线单。导出后会回读核对普通针、剪线、换色和停机次数。</p>
+            <p className="muted small">DST 不保存实际线色，请保留换线单。导出时逐针回读位置，核对剪线、换色和停机顺序。</p>
             {plan && (
               <Disclosure className="export-technical">
                 <summary>高级选项 · 制版信息与报告</summary>

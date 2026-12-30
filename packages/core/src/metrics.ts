@@ -33,6 +33,12 @@ export type StitchMetrics = {
   normalLength: { min: number; max: number; average: number };
 };
 
+/** A cost indication using the simulator's timing, never a machine limit. */
+export function trimsOutlastSewing(metrics: Pick<StitchMetrics, 'trimCount' | 'normal'>): boolean {
+  return metrics.normal > 0 &&
+    metrics.trimCount * MACHINE_RHYTHM.trimSeconds > metrics.normal / MACHINE_RHYTHM.normalStitchesPerSecond;
+}
+
 function round(value: number, digits = 2): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;

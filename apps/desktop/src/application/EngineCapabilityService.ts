@@ -32,6 +32,8 @@ export const EMBROIDERY_PARAMETER_SPECS: ParameterDefinition[] = [
   { key: 'satinLeanDeg', label: '缎面 Lean', valueType: 'number', unit: '°', min: -45, max: 45, step: 5, appliesTo: ['satin'] },
   { key: 'runningStitchLengthMm', label: '沿线针距', valueType: 'number', unit: 'mm', min: 0.8, max: 6, step: 0.1, appliesTo: [...OUTLINE_STITCH_TYPES] },
   { key: 'outlineWidthMm', label: '针迹宽度', valueType: 'number', unit: 'mm', min: 0.4, max: 8, step: 0.1, appliesTo: ['zigzag', 'blanket', 'stem'] },
+  { key: 'flowBendDeg', label: '针向弯曲', valueType: 'number', unit: '°', min:-35, max:35, step:5, appliesTo:['fill','tatami'] },
+  { key: 'continuousFill', label: '沿连续区域往返填针', valueType: 'boolean', appliesTo: ['fill', 'tatami'] },
   { key: 'directionCenterMm', label: '填充方向线', valueType: 'number', appliesTo: ['tatami', 'fill'] },
 ];
 

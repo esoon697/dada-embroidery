@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { measuredHex } from '../application/ThreadChart';
 import { threadName, threadSheetText, type ThreadSheet } from '../application/ThreadSheet';
 import { formatNumber } from '../lib/format';
 import { Button } from './Controls';
@@ -36,7 +37,7 @@ export function ThreadSheetPanel({ sheet, name, status }: { sheet: ThreadSheet; 
               <td>{action}</td>
               <td>{thread ? <><i style={{ backgroundColor: thread.hex }} />{threadName(thread)} <code>{thread.hex}</code></>
                 : count ? '线色待确认' : '—'}</td>
-              <td>{assignment && <><i style={{ backgroundColor: assignment.hex }} />{assignment.brand} {assignment.code} {assignment.name} <code>{assignment.hex}</code></>}
+              <td>{assignment && <><i style={{ backgroundColor: measuredHex(assignment) }} />{assignment.brand} {assignment.code} {assignment.name} <code>{measuredHex(assignment)}</code>{assignment.measured && ' · 实测批号 ' + assignment.measured.lot}</>}
                 {stockNote && <div className="match-warning">{stockNote}</div>}{!count && '—'}</td>
               <td>{formatNumber(count)}</td>
             </tr>

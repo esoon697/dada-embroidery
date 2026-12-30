@@ -10,6 +10,7 @@ export type AiPicture = { assetId: string; candidateId?: string };
 
 type DraftFields = {
   prompt: string;
+  cutout?: boolean;
   /** Null is an explicit text-only request, even while previewing a version. */
   picture: AiPicture | null;
   count: number;
@@ -37,7 +38,13 @@ export function createInitialAiDraft(): AiDraftState {
 export function patchAiDraft(state: AiDraftState, patch: Partial<AiDraftState>): AiDraftState {
   const count = patch.count !== undefined && Number.isFinite(patch.count)
     ? Math.max(1, Math.min(4, Math.round(patch.count))) : state.count;
-  return { ...state, ...patch, count, followTurnId: undefined };
+  const next = { ...state, ...patch, count, followTurnId: undefined };
+  const replaced = next.picture?.assetId !== state.picture?.assetId;
+  if (state.cutout && replaced && patch.prompt === undefined) {
+    next.prompt = next.prompt.replace(CUTOUT_PROMPT, '').replace(/，\s*$/, '').trim();
+  }
+  next.cutout = !!next.picture && !!next.cutout && next.prompt.includes(CUTOUT_PROMPT) && !replaced;
+  return next;
 }
 
 export const RASTER_MIME = /^image\/(png|jpe?g|webp|bmp)$/i;
@@ -84,6 +91,10 @@ export function switchAiSession(current: SessionState, sessionId?: string, sourc
     picture: asset?.dataBase64 && RASTER_MIME.test(asset.mime) ? picture : null,
     saved: drafts,
   };
+  if (aiDraft.cutout && prior?.draft.picture?.assetId !== aiDraft.picture?.assetId) {
+    aiDraft.cutout = false;
+    aiDraft.prompt = aiDraft.prompt.replace(CUTOUT_PROMPT, '').replace(/，\s*$/, '').trim();
+  }
   return {
     project, aiDraft, aiActiveCandidateId: candidate?.id ?? null, aiPreviewAssetId: previewAssetId,
     aiLocalPreview: null, aiLocalBusy: false,
@@ -138,5 +149,5 @@ export { CUTOUT_PROMPT };
 
 export function draftIntent(draft: AiDraftState) {
   if (!draft.picture) return 'text-to-image';
-  return draft.prompt.trim().endsWith(CUTOUT_PROMPT) ? 'cutout' : 'image-edit';
+  return draft.cutout ? 'cutout' : 'image-edit';
 }

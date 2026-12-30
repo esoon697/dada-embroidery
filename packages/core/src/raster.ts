@@ -29,6 +29,7 @@ export type RasterImportOptions = {
   maxColors?: number;
   /** Components smaller than this many pixels are dropped. */
   minAreaPx?: number;
+  maxComponents?: number;
   /** Skip components below this maximum side length before tracing them. */
   minSpanMm?: number;
   onSmallSpan?: () => void;
@@ -38,6 +39,7 @@ export type RasterImportOptions = {
   offsetMm?: Vec2;
   /** Polygon simplification tolerance in source pixels. */
   simplifyTolerancePx?: number;
+  sharedBoundaries?: boolean;
   ignorePaletteIndices?: number[];
   startZOrder?: number;
   colorNames?: (index: number) => string;
@@ -137,9 +139,11 @@ export function rasterToObjects(image: RgbaImage, options: RasterImportOptions):
     mmPerPixel: fitted.mmPerPixel,
     offsetMm: fitted.offsetMm,
     minAreaPx,
+    maxComponents: options.maxComponents,
     minSpanMm: options.minSpanMm,
     onSmallSpan: options.onSmallSpan,
     simplifyTolerancePx: options.simplifyTolerancePx,
+    sharedBoundaries: options.sharedBoundaries,
     ignorePaletteIndices: options.ignorePaletteIndices,
   });
   if (regions.length === 0) {

@@ -108,7 +108,9 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
       sourceRevisionId: `${record.id}_r${record.adopted?.revision ?? 0}`,
       candidate: aiCandidate,
       adopted: record.adopted ?? null,
-      ...(aiImage ? { image: aiImage, traceOptions: record.traceOptions ?? DEFAULT_TRACE_OPTIONS } : {}),
+      ...(aiImage ? { image: aiImage, traceOptions: record.traceOptions
+        ? { ...record.traceOptions, mode: record.traceOptions.mode ?? 'legacy' }
+        : DEFAULT_TRACE_OPTIONS } : {}),
       promptHash: record.promptHash,
       provider: record.provider,
       model: record.model,

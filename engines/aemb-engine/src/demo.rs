@@ -40,6 +40,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         }
     }
 

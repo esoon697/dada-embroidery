@@ -7,14 +7,14 @@ import { trialEngine } from '../TrialService';
 import { VerificationService } from '../VerificationService';
 import type { ExportFilePort } from '../ports';
 
-function request(): ExportRequest {
+function request(engine = trialEngine): ExportRequest {
   const base = createEmptyProject({ id: 'preview', name: 'leaf-trial', appVersion: '1', widthMm: 30, heightMm: 30 });
   const stitches: Stitch[] = [
     { kind: 'jump', x: 2, y: 1 }, { kind: 'normal', x: 2, y: 1 },
     { kind: 'normal', x: 4, y: 1 }, { kind: 'normal', x: 6, y: 1 }, { kind: 'end', x: 6, y: 1 },
   ];
   const colorBlocks = [{ index: 0, startStitch: 0, endStitch: 4, stitchCount: 3, threadColorId: base.embroidery.threadPalette[0]!.id }];
-  const plan = StitchPlanService.createPlan({ project: base, engine: trialEngine, stitches, colorBlocks });
+  const plan = StitchPlanService.createPlan({ project: base, engine, stitches, colorBlocks });
   base.runtime!.plan = plan;
   const editing = StitchEditingService.createFromPlan({ plan, stitches, colorBlocks });
   const project = StitchEditingService.applyToProject(base, editing);
@@ -89,6 +89,19 @@ describe('trial-crop DST export', () => {
     await expect(service.exportDstInMemory(input)).rejects.toMatchObject({
       name: 'ExportVerificationError', message: expect.stringContaining('样片 DST 路径回读失败'),
     });
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('also detects a 0.1 mm shifted stitch on whole designs before either destination changes', async () => {
+    const input = request({id:'aemb-engine', version:'0.1.0'});
+    const { disk, files, service } = desktop();
+    const bytes = shifted(input);
+    files.readBytes.mockResolvedValueOnce(bytes);
+    await expect(service.exportDstFile(input)).rejects.toThrow('整版 DST 路径回读失败');
+    expect(disk.get(target)).toEqual(original);
+    const download = vi.fn(() => target);
+    const browser = new ExportService({ download: {download}, encode: () => bytes });
+    await expect(browser.exportDstInMemory(input)).rejects.toThrow('整版 DST 路径回读失败');
     expect(download).not.toHaveBeenCalled();
   });
 

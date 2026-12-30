@@ -169,7 +169,7 @@ export function StitchParamsPanel({
   const numberField = (key: ParameterKey, labelOverride?: string): JSX.Element | null => {
     const spec = specFor(specs, key);
     if (!spec) return null;
-    const value = embroidery.parameters[key] ?? (key === 'outlineWidthMm' ? DEFAULT_OUTLINE_WIDTH_MM : undefined);
+    const value = embroidery.parameters[key] ?? (key === 'outlineWidthMm' ? DEFAULT_OUTLINE_WIDTH_MM : key === 'flowBendDeg' ? 0 : undefined);
     if (typeof value !== 'number') return null;
     const disabled = specDisabled(spec);
     return (
@@ -246,6 +246,7 @@ export function StitchParamsPanel({
         <StitchSwatch object={embroidery} color={threadHex(project.embroidery.threadPalette, embroidery.threadColorId)} />
         <div className="studio-form-grid">
           {numberField('densityMm')}
+          {numberField('flowBendDeg')}
           {numberField('maxStitchLengthMm')}
           {numberField('minStitchLengthMm')}
           {!pathObject?.openContours && numberField('pullCompensationMm')}
@@ -255,6 +256,10 @@ export function StitchParamsPanel({
           {numberField('outlineWidthMm')}
         </div>
 
+        {(embroidery.stitchType==='fill' || embroidery.stitchType==='tatami') &&
+          <Toggle label={embroidery.parameters.flowBendDeg ? '弯曲针向需连续填针' : '沿连续区域往返填针'}
+            disabled={!!embroidery.parameters.flowBendDeg} checked={!!(embroidery.parameters.continuousFill || embroidery.parameters.flowBendDeg)}
+            onChange={value=>setParam('continuousFill',value)}/>}
         {underlaySpec && <div className="studio-field-block">
           <span className="field-label">打底 {underlaySpec && specDisabled(underlaySpec) && underlaySpec.reason ? <small className="studio-spec-reason"> · {underlaySpec.reason}</small> : null}</span>
           <Select

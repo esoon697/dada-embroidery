@@ -3,19 +3,21 @@
  * home (project hub) → AI image generation → multi-turn edit → local remove background →
  * join canvas → embedded import → back/return → save/recent cards → copy/density checks.
  *
- * Usage: node scripts/ui-smoke.mjs [url]
+ * Usage: node scripts/ui-smoke.mjs [url | --built]
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// Start the local renderer for standalone runs. An explicit URL reuses a development server.
-const server = process.argv[2] ? null : await (await import('vite')).createServer({
-  root: 'apps/desktop', server: { host: '127.0.0.1', port: 5195, strictPort: false }
-});
-await server?.listen();
-const URL_TARGET = process.argv[2] ?? server.resolvedUrls.local[0];
+// Only servers that this process starts on loopback accept a local photo.
+const built = process.argv[2] === '--built';
+const bind = { host: '127.0.0.1', port: 5195, strictPort: false };
+const server = built
+  ? await (await import('vite')).preview({ root: 'apps/desktop', mode: 'web', preview: bind })
+  : process.argv[2] ? null : await (await import('vite')).createServer({ root: 'apps/desktop', server: bind });
+if (!built) await server?.listen();
+const URL_TARGET = server ? server.resolvedUrls.local[0] : process.argv[2];
 const OUT_DIR = resolve('.smoke');
 const CHROME = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 mkdirSync(OUT_DIR, { recursive: true });
@@ -165,7 +167,7 @@ async function drag(sessionId, selector, dx, dy, escape = false) {
       const r = el.getBoundingClientRect();
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
       const hit = document.elementFromPoint(x, y);
-      if (hit === el || (el.matches('svg.design-canvas') && el.contains(hit)) || (el.classList.contains('stitch-edit-point') && hit?.closest('.design-canvas'))) return { x, y };
+      if (hit === el || (el.matches('svg.design-canvas,svg.trace-brush-canvas') && el.contains(hit)) || (el.classList.contains('stitch-edit-point') && hit?.closest('.design-canvas'))) return { x, y };
     }
     return null;
   })()`);
@@ -213,18 +215,21 @@ async function main() {
     window.sequenceRuns = [];
     window.Worker = class extends Worker {
       postMessage(data, ...args) {
-        if (Array.isArray(data.rows) && data.paths instanceof Map) {
+        if (Array.isArray(data?.rows) && data.paths instanceof Map) {
           this.sequence = { size:data.rows.length, terminated:false };
           window.sequenceRuns.push(this.sequence);
           if (window.holdSequence) return;
         }
-        if (['inspect', 'trace', 'cutout'].includes(data.kind)) {
+        if (['inspect', 'trace', 'cutout'].includes(data?.kind)) {
           const run = this.run = { kind: data.kind, start: performance.now(), ticks: 0 };
           window.rasterRuns.push(run);
           this.timer = setInterval(() => run.ticks++, 16);
+          // Production traces can finish before the next 200 ms poll.
+          if (data.kind === 'trace') window.traceStarted?.();
           this.addEventListener('message', ({ data }) => {
             run.elapsed = Math.round(performance.now() - run.start);
             run.width = data.result?.widthPx;
+            run.analysis = data.result?.analysis;
             run.count = data.result?.objects?.length;
             run.colors = data.result?.options?.maxColors;
             run.sentOriginal = !!data.result?.asset?.dataBase64;
@@ -525,6 +530,14 @@ async function main() {
     await go('ai-adjust');
     await waitFor(sessionId, `!!document.querySelector('[data-testid="sample-surface"]')`, 15000, 'AI trace preview');
     await atStage('creation-tab-import');
+    const alreadyCut = await evalInPage(sessionId, `(() => {
+      const field = [...document.querySelectorAll('.creation-form .toggle')].find(t=>t.innerText.includes('忽略纯色背景'))?.querySelector('input');
+      if (!field || field.checked) return false;
+      field.click();
+      return true;
+    })()`);
+    if (!alreadyCut) throw Error('repeated automatic background removal');
+    await waitFor(sessionId, `!!document.querySelector('.creation-form input[max="120"]')`, 2000, 'background options');
     await setValue(sessionId, '.creation-form input[max="120"]', '27');
     await go('trace-preset-simple');
     if (!await evalInPage(sessionId, "document.querySelector('[data-testid=import-primary-action]').disabled && !document.querySelector('[data-testid=sample-surface]')")) throw Error('obsolete preview on preset change');
@@ -537,6 +550,48 @@ async function main() {
     await waitFor(sessionId, "document.querySelector('[data-testid=trace-colors]')?.value === '8' && !!document.querySelector('[data-testid=sample-surface]')", 12000, 'balanced preset ready');
     await shot(sessionId, '16-presets');
     return 'simple 4, fine 12 and balanced 8, preserved background tolerance';
+  });
+
+  await step('photo methods, mask brush and cancellable Rust preview share a draft', async () => {
+    const changeMode = async mode => {
+      await evalInPage(sessionId, `(() => {
+        const select = document.querySelector('[data-testid=trace-mode]');
+        select.value = '${mode}';
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
+      await waitFor(sessionId, `document.querySelector('[data-testid=trace-mode]')?.value==='${mode}' &&
+        document.querySelector('.sample-stats')?.innerText.includes('剪线') &&
+        !!document.querySelector('[data-testid=sample-surface]')`, 15000, mode+' stitches');
+    };
+    await changeMode('portrait');
+    await go('mask-protect');
+    await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas')", 4000, 'brush overlay');
+    await drag(sessionId, '.trace-brush-canvas', 35, 10);
+    await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas polyline')", 4000, 'painted mark');
+    await clickByText(sessionId, '撤销一笔');
+    await waitFor(sessionId, "!document.querySelector('.trace-brush-canvas polyline')", 4000, 'undo brush');
+    await go('photo-tone');
+    await waitFor(sessionId, `document.querySelector('[data-testid=trace-mode]')?.value==='tone' &&
+      document.querySelector('[data-testid=trace-colors]')?.value==='16' &&
+      !!document.querySelector('[data-testid=sample-surface]')`, 15000, '16 colour photo shortcut');
+    await shot(sessionId, '16a-tone');
+    await clickByText(sessionId, '细节对照');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] image')", 3000, 'aligned source');
+    await clickByText(sessionId, '4×');
+    await setValue(sessionId, '[aria-label="原图显示比例"]', 35);
+    await waitFor(sessionId, `(() => {
+      const board=document.querySelector('[data-testid=trace-comparison]');
+      return board?.viewBox.baseVal.width===30 && board.querySelector('clipPath rect')?.getAttribute('width')==='55.5'
+        && !!board.querySelector('path');
+    })()`, 3000, 'zoomed original and stitches');
+    await shot(sessionId, '16b-detail');
+    await go('photo-portrait');
+    await waitFor(sessionId, `document.querySelector('[data-testid=trace-mode]')?.value==='portrait' &&
+      document.querySelector('[data-testid=trace-colors]')?.value==='8' &&
+      !!document.querySelector('[data-testid=sample-surface]')`, 15000, '8 colour photo shortcut');
+    await changeMode('auto');
+    const engine = await evalInPage(sessionId, 'window.aemb.engine.capabilities()');
+    if (engine.id!=='aemb-engine') throw Error('browser is not using Rust');
   });
 
   await step('AI bitmap uses the shared preview and invalidates results on change', async () => {
@@ -785,7 +840,7 @@ async function main() {
       await evalInPage(sessionId, `(() => {
         const picker = document.querySelector('[data-testid=stock-import-file]');
         const dt = new DataTransfer();
-        dt.items.add(new File(['品牌,线号,名称,HEX,库存\\n测试绣线,0012,石榴红,#C03236,有\\n测试绣线,0013,湖蓝,#32819A,无'], 'chart.csv'));
+        dt.items.add(new File(['品牌,线号,名称,HEX,库存,实测批号,实测L(D65/2°),实测a(D65/2°),实测b(D65/2°)\\n测试绣线,0012,石榴红,#C03236,有,LAB-TEST,46.5,53.1,34.2\\n测试绣线,0013,湖蓝,#32819A,无'], 'chart.csv'));
         picker.files = dt.files;
         picker.dispatchEvent(new Event('change', {bubbles:true}));
       })()`);
@@ -800,8 +855,9 @@ async function main() {
       if (await evalInPage(sessionId, "document.querySelectorAll('[data-testid=match-assign]').length") !== 2)
         throw Error('out of stock suggested');
       await setValue(sessionId, '[data-testid=match-search]', '0012');
+      await waitFor(sessionId, "document.querySelector('.match-choice')?.innerText.includes('LAB-TEST') && document.querySelector('.match-choice')?.innerText.includes('ΔE76')", 2000, 'measured match');
       await go('match-assign');
-      await waitFor(sessionId, "document.querySelector('[data-testid=match-current]')?.innerText.includes('0012')", 2000, 'project spool');
+      await waitFor(sessionId, "document.querySelector('[data-testid=match-current]')?.innerText.includes('LAB-TEST')", 2000, 'project spool');
       await setValue(sessionId, '[data-testid=match-search]', '');
       await shot(sessionId, '18b-matching');
       await go('stock-tab');
@@ -833,6 +889,31 @@ async function main() {
         await evalInPage(sessionId, 'window.print = window.originalPrint; delete window.originalPrint; delete window.printCalled; true');
       }
     });
+    await step('synthetic sew-out data stays separate from the software gate and customer proof', async () => {
+      await go('sew-open');
+      await waitFor(sessionId, "document.querySelector('[data-testid=sew-status]')?.innerText.includes('暂无试绣记录')", 3000, 'pending sample');
+      await shot(sessionId, 'sew-out-empty');
+      for (const [field, value] of Object.entries({
+        machine:'TEST-DEVICE', material:'模拟面料', backing:'测试衬', thread:'LAB-TEST', width:55.5,
+        height:60, speed:700, seconds:450, breaks:1, notes:'仅用于界面回归',
+      })) {
+        if (!await setValue(sessionId, '.sew-dialog [name=' + field + ']', String(value))) throw Error('missing ' + field);
+      }
+      await clickSelector(sessionId,'.sew-dialog [name=defect]');
+      await clickSelector(sessionId,'.sew-dialog [value=accept]');
+      await go('sew-submit');
+      await waitFor(sessionId, "document.querySelector('.sew-dialog form')?.innerText.includes('已标记缺陷')", 2000, 'reject contradictory verdict');
+      await clickSelector(sessionId,'.sew-dialog [value=rework]');
+      await go('sew-submit');
+      await waitFor(sessionId, "document.querySelector('[data-testid=sew-status]')?.innerText.includes('耗时偏差')", 3000, 'actual time compared with speed');
+      await shot(sessionId, 'sew-out-synthetic');
+      await go('sew-back');
+      await waitFor(sessionId, "document.querySelector('[data-testid=sew-open]')?.innerText.includes('需返工') && document.querySelector('[data-testid=export-dst-button]')?.disabled === false", 3000, 'gate independent');
+      await go('preview-order');
+      await waitFor(sessionId, "document.querySelector('[data-testid=production-order]')?.innerText.includes('TEST-DEVICE') && document.querySelector('[data-testid=production-order] small')?.innerText.includes('LAB-TEST')", 2000, 'production measurements');
+      await go('back-to-export');
+      return 'UI fixture only, rework visible to production';
+    });
     await step('customer approval PDF keeps customer fields separate from stock and production notes', async () => {
       const code = await evalInPage(sessionId, "document.querySelector('[data-testid=export-reference]').textContent.split(' ').pop()");
       if (!/^[0-9A-F]{4}(-[0-9A-F]{4}){2}$/.test(code)) throw Error('missing design reference');
@@ -845,7 +926,7 @@ async function main() {
       }
       const printed = await evalInPage(sessionId, "document.querySelector('[data-testid=proof-page]')?.innerText");
       if (!printed?.includes('12 件') || !printed.includes('花卉胸标') || !printed.includes('客户签名') || !printed.includes(code) ||
-        /先试绣|缺货|生产工单|0012|针数|库存/.test(printed.replace(code, ''))) throw Error('incorrect customer content ' + printed);
+        /先试绣|缺货|生产工单|0012|针数|库存|TEST-DEVICE|LAB-TEST/.test(printed.replace(code, ''))) throw Error('incorrect customer content ' + printed);
       await shot(sessionId, 'customer-proof');
       const {data} = await send('Page.printToPDF', {preferCSSPageSize:true, printBackground:true}, sessionId);
       const pdf = Buffer.from(data, 'base64');
@@ -1099,7 +1180,45 @@ async function main() {
   });
 
   await step('locate a quality issue, step through records and edit precise position with one undo', async () => {
+    // Produce a real, reversible length violation instead of relying on
+    // the default artwork to happen to contain defects in a given engine.
+    await clickSelector(sessionId, '[data-testid="view-stitch"]');
+    await waitFor(sessionId, "!!document.querySelector('.stitch-locator input')", 3000, 'precision controls');
+    await setValue(sessionId, '.stitch-locator input', 501);
+    await clickSelector(sessionId, '.stitch-locator [type=submit]');
+    await clickSelector(sessionId, '[aria-label="下一条针迹"]');
+    await waitFor(sessionId, "document.querySelector('.stitch-locator input')?.value === '502'", 3000, 'step forward');
+    const xField = '[aria-label="针迹 X 坐标"]';
+    const getX = () => evalInPage(sessionId, "Number(document.querySelector('.stitch-precision input')?.value)");
+    const x = await getX();
+    const yField = '[aria-label="针迹 Y 坐标"]';
+    const neighbor = await evalInPage(sessionId, `(() => {
+      const current = document.querySelector('.stitch-edit-point.is-selected.is-normal');
+      const line = document.querySelector('[data-testid=selected-segments] line');
+      if (!current || !line) throw Error('expected a connected sewing segment at record 502');
+      const i = current.getAttribute('cx') === line.getAttribute('x1') &&
+        current.getAttribute('cy') === line.getAttribute('y1') ? 2 : 1;
+      return { x:Number(line.getAttribute('x'+i)), y:Number(line.getAttribute('y'+i)) };
+    })()`);
+    await setValue(sessionId, xField, +(neighbor.x + 0.1).toFixed(2));
+    await setValue(sessionId, yField, neighbor.y);
+    await waitFor(sessionId, "document.body.innerText.includes('预计针长') && !!document.querySelector('.stitch-precision .length-short')", 2500, 'live short stitch warning');
+    await shot(sessionId, '14-precision');
+    const next = +(neighbor.x + (neighbor.x > 60 ? -14 : 14)).toFixed(2);
+    await setValue(sessionId, xField, next);
+    await waitFor(sessionId, "!!document.querySelector('.stitch-precision .length-long')", 2500, 'live long stitch warning');
+    if (!await evalInPage(sessionId, "Number(document.querySelector('.stitch-edit-point.is-selected')?.getAttribute('cx')) === " + x)) throw Error('position committed before apply');
+    await clickSelector(sessionId, '[data-testid="apply-stitch-position"]');
+    await waitFor(sessionId, "Number(document.querySelector('.stitch-edit-point.is-selected')?.getAttribute('cx')) === " + next, 2000, 'position update');
+    const count = await evalInPage(sessionId, "document.querySelectorAll('.stitch-edit-point').length");
+    if (count > 1100) throw Error('unbounded points');
+    await drag(sessionId, '.stitch-edit-point.is-selected', 16, 8, true);
+    if (await getX() !== next) throw Error('Escape did not cancel drag');
     await clickSelector(sessionId, '.studio-rail--right .studio-rail-tab:nth-child(4)');
+    await waitFor(sessionId, "!!document.querySelector('.studio-issues-panel')", 2000, 'quality panel');
+    if (await evalInPage(sessionId, "document.querySelector('.studio-issues-panel').innerText.includes('运行质检')")) {
+      await clickByText(sessionId, '运行质检');
+    }
     const selector = '.studio-issue-btn[data-stitch-index]';
     const issue = await waitFor(sessionId, "document.querySelector('.studio-issue-btn[data-stitch-index]')?.dataset.stitchIndex", 5000, 'quality location');
     await clickSelector(sessionId, selector);
@@ -1109,30 +1228,11 @@ async function main() {
     await shot(sessionId, '13-quality-location');
     await clickSelector(sessionId, '[data-testid="edit-issue-stitch"]');
     await waitFor(sessionId, "Number(document.querySelector('.stitch-locator input')?.value) === " + (Number(issue)+1), 3000, 'correct record');
-    await setValue(sessionId, '.stitch-locator input', 501);
-    await clickSelector(sessionId, '.stitch-locator [type=submit]');
-    await clickSelector(sessionId, '[aria-label="下一条针迹"]');
-    await waitFor(sessionId, "document.querySelector('.stitch-locator input')?.value === '502'", 3000, 'step forward');
-    const xField = '[aria-label="针迹 X 坐标"]';
-    const getX = () => evalInPage(sessionId, "Number(document.querySelector('.stitch-precision input')?.value)");
-    const x = await getX();
-    const next = +(x + 0.13).toFixed(2);
-    await setValue(sessionId, xField, next);
-    await waitFor(sessionId, "document.body.innerText.includes('预计针长')", 2000, 'live distances');
-    if (!await evalInPage(sessionId, "Number(document.querySelector('.stitch-edit-point.is-selected')?.getAttribute('cx')) === " + x)) throw Error('position committed before apply');
-    await clickSelector(sessionId, '[data-testid="apply-stitch-position"]');
-    await waitFor(sessionId, "Number(document.querySelector('.stitch-edit-point.is-selected')?.getAttribute('cx')) === " + next, 2000, 'position update');
-    const count = await evalInPage(sessionId, "document.querySelectorAll('.stitch-edit-point').length");
-    if (count > 1100) throw Error('unbounded points');
-    await drag(sessionId, '.stitch-edit-point.is-selected', 16, 8, true);
-    if (await getX() !== next) throw Error('Escape did not cancel drag');
-    await waitFor(sessionId, "!!document.querySelector('.stitch-precision .length-short') && !!document.querySelector('[data-testid=selected-segments]')", 2500, 'short stitch warning');
-    await shot(sessionId, '14-precision');
     await clickSelector(sessionId, 'button[aria-label="撤销"]');
     await waitFor(sessionId, "!document.querySelector('.stitch-edit-op-list li')", 3000, 'single undo');
     await clickSelector(sessionId, 'button[aria-label="适合窗口"]');
     await sleep(250);
-    return 'issue #' + (Number(issue)+1) + ', record #502, X +0.13 mm, ' + count + ' visible handles, Escape and undo';
+    return 'issue #' + (Number(issue)+1) + ', record #502, short and long stitch checks, ' + count + ' visible handles, Escape and undo';
   });
 
   await step('scrubbing through cached ranges locks edits and restores the complete plan', async () => {
@@ -1543,6 +1643,7 @@ async function main() {
     if (!['inspect', 'trace', 'cutout'].every(kind => kinds.includes(kind))) throw new Error('missing raster worker ' + kinds);
     await evalInPage(sessionId, `(() => {
       window.rasterRuns.length = 0;
+      window.nextTrace = new Promise(resolve => { window.traceStarted = resolve; });
       const c = document.createElement('canvas');
       c.width = c.height = 2048;
       const g = c.getContext('2d');
@@ -1557,7 +1658,7 @@ async function main() {
       });
     })()`);
     await clickSelector(sessionId, '[data-testid="import-pick"]');
-    await waitFor(sessionId, "window.rasterRuns.at(-1)?.kind === 'trace'", 8000, 'large trace started');
+    await evalInPage(sessionId, "Promise.race([window.nextTrace, new Promise((_,reject)=>setTimeout(reject,8000))])");
     await setValue(sessionId, '[data-testid="trace-colors"]', '6');
     await waitFor(sessionId, "window.rasterRuns.at(-1)?.colors === 6", 20000, 'replacement trace');
     const runs = await evalInPage(sessionId, 'window.rasterRuns');
@@ -1572,10 +1673,10 @@ async function main() {
   });
 
   await step('stop keeps the original and parameters available for retry', async () => {
-    const count = await evalInPage(sessionId, 'window.rasterRuns.length');
+    await evalInPage(sessionId, 'window.nextTrace = new Promise(resolve => { window.traceStarted = resolve; }); true');
     await setValue(sessionId, '[data-testid="trace-colors"]', '7');
-    await waitFor(sessionId, `window.rasterRuns.length > ${count}`, 5000, 'next worker started');
-    await clickSelector(sessionId, '[data-testid="trace-cancel"]');
+    await evalInPage(sessionId, "Promise.race([window.nextTrace, new Promise((_,reject)=>setTimeout(reject,5000))])");
+    if (!await clickSelector(sessionId, '[data-testid="trace-cancel"]')) throw Error('cancel action unavailable during trace');
     await waitFor(sessionId, `!!document.querySelector('[data-testid="trace-resume"]')`, 3000, 'stopped');
     const stopped = await evalInPage(sessionId, `window.rasterRuns.at(-1).terminated &&
       !window.rasterRuns.at(-1).elapsed && document.querySelector('[data-testid="import-primary-action"]').disabled`);
@@ -1596,6 +1697,25 @@ async function main() {
     await waitFor(sessionId, `window.rasterRuns.at(-1)?.colors === 7 &&
       !document.querySelector('[data-testid="import-primary-action"]').disabled`, 20000, 'retry with retained settings');
     return '2048px original preserved, max colors=7, retry ready';
+  });
+
+  if (server) await step('24MP JPEG decodes and traces in a worker and reaches stitch preview', async () => {
+    await evalInPage(sessionId, '(() => {' +
+      'const c=document.createElement("canvas"); c.width=6000; c.height=4000;' +
+      'const ctx=c.getContext("2d"); const gradient=ctx.createLinearGradient(0,0,6000,4000);' +
+      '["#fe9090","#ffe0af","#3a9290","#201030"].forEach((color,i)=>gradient.addColorStop(i/3,color));' +
+      'ctx.fillStyle=gradient;ctx.fillRect(0,0,6000,4000);ctx.fillStyle="#2a3a77";' +
+      'for(let i=0;i<130;i++){ctx.beginPath();ctx.arc(300+i*41,2000+1300*Math.sin(i/9),24+i%11,0,2*Math.PI);ctx.fill();}' +
+      'const dataBase64=c.toDataURL("image/jpeg",.92).split(",")[1]; c.width=1;' +
+      'window.aemb.design.pickDesignFile=async()=>({kind:"image",fileName:"24MP.jpg",mime:"image/jpeg",dataBase64});' +
+      'window.bigStart=performance.now();})()');
+    await go('import-pick');
+    await waitFor(sessionId, "window.rasterRuns.at(-1)?.width === 6000 && window.rasterRuns.at(-1)?.count > 0 && !document.querySelector('[data-testid=import-primary-action]').disabled", 45000, '24MP ready');
+    const run = await evalInPage(sessionId, '({...window.rasterRuns.at(-1),wall:Math.round(performance.now()-window.bigStart)})');
+    if (!run.terminated || run.sentOriginal || !run.analysis || run.analysis.width*run.analysis.height>1500000 ||
+        run.ticks < 3 || run.wall >= 45000) throw Error(JSON.stringify(run));
+    return '6000 × 4000 JPEG, preview ready in ' + run.wall + ' ms, worker ' + run.elapsed + ' ms, decode ' +
+      run.analysis.timings.decode + ' ms, ' + run.ticks + ' UI ticks';
   });
 
   await step('split a traced region and choose which child inherits its thread and stitch', async () => {
@@ -2200,6 +2320,79 @@ async function main() {
     "document.querySelector('[data-testid=ai-picture]')?.innerText.includes('" + name + "')", 6000, 'attached ' + name);
   const checkCanvasReady = () => waitFor(sessionId, "document.querySelector('[data-testid=ai-join]')?.disabled === false", 12000, 'local stitch trial');
 
+  // Only for the locally started test server and an explicitly supplied PNG.
+  // Never send a personal image to a user-provided site or a generation API.
+  if (server && process.env.AEMB_SMOKE_PHOTO) await step('local photograph, detail comparison and editable tone layers', async () => {
+    await closeToHome();
+    const bytes = readFileSync(process.env.AEMB_SMOKE_PHOTO);
+    if (bytes.readUInt32BE(0) !== 0x89504e47 || bytes.length > 10_000_000) throw Error('Expected PNG up to 10 MB');
+    if (!await evalInPage(sessionId, "location.origin === " + JSON.stringify(new URL(URL_TARGET).origin))) throw Error('unexpected origin');
+    await evalInPage(sessionId, `(() => {
+      window.baseGenerate=window.aemb.ai.generate;
+      window.remoteCalls=0;
+      window.aemb.ai.generate=()=>{window.remoteCalls++;throw Error('offline test')};
+      const data = new DataTransfer();
+      const bytes = Uint8Array.from(atob('${bytes.toString('base64')}'), ch=>ch.charCodeAt(0));
+      data.items.add(new File([bytes], 'portrait.png', {type:'image/png'}));
+      document.querySelector('.home-composer textarea').dispatchEvent(
+        new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));
+    })()`);
+    try {
+      await checkPicture('portrait.png');
+      await go('home-start-ai');
+      await checkCanvasReady();
+      const stats = () => evalInPage(sessionId, "document.querySelector('.sample-stats').innerText");
+      const initial = await stats();
+      await shot(sessionId, 'photo-auto');
+      await go('photo-portrait');
+      await waitFor(sessionId,"document.querySelector('[data-testid=trace-mode]')?.value==='portrait'",4000,'structural mode');
+      await checkCanvasReady();
+      const original = await stats();
+      await go('open-craft');
+      const proofReady = () => waitFor(sessionId,
+        "document.querySelector('[data-testid=craft-join]')?.disabled===false && !!document.querySelector('[data-testid=craft-coverage]')",15000,'fabric proof');
+      await proofReady();
+      await go('craft-pin');
+      await clickByText(sessionId,'区域编辑');
+      await waitFor(sessionId,"!!document.querySelector('[data-testid=craft-map] path[data-kind=face]')",4000,'region editor');
+      await evalInPage(sessionId, "document.querySelector('[data-testid=craft-map] path[data-kind=face]').dispatchEvent(new MouseEvent('click',{bubbles:true}));true");
+      await waitFor(sessionId,"!!document.querySelector('[aria-label=选区线色]')",4000,'selected face');
+      await shot(sessionId,'craft-region');
+      await setValue(sessionId,'[data-testid=craft-command]','选区改成榻榻米，针向 35 度，弯曲 20 度');
+      await go('craft-parse');
+      await go('craft-apply');
+      await proofReady();
+      await go('craft-undo');
+      await proofReady();
+      if (await stats()!==original) throw Error('undo changed initial stitches');
+      await go('craft-redo');
+      await proofReady();
+      await go('photo-tone');
+      await proofReady();
+      await shot(sessionId,'craft-simulation');
+      await clickByText(sessionId,'版本对照');
+      await waitFor(sessionId,"document.querySelectorAll('[data-testid=craft-coverage]').length===2",15000,'both A and B previews');
+      await shot(sessionId,'craft-versions');
+      await go('craft-restore');
+      await proofReady();
+      if (await stats()!==original) throw Error('version restore changed initial stitches');
+      await clickByText(sessionId,'返回创作');
+      await checkCanvasReady();
+      await go('photo-tone');
+      await waitFor(sessionId, "document.querySelector('[data-testid=trace-mode]')?.value==='tone'", 4000, 'photo shortcut');
+      await checkCanvasReady();
+      const trial = await stats();
+      await shot(sessionId, 'photo-tone');
+      await clickByText(sessionId, '细节对照');
+      await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] image')", 4000, 'comparison with original');
+      await shot(sessionId, 'photo-comparison');
+      await go('ai-join');
+      await waitFor(sessionId, "document.querySelector('[data-testid=workflow-quality]')?.disabled===false", 18000, 'photo quality');
+      if (await evalInPage(sessionId, "window.remoteCalls !== 0")) throw Error('unexpected service request');
+      return initial + ' → ' + original + ' → ' + trial;
+    } finally { await evalInPage(sessionId, 'window.aemb.ai.generate=window.baseGenerate;true'); }
+  });
+
   await step('one composer supports file-only preview and adoption with zero image service requests', async () => {
     await closeToHome();
     await evalInPage(sessionId, "window.baseGenerate=window.aemb.ai.generate;window.remoteCalls=0;window.aemb.ai.generate=x=>{window.remoteCalls++;return window.baseGenerate(x)};true");
@@ -2280,8 +2473,8 @@ async function main() {
         return r.length===5 && new Set(r.map(i=>i.sessionId)).size===1 &&
           !r[0].base && r[0].intent==='text-to-image' && r[1].base && r[1].intent==='image-edit' &&
           r[1].instruction==='保留草稿' && r[2].base && r[1].base!==r[2].base && r[2].instruction==='调整颜色' &&
-          r.every(i=>i.prompt.startsWith(i.instruction) && i.prompt.includes('不模拟刺绣')) &&
-          !document.querySelector('.creation-turns').innerText.includes('不模拟刺绣') &&
+          r.every(i=>i.prompt.startsWith(i.instruction) && !/平涂|3 至 6|避免渐变/.test(i.prompt)) &&
+          r[1].prompt.includes('保留原图构图') && !document.querySelector('.creation-turns').innerText.includes('保留原图构图') &&
           !r[3].base && r[3].intent==='text-to-image' && r.every(i=>!i.refs) &&
           document.querySelector('[data-testid=ai-composer-input]').value==='用户新输入' &&
           document.querySelector('.ai-preview-footer').innerText.includes('new-draft.png') &&
@@ -2601,7 +2794,8 @@ async function main() {
     console.log(`${entry.ok ? 'PASS' : 'FAIL'} ${entry.name}${entry.ok ? '' : ` :: ${entry.error}`}`);
   }
   const failed = report.steps.filter((entry) => !entry.ok);
-  await server?.close();
+  if (built) server.httpServer.close();
+  else await server?.close();
   await send('Browser.close').catch(() => undefined);
   await sleep(400);
   chrome.kill();

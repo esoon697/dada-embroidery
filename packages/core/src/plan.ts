@@ -239,6 +239,8 @@ function cloneParameters(parameters: EmbroideryParameters): EmbroideryParameters
     ...(parameters.satinLeanDeg !== undefined ? { satinLeanDeg: parameters.satinLeanDeg } : {}),
     runningStitchLengthMm: parameters.runningStitchLengthMm,
     ...(parameters.outlineWidthMm !== undefined ? { outlineWidthMm: parameters.outlineWidthMm } : {}),
+    ...(parameters.flowBendDeg ? {flowBendDeg:parameters.flowBendDeg} : {}),
+    ...(parameters.continuousFill === true ? { continuousFill: true } : {}),
     ...(parameters.directionCenterMm
       ? { directionCenterMm: { x: parameters.directionCenterMm.x, y: parameters.directionCenterMm.y } }
       : {}),

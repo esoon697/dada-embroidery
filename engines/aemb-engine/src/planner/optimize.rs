@@ -398,7 +398,8 @@ pub(crate) fn optimize_with_anchors(
                 .and_then(|id| params_by_design.get(id));
             let min_len = params.map(|p| p.min_stitch_length_mm).unwrap_or(0.4);
             let max_len = params.map(effective_max_stitch).unwrap_or(7.0);
-            if min_len > 0.0 {
+            // Removing a corner of a checked turn can sew straight through a hole.
+            if min_len > 0.0 && !params.is_some_and(|p| p.continuous_fill || p.flow_bend_deg != 0.0) {
                 let kept = optimize_min_run(run, min_len, max_len, &mut stats.normal_points_removed);
                 optimized.extend(kept);
             } else {
@@ -446,6 +447,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         }
     }
 

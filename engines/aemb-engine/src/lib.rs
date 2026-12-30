@@ -3,6 +3,8 @@
 //! P5.3 scope: canonical boundary types, NDJSON protocol v1 and an empty
 //! engine skeleton. Geometry/stitch/algorithm modules arrive in P5.4+.
 
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 pub mod algorithms;
 pub mod demo;
 pub mod engine;

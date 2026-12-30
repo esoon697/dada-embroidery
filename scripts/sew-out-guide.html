@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaDaStitch · 面料试绣包</title>
+<style>
+  body{background:#f5f2eb;color:#272822;margin:0;font:15px/1.7 "Microsoft YaHei",sans-serif}
+  main{max-width:900px;margin:auto;padding:36px 5vw}
+  header{border-top:5px solid #375f53;padding-top:24px}
+  h1{font-size:clamp(26px,5vw,41px);margin:7px 0 0;letter-spacing:1px}
+  h2{font-size:23px;margin:2px 0 10px}
+  p{margin:10px 0 15px}
+  small{font:600 13px/1.5 Consolas,monospace;letter-spacing:1px;color:#516c60}
+  section,article{background:#fffdfa;border-radius:16px;margin:18px 0;break-inside:avoid}
+  section{padding:18px 24px}
+  article{display:flex;align-items:center;gap:4%;overflow:hidden}
+  article>div{padding:18px 0}
+  article img{width:34%}
+  strong{color:#944531}
+  a{color:#285648;text-underline-offset:4px}
+  nav{display:flex;gap:10px;flex-wrap:wrap}
+  nav a{text-decoration:none;border:1px solid #ccd4ce;padding:5px 12px;border-radius:6px}
+  nav a:first-child{background:#285648;color:white}
+  li{margin:5px 0}
+  ol{padding-left:22px}
+  @media(max-width:670px){article{display:block}article img{width:100%}article>div{padding:12px 18px 24px}}
+  @media print{body{font-size:12px;background:white}main{padding:0}nav{display:none}article img{width:25%}article,section{border:1px solid #ccc}}
+</style>
+<main>
+<header>
+  <small>DaDaStitch　 /　 04　 /　 试绣与验收</small>
+  <h1>五种面料试绣包</h1>
+  <p><strong>待实物试绣</strong>　下图由针迹绘制。五份文件均通过软件回读，现场仍需确认绣框、夹具间隙、用针、衬料、线色及自动剪线。</p>
+</header>
+<section>
+  <h2>如何读这张试片</h2>
+  <ol>
+    <li>选 120 × 120 mm 绣框，按同名换线单备线。每版 3 种设计色、3 次换色和 11 次剪线，最后一段会回到深蓝。DST 不含实际线色。</li>
+    <li>先在同批余料上试绣。外框 80 × 80 mm，量取宽高。第一排从左到右行距递增，第二排针向为 0°、45°、90°，对照露底、起皱和方向光泽。</li>
+    <li>左下缎柱设计宽度从上到下为 1.5、3、5 mm。右下套色框为 20 和 12 mm，两框各边的标称间距均为 4 mm，比较四边偏差。</li>
+    <li>打开「线卡与配线 → 本机库存」。使用<a href="./measurements.csv" download>测色模板</a>记录品牌、线号、目录 HEX、批号和 D65 / 2° 的 Lab。没有测色仪时，批号及实测三列均留空。</li>
+    <li>打开同名 .aemb → 导出 DST → 实物试绣。记录一次完整用时和成品数据，保存项目副本。相同条件的多次记录会计算中位数。若改动针迹或配线，请重新核对绣版号和工单。</li>
+  </ol>
+  <strong>皮革针孔难以恢复，请只使用试样余料。试片结果仅用于选择工艺，成品应另做整版验收。</strong>
+</section>
+<!-- coupons -->
+<section>
+  <h2>现场记录</h2>
+  <p>绣版号 __________________　日期 __________　操作员 __________</p>
+  <p>机台 __________　面料 __________　衬料 __________　实物线批号 __________</p>
+  <p>设定 ______ 针/分　完整用时 ______ 秒　断线 ______ 次　实宽 ______ mm　实高 ______ mm</p>
+  <p>套色间距　左 ______　右 ______　上 ______　下 ______ mm　　□ 合格　□ 返工</p>
+  <p>起皱、露底、色差、线头和复测备注 _________________________________________</p>
+</section>
+</main></html>

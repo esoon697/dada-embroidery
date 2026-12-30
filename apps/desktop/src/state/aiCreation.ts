@@ -1,4 +1,4 @@
-import type { AiCandidate, ProjectSnapshot } from '@aemb/core';
+import { objectArea, ringsPerimeter, computeStitchMetrics, trimsOutlastSewing, type AiCandidate, type ProjectSnapshot } from '@aemb/core';
 import { AiSessionService } from '../application/AiSessionService';
 import type { AiJobSnapshot } from '../application/AiJobCoordinator';
 
@@ -51,14 +51,49 @@ export function versionError(candidate: AiCandidate) {
 
 export function previewCounts({ stitches, colorBlocks }: Pick<ProjectSnapshot, 'stitches' | 'colorBlocks'>) {
   let needles = 0;
+  let trims = 0;
+  let changes = 0;
   let index = 0;
   const colors = new Set<string>();
   for (let i = 0; i < stitches.length; i++) {
+    if (stitches[i]!.kind === 'trim') trims++;
+    if (stitches[i]!.kind === 'color-change') changes++;
     if (stitches[i]!.kind !== 'normal') continue;
     needles++;
     while (colorBlocks[index] && colorBlocks[index]!.endStitch < i) index++;
     const block = colorBlocks[index];
     if (block && block.startStitch <= i) colors.add(block.threadColorId);
   }
-  return { needles, colors: colors.size };
+  return { needles, colors: colors.size, trims, changes };
+}
+
+/** Quick on-canvas production indicators, before the full export checks. */
+export function previewRisks(project: ProjectSnapshot) {
+  const metrics = computeStitchMetrics(project.stitches, project.colorBlocks);
+  const paths = new Map(project.design.objects.map(o => [o.id,o]));
+  const length = new Map<string,number>();
+  for (let i=1;i<project.stitches.length;i++) {
+    const stitch=project.stitches[i]!, prev=project.stitches[i-1]!;
+    if (stitch.kind!=='normal' || stitch.role==='underlay' || !stitch.sourceObjectId) continue;
+    const id=stitch.sourceObjectId;
+    length.set(id,(length.get(id)??0)+Math.hypot(stitch.x-prev.x,stitch.y-prev.y));
+  }
+  let narrow=0, sparse=0, missing=0;
+  for (const object of project.embroidery.objects) {
+    const path=paths.get(object.designObjectId);
+    if (!path || !path.visible || path.type!=='path' || !path.sourceRef.rasterRecipe) continue;
+    if (!length.has(path.id)) { missing++; continue; }
+    if (!['fill','tatami'].includes(object.stitchType)) continue;
+    const area=objectArea(path);
+    if (area>0 && 2*area/ringsPerimeter(path.rings)<0.8) narrow++;
+    if (area>=0.5 && length.get(path.id)!*object.parameters.densityMm < area*0.45) sparse++;
+  }
+  const fragmented = trimsOutlastSewing(metrics) && project.design.objects.some(o => o.sourceRef.rasterRecipe);
+  const bent=project.embroidery.objects.some(o=>o.parameters.flowBendDeg && (o.stitchType==='fill' || o.stitchType==='tatami'));
+  const risks = [
+    fragmented && '预计剪线比缝制更耗时，建议减少颜色或细节',
+    bent && '已启用弯曲填针，请核对转折短针与剪线',
+    missing && missing+' 区无针迹', narrow && narrow+' 区过窄', sparse && sparse+' 区覆盖偏低',
+  ].filter(Boolean);
+  return {minutes:Math.ceil(metrics.estimatedSeconds/60), warning:risks.join(' · ')};
 }

@@ -226,6 +226,7 @@ export type WorkspaceActions = {
   removeImportItem(itemId: string): void;
   joinImportDraft(): Promise<void>;
   previewImport(item: import('./importDraftSlice').ImportDraftItem, signal: AbortSignal): Promise<import('../application/EmbroideryPreviewService').PreviewSession | null>;
+  adjustCraft(op:import('./importDraftSlice').CraftOperation):void;
   recolorDraft(from: string, to: string): void;
   continueSourceInCreation(sourceId: string): void;
   previewImageTrace(options: ImageTraceOptions): Promise<ImportImageResult>;
@@ -278,6 +279,7 @@ export type WorkspaceActions = {
   updateSimplifyPreview(result: SimplifyPreviewResult): void;
   finishSimplifySession(apply: boolean): void;
   updateAiDraft(patch: Partial<AiDraftState>): void;
+  suggestCraft(request:import('../application/CraftAssistant').CraftRequest):Promise<import('../application/CraftAssistant').CraftProposal>;
   listAiModels(payload: AiModelListPayload): Promise<string[]>;
   saveAiProviderConfig(payload: AiConfigurePayload | null, listed?: boolean): Promise<string | null>;
   newAiSession(): void;
@@ -317,6 +319,7 @@ export type WorkspaceActions = {
   fitObjectToCanvas(objectId: string): void;
   resetEmbroideryParameters(id: string): void;
   updateThread(threadId: string, patch: { name?: string; hex?: string }): void;
+  recordSewOut(row: import('@aemb/core').SewOut): void;
   assignThread(threadId: string, spool: Omit<ThreadAssignment, 'designHex'> | null): void;
   mergeThreads(sourceId: string, targetId: string): void;
   setCanvasSize(widthMm: number, heightMm: number): void;
@@ -611,6 +614,7 @@ export function WorkspaceProvider({
     reorderSequence,
     resetEmbroideryParameters,
     updateThread,
+    recordSewOut,
     assignThread,
     mergeThreads,
     setCanvasSize,
@@ -667,6 +671,7 @@ export function WorkspaceProvider({
     removeImportItem,
     joinImportDraft,
     previewImport,
+    adjustCraft,
     recolorDraft,
     continueSourceInCreation,
     previewImageTrace,
@@ -678,6 +683,7 @@ export function WorkspaceProvider({
   } = artwork;
   const {
     updateAiDraft,
+    suggestCraft,
     listAiModels,
     saveAiProviderConfig,
     newAiSession,
@@ -830,6 +836,7 @@ export function WorkspaceProvider({
       removeImportItem,
       joinImportDraft,
       previewImport,
+      adjustCraft,
       recolorDraft,
       continueSourceInCreation,
       previewImageTrace,
@@ -874,6 +881,7 @@ export function WorkspaceProvider({
       updateSimplifyPreview,
       finishSimplifySession,
       updateAiDraft,
+      suggestCraft,
       listAiModels,
       saveAiProviderConfig,
       newAiSession,
@@ -909,6 +917,7 @@ export function WorkspaceProvider({
       fitObjectToCanvas,
       resetEmbroideryParameters,
       updateThread,
+      recordSewOut,
       assignThread,
       mergeThreads,
       setCanvasSize,
@@ -981,6 +990,7 @@ export function WorkspaceProvider({
       removeImportItem,
       joinImportDraft,
       previewImport,
+      adjustCraft,
       recolorDraft,
       continueSourceInCreation,
       previewImageTrace,
@@ -1025,6 +1035,7 @@ export function WorkspaceProvider({
       updateSimplifyPreview,
       finishSimplifySession,
       updateAiDraft,
+      suggestCraft,
       listAiModels,
       saveAiProviderConfig,
       newAiSession,
@@ -1060,6 +1071,7 @@ export function WorkspaceProvider({
       fitObjectToCanvas,
       resetEmbroideryParameters,
       updateThread,
+      recordSewOut,
       assignThread,
       mergeThreads,
       setCanvasSize,

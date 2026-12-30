@@ -48,7 +48,7 @@ describe('AI creation feedback', () => {
         index, threadColorId, startStitch: index * 2, endStitch: index * 2 + 1, stitchCount: 2,
       })),
     });
-    expect(result).toEqual({ needles: 3, colors: 2 });
+    expect(result).toEqual({ needles: 3, colors: 2, trims: 1, changes: 1 });
   });
 
   it.each([['final', false], ['retry', true]] as const)('preserves %s HTTP errors across Electron IPC', async (flag, retryable) => {

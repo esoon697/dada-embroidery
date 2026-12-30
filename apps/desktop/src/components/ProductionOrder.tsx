@@ -4,6 +4,8 @@ import { computeStitchMetrics, findHoop } from '@aemb/core';
 import { StitchPlanService } from '../application/StitchPlanService';
 import { compareReference } from '../application/DesignReference';
 import { printArtwork } from '../application/PrintArtwork';
+import { latestSample, sewOutSummary, sewOutTarget } from '../application/SewOutService';
+import { deltaE76, measuredHex } from '../application/ThreadChart';
 import { threadName, type ThreadSheet } from '../application/ThreadSheet';
 import { DST_STATUS } from '../application/WorkbenchWorkflow';
 import { formatNumber } from '../lib/format';
@@ -42,7 +44,9 @@ function Spool({ row, fallback = false }: { row: Row; fallback?: boolean }) {
   if (!assignment) return fallback ? <DesignColor row={row}/> : <>—</>;
   return <>
     <strong>{assignment.brand} · {assignment.code}</strong>
-    <ColorLabel color={assignment}/>
+    <ColorLabel color={{ name: assignment.name, hex: measuredHex(assignment) }}/>
+    {assignment.measured && <small>实测批号 {assignment.measured.lot}
+      {!fallback && ' · ΔE76 ' + deltaE76(assignment.designHex, assignment).toFixed(2)}</small>}
   </>;
 }
 
@@ -119,6 +123,7 @@ export function ProductionOrder({ sheet, onBack, notes, onNotes }: Props) {
     colorBlocks: StitchPlanService.effectiveColorBlocks(project),
   }), [project]);
   const metrics = useMemo(() => computeStitchMetrics(final.stitches, final.colorBlocks), [final]);
+  const sample = useMemo(() => latestSample(project, sewOutTarget(project, sheet, metrics)), [project, sheet, metrics]);
   const thumbnail = useMemo(() => printArtwork(project)?.framed ?? final, [project, final]);
   const pending = pendingImports(state).length;
   const hoop = findHoop(project.runtime?.selectedHoopId);
@@ -213,6 +218,8 @@ export function ProductionOrder({ sheet, onBack, notes, onNotes }: Props) {
                 {issue.stitchIndex === undefined ? '' : `第 ${issue.stitchIndex + 1} 针 · `}{issue.detail.replace(/^stitch \d+ · /, '')}
               </p>)}
               {gate.warnings.map((issue, i) => <p key={i}><strong className="order-attention">警告</strong>{issue.detail}</p>)}
+              <p>剪线 {formatNumber(metrics.trimCount)} 次 · 软件估时 {Math.ceil(metrics.estimatedSeconds / 60)} 分钟</p>
+              <p><strong>实物试绣</strong> {sewOutSummary(sample)}</p>
               {checkLines.map(text => <p key={text}><strong className="order-attention">核对</strong>{text}</p>)}
             </section>
             <OrderTables sheet={sheet}/>

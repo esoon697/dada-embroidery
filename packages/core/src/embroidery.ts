@@ -17,7 +17,17 @@ export const DEFAULT_OUTLINE_WIDTH_MM = 2;
 export type UnderlayType = 'none' | 'center' | 'edge' | 'zigzag';
 
 /** Operator-confirmed spool snapshot. Availability is local to the workstation. */
+export type ThreadMeasurement = { l: number; a: number; b: number; lot: string };
+
+export function validMeasurement(m: ThreadMeasurement | undefined): m is ThreadMeasurement {
+  return !!m && Number.isFinite(m.l) && m.l >= 0 && m.l <= 100 &&
+    [m.a, m.b].every(v => Number.isFinite(v) && Math.abs(v) <= 160) &&
+    typeof m.lot === 'string' && m.lot.trim().length > 0 && m.lot.length <= 60 && !/[\x00-\x1f]/.test(m.lot);
+}
+
 export type ThreadAssignment = {
+  /** Optional D65 / 2° measurement of a specific dyed lot. HEX remains the catalogue color. */
+  measured?: ThreadMeasurement;
   brand: string;
   code: string;
   name: string;
@@ -66,6 +76,9 @@ export type EmbroideryParameters = {
   runningStitchLengthMm: number;
   /** Optional fill-direction line origin in mm; changes the fill row phase. */
   directionCenterMm?: Vec2;
+  /** V1 continuous scan bands. Absent for saved legacy plans. */
+  continuousFill?: boolean;
+  flowBendDeg?: number;
 };
 
 export type EmbroideryObject = {
@@ -224,6 +237,8 @@ export const EMBROIDERY_PARAMETER_MATRIX: Record<keyof EmbroideryParameters, Par
   satinLeanDeg: { field: 'satinLeanDeg', effect: 'stitch', summary: 'Slant applied to satin column endpoints.' },
   outlineWidthMm: { field: 'outlineWidthMm', effect: 'stitch', summary: 'Transverse span of zigzag, blanket and stem stitches.' },
   runningStitchLengthMm: { field: 'runningStitchLengthMm', effect: 'stitch', summary: 'Running and underlay stitch step.' },
+  flowBendDeg: { field: 'flowBendDeg', effect: 'stitch', summary: 'Bend continuous fill rows around the local axis.' },
+  continuousFill: { field: 'continuousFill', effect: 'stitch', summary: 'Route adjacent fill rows as bands without crossing holes.' },
   directionCenterMm: { field: 'directionCenterMm', effect: 'stitch', summary: 'Fill scanline phase origin.' },
 };
 
@@ -234,6 +249,12 @@ export function validateParameterSupport(parameters: EmbroideryParameters): Arra
     if (!known.has(key)) {
       issues.push({ field: key, message: `Parameter "${key}" is not supported by the built-in digitizer and was ignored.` });
     }
+  }
+  if (parameters.flowBendDeg !== undefined && !(Number.isFinite(parameters.flowBendDeg) && Math.abs(parameters.flowBendDeg)<=35)) {
+    issues.push({field:'flowBendDeg', message:'flowBendDeg must be between -35 and 35.'});
+  }
+  if (parameters.continuousFill !== undefined && typeof parameters.continuousFill !== 'boolean') {
+    issues.push({ field: 'continuousFill', message: 'continuousFill must be boolean.' });
   }
   if (parameters.outlineWidthMm !== undefined &&
       !(parameters.outlineWidthMm >= 0.4 && parameters.outlineWidthMm <= 8)) {
@@ -293,6 +314,8 @@ export function clampParameters(parameters: EmbroideryParameters): EmbroideryPar
     satinLeanDeg: clamp(parameters.satinLeanDeg ?? 0, -45, 45),
     ...(parameters.outlineWidthMm !== undefined ? { outlineWidthMm: clamp(parameters.outlineWidthMm, 0.4, 8) } : {}),
     runningStitchLengthMm: clamp(parameters.runningStitchLengthMm, 0.8, 6),
+    ...(parameters.flowBendDeg ? {flowBendDeg:clamp(parameters.flowBendDeg,-35,35)} : {}),
+    ...(parameters.continuousFill === true ? { continuousFill: true } : {}),
     ...(parameters.directionCenterMm &&
     Number.isFinite(parameters.directionCenterMm.x) &&
     Number.isFinite(parameters.directionCenterMm.y)

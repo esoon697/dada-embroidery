@@ -626,6 +626,15 @@ export function validateEngineGenerateInput(value: unknown): EngineContractValid
             path: `${path}.parameters.pullCompensationMm`,
           });
         }
+        if (raw.parameters.flowBendDeg !== undefined &&
+            (!isFiniteNumber(raw.parameters.flowBendDeg) || Math.abs(raw.parameters.flowBendDeg)>35)) {
+          issues.push({code:'invalid-parameter', message:'parameters.flowBendDeg must be between -35 and 35.',
+            path:path+'.parameters.flowBendDeg'});
+        }
+        if (raw.parameters.continuousFill !== undefined && typeof raw.parameters.continuousFill !== 'boolean') {
+          issues.push({code:'invalid-parameter', message:'parameters.continuousFill must be boolean.',
+            path:path+'.parameters.continuousFill'});
+        }
         const width = raw.parameters.outlineWidthMm;
         if (width !== undefined && (!isFiniteNumber(width) || width < 0.4 || width > 8)) {
           issues.push({

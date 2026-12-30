@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import {
+  validSewOut,
   clampParameters,
   DEFAULT_PARAMETERS,
   FABRIC_PROFILES,
@@ -155,12 +156,22 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     [commit, ensureEditable, stateRef],
   );
 
+  const recordSewOut = useCallback<WorkspaceActions['recordSewOut']>((row) => {
+    if (!validSewOut(row)) throw new Error('请核对试绣记录。');
+    setState(prev => {
+      const current = prev.project.sewOuts ?? [];
+      if (current.some(item => item.id === row.id)) return prev;
+      return { ...prev, dirty: true, project: { ...prev.project, sewOuts: [...current, row] } };
+    });
+  }, [setState]);
+
   const assignThread = useCallback<WorkspaceActions['assignThread']>((id, spool) => {
     const current = stateRef.current.project.embroidery.threadPalette.find(item => item.id === id);
     if (!current) return;
     // Whitelist the snapshot fields. The UI also knows about local stock availability.
     const next = spool && {
       brand: spool.brand, code: spool.code, name: spool.name, hex: spool.hex, designHex: current.hex,
+      ...(spool.measured ? { measured: { ...spool.measured } } : {}),
     };
     if (JSON.stringify(current.assignment ?? null) === JSON.stringify(next)) return;
     commit(draft => {
@@ -393,6 +404,7 @@ export function useEmbroideryController(ctx: WorkspaceControllerContext) {
     reorderSequence,
     resetEmbroideryParameters,
     updateThread,
+    recordSewOut,
     assignThread,
     mergeThreads,
     setCanvasSize,

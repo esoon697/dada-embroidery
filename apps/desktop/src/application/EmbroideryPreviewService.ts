@@ -51,7 +51,7 @@ export class EmbroideryPreviewService {
       if (outcome.status === 'failed') throw outcome.error;
       if (outcome.status !== 'completed' || !outcome.value) return null;
       const {stitches, colorBlocks, embroidery} = outcome.value;
-      if (!stitches.length) throw new Error('没有生成针迹，请调整尺寸或细节。');
+      if (!stitches.some(s=>s.kind==='normal')) throw new Error('没有生成针迹，请调整尺寸或细节。');
       // Deliberately exclude production state, quality reports and export history.
       return {sourceId: source.id, inputDigest,
         needsReview: handoff.requiresConfirmation || !StitchPlanService.canAutoDigitize(base),

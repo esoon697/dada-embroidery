@@ -22,6 +22,7 @@ const api: HostBridge = {
   },
   ai: {
     config: () => ipcRenderer.invoke('ai:config'),
+    suggestCraft: payload => ipcRenderer.invoke('ai:craft',payload),
     listModels: (payload) => ipcRenderer.invoke('ai:listModels', payload),
     configure: (payload) => ipcRenderer.invoke('ai:configure', payload),
     generate: (payload) => ipcRenderer.invoke('ai:generate', payload),

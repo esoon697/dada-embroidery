@@ -111,6 +111,16 @@ fn generate_object_with_rings(
                 diagnostics.push(diagnostic_for_object("satin-column-wide", warning, object));
             }
         }
+        kind @ ("running" | "bean") if open && object.parameters.continuous_fill => {
+            // Frozen tone trails are separated only at genuine interruptions.
+            // Avoid leaving a long uncut float between disconnected islands.
+            for (index, ring) in rings.iter().enumerate() {
+                if index > 0 { builder.trim(); }
+                let pass = if kind == "running" { running_pass } else { bean_pass };
+                pass(builder, std::slice::from_ref(ring),
+                    object.parameters.running_stitch_length_mm, false, max_stitch, cancel)?;
+            }
+        }
         "running" => {
             running_pass(
                 builder,
@@ -462,10 +472,16 @@ fn generate_production(
     for (index, object) in input.snapshot.objects.iter().enumerate() {
         check_cancel(cancel)?;
         let diagnostic_count = diagnostics.len();
-        let hit = previous.remove(&object.embroidery_object_id)
-            .filter(|(key, _)| key == object);
+        // Preview clones get fresh embroidery ids, while design ids remain
+        // stable. Locally generated points reference the design id only.
+        let hit = previous.remove(&object.design_object_id)
+            .and_then(|(mut key, local)| {
+                key.embroidery_object_id.clone_from(&object.embroidery_object_id);
+                (key == *object).then_some((key, local))
+            });
         let planned = if let Some((_, mut local)) = hit {
             local.input_index = index;
+            local.embroidery_object_id.clone_from(&object.embroidery_object_id);
             reused += 1;
             Some(local)
         } else {
@@ -483,6 +499,17 @@ fn generate_production(
     check_cancel(cancel)?;
     progress(0.72, "planning");
     let order = order_objects(&planned_objects);
+    if order.layer_order_only {
+        diagnostics.push(EngineDiagnostic {
+            code: "layer-order-only".to_string(),
+            severity: "warning".to_string(),
+            message: "图形重叠过多，已按图层顺序制版，请核对换色次数。".to_string(),
+            embroidery_object_id: None,
+            design_object_id: None,
+            stitch_index: None,
+            details: None,
+        });
+    }
 
     progress(0.76, "stitching");
     let mut builder = StitchBuilder::new();
@@ -636,7 +663,7 @@ fn generate_production(
             let cost = local.stitches.len() + object.rings.iter().map(Vec::len).sum::<usize>();
             if eligible && cost <= budget {
                 budget -= cost;
-                cache.entries.insert(object.embroidery_object_id.clone(), (object.clone(), local));
+                cache.entries.insert(object.design_object_id.clone(), (object.clone(), local));
             }
         }
     }
@@ -703,6 +730,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         }
     }
 
@@ -809,6 +838,10 @@ mod tests {
         };
         compare(&job, 0);
         compare(&job, 2);
+        job.snapshot.objects[0].embroidery_object_id = "fresh_preview".into();
+        compare(&job, 2);
+        job.snapshot.objects[0].parameters.flow_bend_deg = 20.;
+        compare(&job, 1);
         job.snapshot.objects[0].parameters.angle_deg = 17.;
         compare(&job, 1);
         job.snapshot.objects[1].rings[0][0][0] += 2.;

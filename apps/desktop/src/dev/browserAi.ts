@@ -1,4 +1,5 @@
 import { AiProviderError, type AiGenerationRequest } from '@aemb/core';
+import { suggestCraft } from '../application/ai/craftProvider';
 import { listAiModels, resolveAiKey } from '../application/ai/modelList';
 import { openAiEndpoint } from '../application/ai/openAiEndpoints';
 import { buildAiProviderStatuses, providerForRequest, type AiProviderCredentials } from '../application/ai/providerFactory';
@@ -34,6 +35,7 @@ export function createBrowserAiSession() {
   }
 
   return {
+    suggestCraft:(request:Parameters<typeof suggestCraft>[0])=>suggestCraft(request,credentials,browserFetch),
     status: () => buildAiProviderStatuses(credentials),
     listModels: async (payload: AiModelListPayload) => {
       const apiKey = resolve(payload);

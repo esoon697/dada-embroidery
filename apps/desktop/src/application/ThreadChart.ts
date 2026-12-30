@@ -1,11 +1,13 @@
-import { hexToRgb, labDistanceSq, rgbToLab } from '@aemb/core';
+import { hexToRgb, labDistanceSq, labToRgb, rgbToHex, rgbToLab, validMeasurement, type ThreadMeasurement } from '@aemb/core';
 
-export type Spool = { brand: string; code: string; name: string; hex: string; inStock: boolean };
-type Column = keyof Spool;
+export type Spool = { brand: string; code: string; name: string; hex: string; inStock: boolean; measured?: ThreadMeasurement };
+type Column = Exclude<keyof Spool, 'measured'> | keyof ThreadMeasurement;
 
 const MAX_SPOOLS = 5000;
 const MAX_CHARS = 2_000_000;
 const columns: Record<Column, string[]> = {
+  l: ['实测l(d65/2°)', 'ld65/2'], a: ['实测a(d65/2°)', 'ad65/2'], b: ['实测b(d65/2°)', 'bd65/2'],
+  lot: ['实测批号', 'measuredlot'],
   brand: ['品牌', '线品牌', '厂牌', '厂商', 'brand', 'manufacturer'],
   code: ['线号', '色号', '编号', 'code', 'number', 'threadcode', 'threadnumber', 'threadno', 'colorcode'],
   name: ['名称', '色名', '颜色名称', '线色名称', 'name', 'colorname', 'colourname', 'threadname'],
@@ -101,7 +103,11 @@ function checked(spool: Spool, line: number, seen: Map<string, number>): Spool {
   const first = seen.get(key);
   if (first) invalid(line, `品牌和线号与第 ${first} 行重复。`);
   seen.set(key, line);
-  return { brand, code, name, hex: '#' + hex, inStock: spool.inStock };
+  const { measured } = spool;
+  if (measured !== undefined && !validMeasurement(measured)) {
+    invalid(line, '请填写实测批号及完整 D65/2° 数值，L 在 0–100 之间，a、b 在 −160 至 160 之间。');
+  }
+  return { brand, code, name, hex: '#' + hex, inStock: spool.inStock, ...(measured ? { measured } : {}) };
 }
 
 // Excel can interpret quoted CSV as formulas or numbers. Use a reversible text
@@ -125,9 +131,13 @@ export function parseThreadChart(text: string): Spool[] {
     if (cells.length > width) invalid(line, '列数超过表头，请检查分隔符和双引号。');
     const read = (key: Column) => {
       const value = cells[indices!.get(key) ?? -1] ?? '';
-      return value.startsWith("'") && needsPrefix(value.slice(1), key === 'code') ? value.slice(1) : value;
+      return value.startsWith("'") && needsPrefix(value.slice(1), key === 'code' || key === 'lot') ? value.slice(1) : value;
     };
+    const number = (s: string) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
+    const measured = [read('lot'), read('l'), read('a'), read('b')].some(Boolean)
+      ? { lot: read('lot'), l: number(read('l')), a: number(read('a')), b: number(read('b')) } : undefined;
     spools.push(checked({
+      measured,
       brand: read('brand'), code: read('code'), name: read('name'), hex: read('hex'),
       inStock: stock(read('inStock'), line),
     }, line, seen));
@@ -136,13 +146,17 @@ export function parseThreadChart(text: string): Spool[] {
   return spools;
 }
 
-export function serializeThreadChart(spools: Spool[]): string {
+export function serializeThreadChart(spools: Spool[], measurements = spools.some(s => s.measured !== undefined)): string {
   const seen = new Map<string, number>();
-  const lines = ['\uFEFF品牌,线号,名称,HEX,库存'];
+  const lines = ['\uFEFF品牌,线号,名称,HEX,库存' +
+    (measurements ? ',实测批号,实测L(D65/2°),实测a(D65/2°),实测b(D65/2°)' : '')];
   for (const spool of spools) {
     const row = checked(spool, lines.length + 1, seen);
-    lines.push([row.brand, row.code, row.name, row.hex, row.inStock ? '有' : '无'].map((value, index) => {
-      const safe = needsPrefix(value, index === 1) ? "'" + value : value;
+    const cells = [row.brand, row.code, row.name, row.hex, row.inStock ? '有' : '无'];
+    const m = row.measured;
+    if (measurements) cells.push(...(m ? [m.lot, String(m.l), String(m.a), String(m.b)] : ['', '', '', '']));
+    lines.push(cells.map((value, index) => {
+      const safe = index < 6 && needsPrefix(value, index === 1 || index === 5) ? "'" + value : value;
       return '"' + safe.replace(/"/g, '""') + '"';
     }).join(','));
   }
@@ -151,6 +165,18 @@ export function serializeThreadChart(spools: Spool[]): string {
 
 // Match the design importer's CIELAB distance. Cache for repeated palette lookups.
 const colors = new WeakMap<Spool, { hex: string; lab: ReturnType<typeof rgbToLab> }>();
+
+export function measuredHex(spool: Pick<Spool, 'hex' | 'measured'>) {
+  return spool.measured ? rgbToHex(labToRgb(spool.measured)).toUpperCase() : spool.hex;
+}
+
+export function sameMeasurement(a?: ThreadMeasurement, b?: ThreadMeasurement) {
+  return a === b || (!!a && !!b && a.l === b.l && a.a === b.a && a.b === b.b && a.lot === b.lot);
+}
+
+export function deltaE76(hex: string, spool: Pick<Spool, 'hex' | 'measured'>) {
+  return Math.sqrt(labDistanceSq(rgbToLab(hexToRgb(hex)), spool.measured ?? rgbToLab(hexToRgb(spool.hex))));
+}
 
 export function nearestSpools(hex: string, spools: Spool[], limit = 3): Spool[] {
   if (!Number.isFinite(limit) || limit < 1) return [];
@@ -161,6 +187,6 @@ export function nearestSpools(hex: string, spools: Spool[], limit = 3): Spool[] 
       color = { hex: spool.hex, lab: rgbToLab(hexToRgb(spool.hex)) };
       colors.set(spool, color);
     }
-    return { spool, distance: labDistanceSq(target, color.lab) };
+    return { spool, distance: labDistanceSq(target, spool.measured ?? color.lab) };
   }).sort((a, b) => a.distance - b.distance).slice(0, Math.floor(limit)).map(entry => entry.spool);
 }

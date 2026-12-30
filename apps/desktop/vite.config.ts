@@ -5,7 +5,9 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { version } from './package.json';
 
 const installer = `release/DaDaStitch-Setup-${version}-x64.exe`;
-const installerPath = path.resolve(__dirname, installer);
+const installerPath = process.env.AEMB_TEST_RELEASE
+  ? path.resolve(process.env.AEMB_TEST_RELEASE, path.basename(installer))
+  : path.resolve(__dirname, installer);
 
 export default defineConfig(({ command, mode }) => {
   const webBuild = mode === 'web';
@@ -16,12 +18,13 @@ export default defineConfig(({ command, mode }) => {
   }
   return {
     base: './',
-    define: { __DESKTOP_INSTALLER__: hasInstaller ? JSON.stringify('./' + installer) : 'undefined' },
+    define: { __BROWSER_HOST__: browser, __DESKTOP_INSTALLER__: hasInstaller ? JSON.stringify('./' + installer) : 'undefined' },
     plugins: [react(), {
       name: 'dadastitch-web',
       transformIndexHtml(html) {
         // The packaged Electron renderer uses IPC and retains the original connect-src.
-        return browser ? html.replace("connect-src 'self'", "connect-src 'self' https: http://localhost:*") : html;
+        return browser ? html.replace("connect-src 'self'", "connect-src 'self' https: http://localhost:*")
+          .replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") : html;
       },
       writeBundle({ dir }) {
         if (!webBuild || !dir) return;

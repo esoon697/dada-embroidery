@@ -24,6 +24,9 @@ const service = createServer(async (req, res) => {
   requests.push({ path: req.url, body, auth: req.headers.authorization === 'Bearer ' + key, type: req.headers['content-type'] });
   res.setHeader('content-type', 'application/json');
   if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-image-1' }] }));
+  if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({choices:[{message:{
+    content:JSON.stringify({scope:'selected',patch:{angleDeg:25,flowBendDeg:20,technique:'tatami'}}),
+  }}]}));
   if (failNextImage) {
     failNextImage = false;
     // Hold one response until its sibling succeeds. No timing assumptions about the renderer.
@@ -147,9 +150,11 @@ app.once('browser-window-created', (_, win) => {
       assert.deepEqual(requests.map(r => r.path), ['/v1/models', '/v1/images/generations', '/v1/images/edits']);
       assert.ok(requests.every(r => r.auth));
       const prompt = JSON.parse(requests[1].body).prompt;
-      assert.ok(prompt.startsWith('红色方块') && prompt.includes('大块纯色') && prompt.includes('不模拟刺绣'));
+      assert.ok(prompt.startsWith('红色方块') && prompt.includes('主体完整'));
+      assert.doesNotMatch(prompt, /平涂|3 至 6|大块纯色|避免渐变|去掉高光/);
       assert.ok(requests[2].body.includes('name="image"') && requests[2].body.includes('换成蓝色'));
-      assert.ok(requests[2].body.includes('不模拟刺绣') && !requests[2].body.includes('红色方块'));
+      assert.ok(requests[2].body.includes('明暗层次') && requests[2].body.includes('自然纹理'));
+      assert.doesNotMatch(requests[2].body.toString(), /红色方块|平涂|3 至 6|大块纯色|避免渐变|去掉高光/);
       console.log('[ok] Electron settings, encrypted key reuse, generation, editing and stitch previews');
       await click('[data-testid=model-setup-dialog] [aria-label=关闭]');
       await waitFor("!document.querySelector('[role=dialog]')");
@@ -225,6 +230,29 @@ app.once('browser-window-created', (_, win) => {
       assert.equal((await draft()).prompt, '暂时只在本机预览');
       assert.equal(requests.length, 6);
       console.log('[ok] Local preview and background removal retain text without calling the configured provider');
+      await click('[data-testid=open-craft]');
+      await waitFor("!!document.querySelector('[data-testid=craft-coverage]')");
+      await button('区域编辑');
+      await waitFor("!!document.querySelector('[data-testid=craft-map] path[data-kind=face]')");
+      await evaluate("document.querySelector('[data-testid=craft-map] path[data-kind=face]').dispatchEvent(new MouseEvent('click',{bubbles:true}));true");
+      await click('.craft-section input[type=checkbox]');
+      await fill('[aria-label=文本模型名]','example-text');
+      await fill('[data-testid=craft-command]','让这里的针向稍微弯一点');
+      await click('[data-testid=craft-parse]');
+      await waitFor("document.querySelector('.craft-proposal')?.innerText.includes('弯曲 20')");
+      assert.equal(requests.length,7);
+      const chat=requests.at(-1);
+      assert.equal(chat.path,'/v1/chat/completions');
+      assert.ok(chat.auth);
+      assert.doesNotMatch(chat.body.toString(), /local.png|base64|data:image|local-only-test-key/);
+      assert.equal(JSON.parse(chat.body).model,'example-text');
+      assert.ok(await evaluate("document.querySelector('[data-testid=craft-undo]').disabled"));
+      await click('[data-testid=craft-apply]');
+      await waitFor("!!document.querySelector('[data-testid=craft-coverage]') && !document.querySelector('[data-testid=craft-undo]').disabled");
+      await click('[data-testid=craft-join]');
+      await waitFor("document.querySelector('[data-testid=workflow-quality]')?.disabled===false");
+      assert.equal(requests.length,7);
+      console.log('[ok] Text-only instruction through desktop IPC, validated proposal, fabric preview and adoption');
       app.exit(0);
     } catch (error) {
       console.error(error);

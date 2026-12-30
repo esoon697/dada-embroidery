@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useWorkspace } from '../state/workspace';
 import { StitchPlanService } from '../application/StitchPlanService';
 import { loadStock } from '../application/LocalStock';
-import { nearestSpools, spoolKey, type Spool } from '../application/ThreadChart';
+import { deltaE76, measuredHex, sameMeasurement, nearestSpools, spoolKey, type Spool } from '../application/ThreadChart';
 import { matchStatus, stockIndex } from '../application/ThreadMatch';
 import { threadName } from '../application/ThreadSheet';
 import { Button } from './Controls';
@@ -93,9 +93,10 @@ export function ThreadMatching({ onBack, fromExport = false }: { onBack: () => v
         </aside>
         <div className="match-content">
           {active && <div className="match-current" aria-live="polite" data-testid="match-current">
-            <Swatch hex={active.assignment?.hex ?? active.thread.hex} />
+            <Swatch hex={active.assignment ? measuredHex(active.assignment) : active.thread.hex} />
             <div>
               <strong>{active.assignment ? [active.assignment.brand, active.assignment.code, active.assignment.name, active.assignment.hex].join(' ') : threadName(active.thread) + ' · ' + active.thread.hex}</strong>
+              {active.assignment?.measured && <div>实测批号 {active.assignment.measured.lot} · ΔE76 {deltaE76(active.thread.hex, active.assignment).toFixed(2)}</div>}
               <div className={active.stockNote ? 'match-warning' : 'match-done'}>{active.stockNote ?? '已确认 · 本机有货'}</div>
             </div>
             {active.thread.assignment && <Button size="sm" variant="ghost" data-testid="match-clear"
@@ -112,15 +113,16 @@ export function ThreadMatching({ onBack, fromExport = false }: { onBack: () => v
                 value={search} onChange={e => { setSearch(e.target.value); setLimit(8); }} />
               <label><input type="checkbox" checked={available} onChange={e => setAvailable(e.target.checked)} /> 仅看有货</label>
             </div>
-            <p className="muted small">按与设计色的接近程度排序，共 {matches.length} 种。请对照实物线卡确认。</p>
+            <p className="muted small">按 ΔE76 从小到大排序，共 {matches.length} 种。无实测值时使用目录色，请核对实物。</p>
             <div className="match-choices">
               {matches.slice(0, limit).map(item => {
                 const chosen = active.assignment && spoolKey(item) === spoolKey(active.assignment)
-                  && active.assignment.hex === item.hex && active.assignment.name === item.name;
+                  && active.assignment.hex === item.hex && active.assignment.name === item.name && sameMeasurement(active.assignment.measured, item.measured);
                 return <div className="match-choice" key={spoolKey(item)}>
-                  <Swatch hex={item.hex} />
+                  <Swatch hex={measuredHex(item)} />
                   <div><strong>{item.brand} · {item.code}</strong> {item.name}
-                    <div className="muted small">{item.hex} {!item.inStock && <span className="match-warning">· 缺货</span>}</div>
+                    <div className="muted small">ΔE76 {deltaE76(active.thread.hex, item).toFixed(2)} · {item.measured
+                      ? '实测批号 ' + item.measured.lot + ' · 近似 ' + measuredHex(item) + ' · ' : ''}目录 {item.hex} {!item.inStock && <span className="match-warning">· 缺货</span>}</div>
                   </div>
                   <Button size="sm" variant={chosen ? 'ghost' : 'secondary'} disabled={!!chosen}
                     data-testid="match-assign" onClick={() => actions.assignThread(active.thread.id, item)}>

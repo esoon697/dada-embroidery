@@ -105,6 +105,12 @@ export type QuantizeOptions = {
   backgroundTolerance?: number;
   /** Ignore this many pixels while training the palette (speed control). */
   sampleStride?: number;
+  /** Upper bound for palette training. Final assignment still visits all pixels. */
+  sampleBudget?: number;
+  /** Vary the sample position in each tile to avoid missing periodic strokes. */
+  stratified?: boolean;
+  /** Keep the palette with the lowest squared Lab error across seeded trials. */
+  attempts?: number;
   /** Maximum k-means iterations. */
   maxIterations?: number;
   /** Seed for deterministic sampling; default 1. */
@@ -135,7 +141,8 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
   const alphaThreshold = options.alphaThreshold ?? 8;
   const removeBackground = options.removeBackground ?? true;
   const backgroundTolerance = options.backgroundTolerance ?? 18;
-  const stride = Math.max(1, Math.floor(options.sampleStride ?? 2));
+  const budget = Math.max(1, options.sampleBudget ?? Infinity);
+  const stride = Math.max(1, Math.floor(options.sampleStride ?? 2), Math.ceil(Math.sqrt(width * height / budget)));
   const maxIterations = Math.max(1, Math.min(50, options.maxIterations ?? 12));
   const random = mulberry32(options.seed ?? 1);
   const totalPixels = width * height;
@@ -152,9 +159,14 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
   };
 
   const samples: Array<{ rgb: Rgb; lab: { l: number; a: number; b: number } }> = [];
-  for (let y = 0; y < height; y += stride) {
-    for (let x = 0; x < width; x += stride) {
-      const pixel = y * width + x;
+  const samplePosition = mulberry32(options.seed ?? 1);
+  for (let y = 0; y < height && samples.length < budget; y += stride) {
+    for (let x = 0; x < width && samples.length < budget; x += stride) {
+      let pixel = y * width + x;
+      if (stride > 1 && options.stratified) {
+        pixel += Math.floor(samplePosition() * Math.min(stride, width - x));
+        pixel += Math.floor(samplePosition() * Math.min(stride, height - y)) * width;
+      }
       const offset = pixel * 4;
       if (isBackground(offset, pixel)) continue;
       const rgb = { r: data[offset] ?? 0, g: data[offset + 1] ?? 0, b: data[offset + 2] ?? 0 };
@@ -162,71 +174,106 @@ export function quantizeImage(image: RgbaImage, options: QuantizeOptions): Quant
     }
   }
 
+  // A sparse drawing can fall entirely between the training grid lines.
+  if (!samples.length && stride > 1 && options.sampleBudget) {
+    for (let i = 0; i < totalPixels && samples.length < budget; i++) {
+      if (isBackground(i * 4, i)) continue;
+      const rgb = {r:data[i*4]!, g:data[i*4+1]!, b:data[i*4+2]!};
+      samples.push({ rgb, lab: rgbToLab(rgb) });
+    }
+  }
   const labels = new Int16Array(totalPixels).fill(-1);
   if (samples.length === 0) {
     return { width, height, labels, palette: [], coverage: [], counts: [], skippedPixels: totalPixels };
   }
 
-  const centers: Array<{ l: number; a: number; b: number }> = [];
-  centers.push(samples[Math.floor(random() * samples.length)]!.lab);
-  while (centers.length < Math.min(maxColors, samples.length)) {
-    const distances = samples.map((sample) => {
-      let best = Infinity;
-      for (const center of centers) {
-        const d = labDistanceSq(sample.lab, center);
-        if (d < best) best = d;
+  function train() {
+    const centers: Array<{ l: number; a: number; b: number }> = [];
+    centers.push(samples[Math.floor(random() * samples.length)]!.lab);
+    // Only the most recently added centre can improve the nearest distance.
+    const distances = new Float64Array(samples.length).fill(Infinity);
+    while (centers.length < Math.min(maxColors, samples.length)) {
+      const center = centers[centers.length - 1]!;
+      let total = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const d = Math.min(distances[i]!, labDistanceSq(samples[i]!.lab, center));
+        distances[i] = d;
+        total += d;
       }
-      return best;
-    });
-    const total = distances.reduce((sum, value) => sum + value, 0);
-    if (total <= 0) break;
-    let threshold = random() * total;
-    let chosen = distances.length - 1;
-    for (let i = 0; i < distances.length; i += 1) {
-      threshold -= distances[i] ?? 0;
-      if (threshold <= 0) {
-        chosen = i;
-        break;
-      }
-    }
-    centers.push(samples[chosen]!.lab);
-  }
-
-  const assignment = new Int16Array(samples.length).fill(0);
-  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
-    let changed = 0;
-    for (let i = 0; i < samples.length; i += 1) {
-      const sample = samples[i]!;
-      let bestIndex = 0;
-      let bestDistance = Infinity;
-      for (let c = 0; c < centers.length; c += 1) {
-        const d = labDistanceSq(sample.lab, centers[c]!);
-        if (d < bestDistance) {
-          bestDistance = d;
-          bestIndex = c;
+      if (total <= 0) break;
+      let threshold = random() * total;
+      let chosen = distances.length - 1;
+      for (let i = 0; i < distances.length; i += 1) {
+        threshold -= distances[i] ?? 0;
+        if (threshold <= 0) {
+          chosen = i;
+          break;
         }
       }
-      if (assignment[i] !== bestIndex) {
-        assignment[i] = bestIndex;
-        changed += 1;
+      centers.push(samples[chosen]!.lab);
+    }
+
+    const assignment = new Int16Array(samples.length).fill(0);
+    for (let iteration = 0; iteration < maxIterations; iteration += 1) {
+      let changed = 0;
+      for (let i = 0; i < samples.length; i += 1) {
+        const sample = samples[i]!;
+        let bestIndex = 0;
+        let bestDistance = Infinity;
+        for (let c = 0; c < centers.length; c += 1) {
+          const d = labDistanceSq(sample.lab, centers[c]!);
+          if (d < bestDistance) {
+            bestDistance = d;
+            bestIndex = c;
+          }
+        }
+        if (assignment[i] !== bestIndex) {
+          assignment[i] = bestIndex;
+          changed += 1;
+        }
+      }
+      const sums = centers.map(() => ({ l: 0, a: 0, b: 0, count: 0 }));
+      for (let i = 0; i < samples.length; i += 1) {
+        const bucket = sums[assignment[i]!]!;
+        const lab = samples[i]!.lab;
+        bucket.l += lab.l;
+        bucket.a += lab.a;
+        bucket.b += lab.b;
+        bucket.count += 1;
+      }
+      for (let c = 0; c < centers.length; c += 1) {
+        const bucket = sums[c]!;
+        if (bucket.count > 0) {
+          centers[c] = { l: bucket.l / bucket.count, a: bucket.a / bucket.count, b: bucket.b / bucket.count };
+        }
+      }
+      if (changed === 0) break;
+    }
+
+    return centers;
+  }
+
+  let centers = train();
+  const attempts = Math.min(4, Math.floor(options.attempts ?? 1));
+  if (attempts > 1 && centers.length === maxColors) {
+    const error = (palette: typeof centers) => {
+      let sum = 0;
+      for (const {lab} of samples) {
+        let best = Infinity;
+        for (const c of palette) best = Math.min(best, labDistanceSq(lab, c));
+        sum += best;
+      }
+      return sum;
+    };
+    let best = error(centers);
+    for (let attempt = 1; attempt < attempts && best > 0; attempt++) {
+      const trial = train();
+      const score = error(trial);
+      if (score < best) {
+        centers = trial;
+        best = score;
       }
     }
-    const sums = centers.map(() => ({ l: 0, a: 0, b: 0, count: 0 }));
-    for (let i = 0; i < samples.length; i += 1) {
-      const bucket = sums[assignment[i]!]!;
-      const lab = samples[i]!.lab;
-      bucket.l += lab.l;
-      bucket.a += lab.a;
-      bucket.b += lab.b;
-      bucket.count += 1;
-    }
-    for (let c = 0; c < centers.length; c += 1) {
-      const bucket = sums[c]!;
-      if (bucket.count > 0) {
-        centers[c] = { l: bucket.l / bucket.count, a: bucket.a / bucket.count, b: bucket.b / bucket.count };
-      }
-    }
-    if (changed === 0) break;
   }
 
   const counts = new Array<number>(centers.length).fill(0);

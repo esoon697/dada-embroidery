@@ -29,11 +29,35 @@ export type Asset = {
 
 export type AssetMetadata = Omit<Asset, 'dataBase64'>;
 
+/** Trace-time process intent. Measurements are in source placement coordinates.
+ * EmbroideryObject remains authoritative after a manual canvas edit. */
+export type RegionEdit = {
+  color?: string;
+  angleDeg?: number;
+  technique?: 'tatami' | 'satin' | 'running' | 'bean';
+  spacingMm?: number;
+  flowBendDeg?: number;
+};
+
+export type RasterRecipe = {
+  edit?: RegionEdit;
+  mode: 'flat' | 'portrait' | 'tone';
+  version: 1 | 2;
+  angleDeg: number;
+  topology?: { face: number; neighbors: number[] };
+  technique?: 'tatami' | 'satin' | 'running' | 'bean';
+  column?: { minWidthMm:number; maxWidthMm:number; center: Vec2[] };
+  spacingMm?: number;
+  flowBendDeg?: number;
+};
+
 export type SourceRef = {
   /** Artwork source that produced this object (stable across re-adoption). */
   artworkSourceId?: string;
   /** Stable region key inside that source, used for re-conversion diffs. */
   regionKey?: string;
+  /** How the source was digitized. Existing artwork without a recipe keeps its original stitch settings. */
+  rasterRecipe?: RasterRecipe;
 } & (
   | { kind: 'svg'; assetId?: string; fileName?: string; element?: string }
   | { kind: 'raster-trace'; assetId: string; paletteIndex: number; clusterColor: string }

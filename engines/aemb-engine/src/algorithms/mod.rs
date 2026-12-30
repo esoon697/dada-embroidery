@@ -4,6 +4,7 @@
 //! sequencing, color changes, trims/stops and plan assembly belong to the
 //! pipeline/facade layer.
 
+mod bands;
 pub mod bean;
 pub mod common;
 pub mod fill;

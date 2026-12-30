@@ -1,6 +1,6 @@
 import type { ImageSourcePayload, ImageTraceOptions, ImportImageResult } from '../shared/contracts';
-import type { ProjectSnapshot } from '@aemb/core';
-import { normalizeTraceOptions } from '../application/DesignImportService';
+import { fnv1a64, type PathObject, type RegionEdit, hexToRgb, labDistanceSq, rgbToLab, type ProjectSnapshot } from '@aemb/core';
+import { normalizeTraceOptions, PHOTO_DETAIL_PRESET } from '../application/DesignImportService';
 import { DEFAULT_TRACE_OPTIONS, type ArtworkCandidate, type ArtworkSource } from './artworkTypes';
 
 export type TraceRequest = {
@@ -9,20 +9,26 @@ export type TraceRequest = {
   widthMm: number;
   heightMm: number;
   reviewOnly?: boolean;
+  autoSetup?: boolean;
 };
 
-export type ImportDraftItem = {
+export type DraftSettings = {
+  traceOptions?: ImageTraceOptions;
+  colorOverrides?: Record<string, string>;
+  draftCanvas?: ProjectSnapshot['design']['canvas'];
+  regions?: Record<string, RegionEdit>;
+};
+
+export type ImportDraftItem = DraftSettings & {
+  past?: DraftSettings[];
+  future?: DraftSettings[];
   id: string;
   fileName: string;
   kind: 'image' | 'svg';
   status: 'ready' | 'processing' | 'cancelled' | 'error' | 'done';
   error?: string;
   source?: ImageSourcePayload;
-  traceOptions?: ImageTraceOptions;
   traceResult?: ImportImageResult;
-  /** Color overrides use unmodified region colors, even after re-tracing. */
-  colorOverrides?: Record<string, string>;
-  draftCanvas?: ProjectSnapshot['design']['canvas'];
   traceRequest?: TraceRequest;
   aiSource?: ArtworkSource;
   svgText?: string;
@@ -109,10 +115,30 @@ export function finishTrace(
   if (!item || item.status !== 'processing' || item.traceRequest?.token !== token) return state;
   if ('error' in outcome) return patchImportItem(state, itemId, { status: 'error', error: outcome.error });
   const { result } = outcome;
-  if (!sameOptions(item.traceOptions, result.options)) {
+  const expected=item.traceRequest.autoSetup && result.analysis?.photoPreset && item.traceOptions
+    ? {...item.traceOptions,...PHOTO_DETAIL_PRESET} : item.traceOptions;
+  if (!sameOptions(expected, result.options)) {
     return patchImportItem(state, itemId, { status: 'error', error: '预览参数已变化，请重新计算。' });
   }
+  // Quantization may shift a colour by a few RGB levels when a resize
+  // crosses a sampling level. Only carry an override to a unique near-match.
+  let colorOverrides = item.colorOverrides;
+  if (colorOverrides) {
+    const colors = [...new Set(result.objects.map(o => o.fillColor.toUpperCase()))];
+    const next = { ...colorOverrides };
+    for (const [from,to] of Object.entries(colorOverrides)) {
+      if (colors.includes(from)) continue;
+      const lab = rgbToLab(hexToRgb(from));
+      const matches = colors.filter(color => labDistanceSq(lab,rgbToLab(hexToRgb(color))) < 9);
+      if (matches.length===1 && !next[matches[0]!]) {
+        delete next[from];
+        next[matches[0]!] = to;
+      }
+    }
+    colorOverrides = next;
+  }
   return patchImportItem(state, itemId, {
+    colorOverrides,
     status: item.traceRequest.reviewOnly ? 'done' : 'ready',
     traceResult: result,
     traceOptions: result.options,
@@ -138,15 +164,75 @@ export function recolorImportItem(state: ImportDraftState, from: string, to: str
   if (!/^#[a-f0-9]{6}$/i.test(to) || (item.colorOverrides?.[key] ?? key).toUpperCase() === to.toUpperCase()) return state;
   return patchImportItem(state, item.id, {
     status: 'ready',
+    ...rememberDraft(item),
     colorOverrides: { ...item.colorOverrides, [key]: to },
   });
 }
 
+// Keep only settings in history. Images, vectors and needle arrays are never
+// copied into an undo step. Geometry keys intentionally reject changed shapes.
+export function draftSettings({traceOptions,colorOverrides,draftCanvas,regions}: ImportDraftItem): DraftSettings {
+  return { traceOptions, colorOverrides, draftCanvas, regions };
+}
+
+export function rememberDraft(item: ImportDraftItem) {
+  return {past:[...(item.past ?? []).slice(-23),draftSettings(item)],future:[]};
+}
+
+const keys = new WeakMap<PathObject,string>();
+export function regionKey(path: PathObject) {
+  let key = keys.get(path);
+  if (!key) {
+    key = fnv1a64(JSON.stringify([path.sourceRef.rasterRecipe?.mode,!!path.openContours,path.rings]));
+    keys.set(path,key);
+  }
+  return key;
+}
+
+export function savedRegionEdits(project:ProjectSnapshot, sourceId:string) {
+  const regions: Record<string,RegionEdit> = {};
+  for (const path of project.design.objects) {
+    if (path.type!=='path' || path.sourceRef.artworkSourceId!==sourceId) continue;
+    const edit = path.sourceRef.rasterRecipe?.edit;
+    if (edit) regions[regionKey(path)]=edit;
+  }
+  return Object.keys(regions).length ? regions : undefined;
+}
+
 export function coloredTrace(item: ImportDraftItem) {
-  const { traceResult, colorOverrides } = item;
-  if (!traceResult || !colorOverrides) return traceResult;
+  const { traceResult, colorOverrides, regions } = item;
+  if (!traceResult || (!colorOverrides && !regions)) return traceResult;
   return { ...traceResult, objects: traceResult.objects.map(object => {
-    const color = colorOverrides[object.fillColor.toUpperCase()];
-    return color ? { ...object, fillColor: color } : object;
+    const color = colorOverrides?.[object.fillColor.toUpperCase()];
+    const edit = regions?.[regionKey(object)];
+    const recipe = object.sourceRef.rasterRecipe;
+    if (!edit || !recipe) return color ? { ...object, fillColor: color } : object;
+    const {color: local, ...settings} = edit;
+    return { ...object, fillColor:local ?? color ?? object.fillColor, sourceRef:{ ...object.sourceRef,
+      rasterRecipe:{ ...recipe, version:2 as const, ...settings, edit } } };
   }) };
+}
+
+export type CraftOperation =
+  | { kind:'edit'; itemId:string; pathId:string; patch:RegionEdit | null }
+  | { kind:'undo' | 'redo' }
+  | { kind:'restore'; settings:DraftSettings };
+
+export function changeDraft(item:ImportDraftItem, op:CraftOperation): Partial<ImportDraftItem> | undefined {
+  if (op.kind==='edit') {
+    const path = item.traceResult?.objects.find(o=>o.id===op.pathId);
+    if (!path?.sourceRef.rasterRecipe || item.id!==op.itemId || item.status!=='ready') return;
+    const regions = {...item.regions};
+    const key = regionKey(path);
+    if (op.patch) regions[key]={...regions[key],...op.patch};
+    else delete regions[key];
+    return { ...rememberDraft(item), regions, status:'ready' };
+  }
+  if (op.kind==='restore') return {...rememberDraft(item), ...op.settings, status:'ready'};
+  const undo=op.kind==='undo';
+  const from=undo?'past':'future', to=undo?'future':'past';
+  const settings=item[from]?.at(-1);
+  if (!settings) return;
+  return {...settings, status:'ready', [from]:item[from]!.slice(0,-1),
+    [to]:[...(item[to]??[]).slice(-23),draftSettings(item)]};
 }

@@ -26,6 +26,7 @@ export class RasterQueue {
 
   run<K extends Kind>(kind: K, payload: Operations[K][0], signal?: AbortSignal): Promise<Operations[K][1]> {
     return new Promise((resolve, reject) => {
+      const queuedAt = performance.now();
       let worker: Worker | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let started = false;
@@ -49,7 +50,14 @@ export class RasterQueue {
         started = true;
         try {
           worker = this.createWorker();
-          worker.onmessage = (event: MessageEvent<RasterReply>) => finish(event.data);
+          const queued = Math.round(performance.now()-queuedAt);
+          worker.onmessage = (event: MessageEvent<RasterReply>) => {
+            const reply=event.data;
+            if ('result' in reply && 'analysis' in reply.result && reply.result.analysis) {
+              reply.result.analysis.timings.queue = queued;
+            }
+            finish(reply);
+          };
           worker.onerror = () => finish({ error: '图片处理线程异常，请重试。' });
           worker.onmessageerror = () => finish({ error: '读取图片处理结果失败，请重试。' });
           timer = setTimeout(() => finish({ error: '图片处理超时，请缩小图片或降低颜色数后重试。' }), this.timeoutMs);

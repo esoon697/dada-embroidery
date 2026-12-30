@@ -86,6 +86,7 @@ export type AiMessage = {
 };
 
 export const DEFAULT_TRACE_OPTIONS: ImageTraceOptions = {
+  mode: 'auto',
   maxColors: 8,
   removeBackground: true,
   backgroundTolerance: 18,

@@ -1,3 +1,4 @@
+import { validSewOut, type SewOut } from './sewOut.js';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import type { DesignDocument } from './design.js';
 import {
@@ -51,6 +52,7 @@ export const PROJECT_ENTRY = {
   aiSessions: 'ai-sessions.json',
   runtime: 'runtime.json',
   versions: 'history/versions.json',
+  sewOuts: 'history/sew-outs.json',
   checksums: 'checksums.json',
   readme: 'README.txt',
   assetsDir: 'assets/',
@@ -153,6 +155,7 @@ export type ProjectSnapshot = {
   stitches: Stitch[];
   colorBlocks: ColorBlock[];
   reports: QualityReportFile[];
+  sewOuts?: readonly SewOut[];
   runtime?: ProjectRuntimeState;
   versions?: ProjectVersion[];
   /** v3: raw machine imports keyed by ImportedMachineDocument.id (never fabricated for v1/v2). */
@@ -169,7 +172,7 @@ export type LoadedProject = {
   project: ProjectSnapshot;
   warnings: ProjectWarning[];
   files: string[];
-  /** Schema version actually read from the package (1 = legacy, 2 = current). */
+  /** Schema version actually read before migration. */
   sourceSchemaVersion?: number;
 };
 
@@ -254,12 +257,17 @@ export function encodeStitchFile(
 }
 
 export function decodeStitchFile(file: StitchFile): { stitches: Stitch[]; colorBlocks: ColorBlock[] } {
-  // Version 1 files used a different kind order (color-change before trim);
-  // tolerate it so legacy .aemb packages keep decoding correctly.
+  // Honor the stored mapping. Never reinterpret an unknown command as a needle drop.
   const kinds = file.kinds && file.kinds.length > 0 ? file.kinds : LEGACY_STITCH_KINDS;
-  const stitches = file.data.map((row) => {
+  const stitches = file.data.map((row, i) => {
+    if (!Array.isArray(row) || !Number.isFinite(row[0]) || !Number.isFinite(row[1])) {
+      throw new Error('stitches.json 第 ' + (i + 1) + ' 条针迹坐标无效。');
+    }
     const [x, y, kindIndex, sourceObjectId, role] = row;
-    const kind = kinds[kindIndex] ?? 'normal';
+    const kind = kinds[kindIndex];
+    if (!Number.isInteger(kindIndex) || !kind || !STITCH_KINDS.includes(kind)) {
+      throw new Error('stitches.json 第 ' + (i + 1) + ' 条针迹指令无效。');
+    }
     const stitch: Stitch = { x: Number(x), y: Number(y), kind };
     if (sourceObjectId) stitch.sourceObjectId = sourceObjectId;
     if (role === 'underlay' || role === 'top') stitch.role = role;
@@ -361,6 +369,10 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
   if (versions.length > 0) {
     files[PROJECT_ENTRY.versions] = strToU8(JSON.stringify(versions, null, 2));
   }
+  if (project.sewOuts?.length) {
+    if (!project.sewOuts.every(validSewOut) || new Set(project.sewOuts.map(row => row.id)).size !== project.sewOuts.length) throw new Error('试绣记录不完整，无法保存。');
+    files[PROJECT_ENTRY.sewOuts] = strToU8(JSON.stringify({ schemaVersion: 1, rows: project.sewOuts }));
+  }
   for (const report of project.reports.slice(-20)) {
     files[`${PROJECT_ENTRY.reportsDir}${report.id}.json`] = strToU8(JSON.stringify(report, null, 2));
   }
@@ -377,6 +389,7 @@ export function buildProjectFiles(project: ProjectSnapshot): Record<string, Uint
       'Raw machine stitches and converted editable objects are separate; a plan whose source is {kind:"machine-document"} uses the original parsed stitch stream directly without digitizing, and raw machine export copies the original bytes when the final stitch document is unedited. Conversion provenance and loss notes live on PathObject.machineConversion.',
       'Manual stitch edits are stored separately from the deterministic base plan: stitch-edits.json holds BaseStitchPlan + StitchEditLayer; stitches.json mirrors the resulting FinalStitchDocument.',
       'AI sessions/candidates are stored in ai-sessions.json; generated images/SVG live in assets/ and are referenced by asset id. API keys are never stored in project files.',
+      'Operator sew-out measurements, if recorded, are stored in history/sew-outs.json separately from software checks.',
       'Stitches are in millimetres with a top-left origin and Y pointing down.',
       'Unknown future schema versions are refused instead of silently converted.',
       'v1/v2 projects are migrated without fabricating raw machine documents that the old package did not contain.',
@@ -757,6 +770,16 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
     }
   }
 
+  const logBytes = unzipped[PROJECT_ENTRY.sewOuts];
+  let sewOuts: SewOut[] | undefined;
+  if (logBytes) {
+    const log = JSON.parse(strFromU8(logBytes));
+    if (log?.schemaVersion !== 1 || !Array.isArray(log.rows) || !log.rows.every(validSewOut) ||
+        new Set(log.rows.map((row: SewOut) => row.id)).size !== log.rows.length) {
+      throw new Error('试绣记录损坏或版本不受支持，请保留原文件并检查备份。');
+    }
+    sewOuts = log.rows;
+  }
   let versions: ProjectVersion[] | undefined;
   const versionBytes = unzipped[PROJECT_ENTRY.versions];
   if (versionBytes) {
@@ -885,6 +908,7 @@ export function decodeProject(bytes: Uint8Array): LoadedProject {
       colorBlocks,
       reports,
       runtime,
+      ...(sewOuts ? { sewOuts } : {}),
       ...(versions && versions.length > 0 ? { versions } : {}),
       ...(machineDocuments ? { machineDocuments } : {}),
       ...(stitchEditing ? { stitchEditing } : {}),

@@ -1,6 +1,7 @@
 import {
   createEmbroideryObject,
   createPathObject,
+  objectArea,
   suggestStitchType,
   type DesignObject,
   type EmbroideryObject,
@@ -84,21 +85,6 @@ function perimeterOf(rings: Vec2[][]): number {
   return total;
 }
 
-function areaOf(rings: Vec2[][]): number {
-  let area = 0;
-  for (const ring of rings) {
-    let sum = 0;
-    for (let index = 0; index < ring.length; index += 1) {
-      const a = ring[index];
-      const b = ring[(index + 1) % ring.length];
-      if (!a || !b) continue;
-      sum += a.x * b.y - b.x * a.y;
-    }
-    area += Math.abs(sum) / 2;
-  }
-  return area;
-}
-
 function boundsOf(rings: Vec2[][]): { width: number; height: number } {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -130,7 +116,7 @@ function buildObject(
     sourceRef: { kind: 'manual', tool: 'starter-sample' },
     zOrder,
   });
-  const area = areaOf(rings);
+  const area = objectArea(design);
   const perimeter = perimeterOf(rings);
   const bounds = boundsOf(rings);
   const suggestion = suggestStitchType({
@@ -188,7 +174,7 @@ export function embroideryForObjects(
   const created: EmbroideryObject[] = [];
   let sequence = nextSequenceStart;
   for (const object of objects) {
-    const area = areaOf(object.rings);
+    const area = objectArea(object);
     const perimeter = perimeterOf(object.rings);
     const bounds = boundsOf(object.rings);
     const suggestion = suggestStitchType({
@@ -200,10 +186,24 @@ export function embroideryForObjects(
     const thread = nearestThreadId(object.fillColor, palette);
     // Imported machine runs are open polylines: sew them as running stitches
     // following the source path instead of closing them into a fill outline.
-    const stitchType = object.openContours ? 'running' : suggestion.stitchType;
-    const parameters = object.openContours
-      ? { underlay: 'none' as const, pullCompensationMm: 0, runningStitchLengthMm: 0.8 }
+    const recipe = object.sourceRef.rasterRecipe;
+    const stitchType = object.openContours ? (recipe?.technique==='bean' ? 'bean' : 'running') :
+      recipe?.technique ?? (recipe?.mode === 'portrait' ? 'tatami' : suggestion.stitchType);
+    const parameters: Partial<EmbroideryParameters> = object.openContours
+      ? { underlay: 'none', pullCompensationMm: 0, runningStitchLengthMm: recipe?.mode==='tone' ? 2.4 : 0.8 }
       : {};
+    if (recipe && (recipe.version===2 || stitchType==='tatami' || stitchType==='fill' || object.openContours)) {
+      // Neighbouring photos share boundaries. Compensation and edge underlay
+      // on every island would embroider the same contour repeatedly.
+      Object.assign(parameters, {continuousFill:true, underlay:'none', pullCompensationMm:0,
+        angleDeg:recipe.angleDeg, minStitchLengthMm:0.3});
+      if (recipe.spacingMm) {
+        if (stitchType==='satin') parameters.satinSpacingMm=recipe.spacingMm;
+        else if (stitchType==='running' || stitchType==='bean') parameters.runningStitchLengthMm=recipe.spacingMm;
+        else parameters.densityMm=recipe.spacingMm;
+      }
+      if (recipe.flowBendDeg && stitchType==='tatami') parameters.flowBendDeg=recipe.flowBendDeg;
+    }
     created.push(createEmbroideryObject(object.id, thread, stitchType, sequence, parameters));
     sequence += 1;
   }

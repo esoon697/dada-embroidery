@@ -12,3 +12,5 @@ engines/*/target/
 .electron-smoke/
 *.log
 vite-dev*.log
+# Local photo benchmarks include original image assets in .aemb files.
+/local-samples/

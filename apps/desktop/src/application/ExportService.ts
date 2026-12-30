@@ -4,6 +4,7 @@ import {
   fnv1a64,
   formatDstVerificationLines,
   newId,
+  verifyDstPath,
   verifyDstRoundTrip,
   type ExportReadiness,
   type ExportRecord,
@@ -69,15 +70,16 @@ export type ExportServiceOptions = {
   encode?: typeof encodeDst;
 };
 
-function checkTrialBytes(plan: StitchPlanMeta, bytes: Uint8Array, stitches: readonly Stitch[], verification: string[]) {
-  if (plan.engine.id !== trialEngine.id) return;
-  const problems = verifyTrialPath(bytes, stitches);
+function checkExportPath(plan: StitchPlanMeta, bytes: Uint8Array, stitches: readonly Stitch[], verification: string[]) {
+  const trial = plan.engine.id === trialEngine.id;
+  const problems = trial ? verifyTrialPath(bytes, stitches) : verifyDstPath(bytes, stitches);
+  const scope = trial ? '样片' : '整版';
   if (problems.length) {
-    const error = new Error('样片 DST 路径回读失败：' + problems.join('；'));
+    const error = new Error(scope + ' DST 路径回读失败：' + problems.join('；'));
     error.name = 'ExportVerificationError';
     throw error;
   }
-  verification.push('样片逐针位置和指令顺序回读通过');
+  verification.push(scope + '逐针位置和指令顺序回读通过');
 }
 
 function sanitizeName(value: string | undefined, fallback: string): string {
@@ -380,7 +382,7 @@ export class ExportService {
       error.name = 'ExportVerificationError';
       throw error;
     }
-    checkTrialBytes(plan, prepared.bytes, stitches, prepared.verification);
+    checkExportPath(plan, prepared.bytes, stitches, prepared.verification);
     if (!this.options.download) throw new Error('未提供下载端口，无法在内存中完成浏览器导出。');
     const fileName = `${sanitizeName(request.suggestedName ?? request.project.manifest.name, 'embroidery')}.dst`;
     const filePath = await this.options.download.download(fileName, 'application/octet-stream', prepared.bytes);
@@ -452,7 +454,7 @@ export class ExportService {
         (error as Error & { verification?: string[] }).verification = verification;
         throw error;
       }
-      checkTrialBytes(plan, readBack, stitches, verification);
+      checkExportPath(plan, readBack, stitches, verification);
     });
     const record = StitchPlanService.createExportRecord({
       id: this.nextId(),

@@ -179,6 +179,14 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
           });
         }
         const { parameters } = object;
+        if (parameters.continuousFill || parameters.flowBendDeg) {
+          issues.push({
+            code: 'unsupported-parameter',
+            severity: 'error',
+            message: 'Continuous fill requires the Rust engine (native or WebAssembly).',
+            objectId: object.id,
+          });
+        }
         if (parameters.densityMm < capabilities.minDensityMm || parameters.densityMm > capabilities.maxDensityMm) {
           issues.push({
             code: 'unsupported-density',

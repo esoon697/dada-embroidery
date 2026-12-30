@@ -88,6 +88,23 @@ pub fn satin_rings(
     if length <= 0.0 {
         return Ok(());
     }
+    // A continuous column has two rails, sampled at the midpoint of
+    // each station interval. Use the same verified turns as continuous
+    // fill, but sew the full rail-to-rail width up to the machine limit.
+    if parameters.continuous_fill && parameters.satin_lean_deg.unwrap_or(0.0) == 0.0 {
+        let column: Vec<Vec<Point>> = rotated.iter().map(|ring|
+            ring.iter().map(|p| Point::new(p.y,p.x)).collect()).collect();
+        let count = (length*2.0/spacing).ceil().max(2.0) as usize;
+        let pitch = length/count as f64;
+        if bounds.height() > 12.0 {
+            warnings.push("Satin column envelope exceeds 12 mm; check the axis or use tatami.".into());
+        }
+        return super::bands::sew_bands(
+            builder, &column, bounds.min_x + pitch*0.5, count, pitch, max_stitch, max_stitch, 0.0,
+            true, &super::bands::Field::default(),
+            |p| unrotate(Point::new(p.y,p.x), angle, center), cancel,
+        );
+    }
     let tan_lean = aemb_geometry::js_math::tan_deg(parameters.satin_lean_deg.unwrap_or(0.0));
     let raw_station_count = (length / spacing).ceil().max(2.0);
     let station_count = if raw_station_count.is_finite() {
@@ -207,6 +224,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         }
     }
 
@@ -217,6 +236,32 @@ mod tests {
             Point::new(x + w, y + h),
             Point::new(x, y + h),
         ]]
+    }
+
+    #[test]
+    fn continuous_column_uses_alternating_rails_and_respects_a_small_counter() {
+        let mut p = params();
+        p.continuous_fill = true;
+        p.satin_spacing_mm = 0.4;
+        let mut rings = rectangle(2.,2.,32.,4.);
+        rings.extend(rectangle(14.,3.,1.,2.));
+        let mut builder = StitchBuilder::new();
+        builder.set_thread("test");
+        satin_rings(&mut builder,&rings,&p,&AtomicBool::new(false),&mut Vec::new()).unwrap();
+        let rows = builder.into_raw_stitches();
+        let mut diagonals=0;
+        for pair in rows.windows(2) {
+            let (a,b)=(&pair[0],&pair[1]);
+            if b.kind != StitchKind::Normal { continue; }
+            if (a.y-b.y).abs()>3.8 && (a.x-b.x).abs()>0.15 { diagonals+=1; }
+            for n in 0..=50 {
+                let t=n as f64/50.0;
+                let x=a.x+(b.x-a.x)*t;
+                let y=a.y+(b.y-a.y)*t;
+                assert!(!(x>14. && x<15. && y>3. && y<5.));
+            }
+        }
+        assert!(diagonals>140);
     }
 
     #[test]

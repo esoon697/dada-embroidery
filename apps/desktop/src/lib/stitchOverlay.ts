@@ -133,8 +133,11 @@ export function createOverlayRenderer(project: ProjectSnapshot, style: StitchVis
       const length = Math.hypot(dx, dy);
       if (length <= 0.02) continue;
       const index = blockByStitch[i]!;
-      if (lastBlock !== index) {
-        const color = colors[index] ?? fallbackColor;
+      // A trim can create thousands of same-thread blocks on a photograph.
+      // Batch their disconnected M/L pairs for drawing only. The line view,
+      // timeline boundaries, machine commands and spool changes stay intact.
+      const color = colors[index] ?? fallbackColor;
+      if (lastBlock !== index && (style !== 'thread' || blocks.at(-1)?.color !== color)) {
         blocks.push({ minX: from.x, minY: from.y, maxX: from.x, maxY: from.y,
           complete: end === total || end === start + CHUNK, key: 'stitch-' + start + '-' + i, color,
           shadow: mixHex(color, '#1e1810', 0.52), highlight: mixHex(color, '#ffffff', 0.32 + (1 - luminance(color)) * 0.12),

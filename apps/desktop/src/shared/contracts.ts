@@ -104,6 +104,8 @@ export type PickedDesignFile =
   | { kind: 'embroidery'; fileName: string; format: EmbroideryFileFormat; dataBase64: string };
 
 export type TraceImagePayload = {
+  /** Only a first, unconfigured import can request a photo-specific preset. */
+  autoSetup?: boolean;
   source: ImageSourcePayload;
   canvasWidthMm: number;
   canvasHeightMm: number;
@@ -136,6 +138,14 @@ export type ImportImageResult = {
   palette: string[];
   croppedWidthPx: number;
   croppedHeightPx: number;
+  analysis?: {
+    photoPreset?: boolean;
+    mode: 'portrait' | 'tone' | 'flat' | 'legacy';
+    width: number;
+    height: number;
+    merged: number;
+    timings: Record<string, number>;
+  };
   options: ImageTraceOptions;
 };
 
@@ -349,6 +359,7 @@ export type AembApi = {
   ai: {
     /** Legacy SVG candidate API kept for compatibility; new UI uses generate/configure/config. */
     config(): Promise<AiProviderConfigStatus>;
+    suggestCraft?(request: import('../application/CraftAssistant').CraftRequest): Promise<import('../application/CraftAssistant').CraftProposal>;
     listModels(payload: AiModelListPayload): Promise<string[]>;
     configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
     clearSession?(): Promise<AiProviderConfigStatus>;

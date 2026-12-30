@@ -8,6 +8,7 @@
 
 ```powershell
 npm ci
+rustup target add wasm32-unknown-unknown
 npm run build:engine
 npm run typecheck
 npm test
@@ -29,6 +30,54 @@ npm run smoke:desktop
 AI 桌面回归使用全新配置和仅监听本机的模拟服务。覆盖有无模型时的本地预览、获取模型、密钥加密保存与复用、文字生成、修图、切换对话和部分失败后的单张重试。模拟服务故意让同批中的一张返回 HTTP 500，脚本核对重试时的图片、描述、模型、数量与尺寸，并确认预览和下一轮输入保持不变。
 
 首页回归覆盖保存后从最近作品重开、缩略图加载失败、文件丢失和单行列表。使用 10 条模拟记录，在多种窗口尺寸下核对首页仅展示前三条且无需滚动。检查左侧抽屉的完整记录、按名称筛选、无匹配提示、清空筛选、移除后首页补位和 Esc 关闭后的焦点恢复。
+
+### 照片制版回归
+
+- `npm test` 覆盖成对共边、画框四角、三岔与孔洞、缎面判定、默认照片预设重放、改区后重新配对、锁定、撤销、项目重开、可见覆盖面积和模型提案校验。`npm run test:engine` 包括弯曲针行跨孔检查、缎面交替轨道和缓存冷、热结果一致性。
+- `node scripts/bench-photo.mjs --stress` 额外核对两种弯曲方向、窄柱、高频纹理和一万独立对象。变体文件中可设置第一轮推荐项 `{"first":{"mode":"auto","autoSetup":true}}`，或 `{"field":{"mode":"portrait","bend":15}}` 强制所有闭合面试用弯曲参数。后者供压力测试，建议生产时仅在合适局部设置。
+- 桌面构建后运行 `node scripts/run-electron.mjs scripts/ai-electron-smoke.cjs`，本机回环模拟服务将核对图片请求与文本制版提案分流、试算和最终采用。脚本使用临时用户目录与测试密钥。
+
+先构建原生与 Wasm 引擎。在仓库根目录运行以下命令。`--stress` 额外检查水平和斜向针路绕孔、密集纹理自动降复杂度和一万个独立对象。未提供图片时无需 Windows 图像解码器。
+
+```powershell
+npm run build:engine
+npm run build:wasm
+node scripts/bench-photo.mjs --stress
+```
+
+使用本机有权处理的 PNG 照片。下例在 Windows 上新建独立输出目录，生成可打开的项目、质检记录、通过阻断检查的 DST 和按计划针段绘制的 PNG。请用新目录避免覆盖。项目嵌有原图，不要将私有样片提交到仓库或放入发布目录。
+
+```powershell
+$photo = (Resolve-Path .\local-samples\input.png).Path
+$out = Join-Path 'local-samples' ('trial-' + [guid]::NewGuid().ToString('N'))
+'{"auto":{"mode":"auto","thinLinesToStitches":false},"rich":{"mode":"tone","maxColors":16,"detail":95,"ignoreSpecksMm":0.5}}' |
+  Set-Content -Encoding utf8 local-samples/variants.json
+node scripts/bench-photo.mjs $photo $out local-samples/variants.json --stress
+./scripts/render-photo.ps1 $out
+```
+
+在 Windows 上运行 `npm run smoke:ui` 会编译 Wasm 并启动本地开发服务器。已有网页构建时运行 `node scripts/ui-smoke.mjs --built` 可检查实际发布文件。可选环境变量 `AEMB_SMOKE_PHOTO` 指向 10 MB 以内、可识别为照片的 PNG。仅脚本自行启动的本机服务执行此项，测试拦截图片生成请求，核对自动试算、选区和本地指令、撤销重做、A/B 对照与恢复、连续色调、细节对照、采用及质检。截图在 `.smoke/`，可能含原图。指定外部 URL 时跳过该项。
+
+### 生产验证与实物试绣
+
+参阅[生产验证与候选发布](生产验证与候选发布.md)。下列命令在仓库根目录执行，需要上文的原生、Wasm 与桌面构建。生成和渲染均只写新文件，重复执行请更换输出目录。渲染脚本和下列桌面测试使用 Windows。
+
+```powershell
+$runId = [guid]::NewGuid().ToString('N')
+$root = (New-Item -ItemType Directory -Force -Path 'local-samples').FullName
+$kit = Join-Path $root "validation-$runId"
+$handoff = Join-Path $root "sew-out-$runId"
+node scripts/bench-photo.mjs --stress --large
+npm run verify:production -- $kit
+./scripts/render-photo.ps1 $kit
+node scripts/pack-production-kit.mjs $kit $handoff
+node scripts/run-electron.mjs scripts/production-electron-smoke.cjs $kit
+```
+
+- `--large` 为 4096 × 3072、6000 × 4000、8000 × 8000 三组内存像素。每组三次，核对 DST 字节可复现、生成了落针、无软件阻断项且单次在 45 秒内。真实浏览器的 2400 万像素 JPEG 另由 `node scripts/ui-smoke.mjs --built` 检查。每次耗时受设备和负载影响。
+- 使用同一照片及同一变体定义时，在变体文件后追加上一轮的结果目录。脚本会比较每份旧工程的绣版号与重编码 DST，若有同名旧 DST 还会比较原始字节。输出的换线单会标注只含一次普通落针的连续段数量。运行 `./scripts/render-photo.ps1 $out` 后可用 `node scripts/photo-review.mjs $out auto rich legacy` 生成本地 `review.html`，勾选“标出单针段”核对针号和坐标。按需替换为本次输出中实际存在的方案名。需要重新评审针路的改动请单独输出，对照原基准分析，避免直接覆盖基准。
+- `verify:production` 默认使用 `golden/compatibility` 中三个历史写入器样本。可在 `$kit` 后追加一个或多个只读测试目录，逐个核对目录顶层的 .aemb 与可选同名 .dst。输出目录中的 `validation.json` 保存源文件与副本摘要。工具检查已支持的数据结构，不能保证未识别的第三方扩展无损迁移。
+- 五份试片均以固定 DST、针数、绣版号和剪换线次数回归，并验证区域完整性、针长、单针段及整版回读。试绣包仅包含五套合成样片、测色模板、使用说明和校验清单。Electron 测试在临时副本上填写虚拟数据，不能用作生产凭据。
 
 ### Windows 打包
 

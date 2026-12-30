@@ -1,6 +1,6 @@
 {
   "name": "@aemb/desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "DaDaStitch desktop shell",
   "author": "DaDaStitch",
@@ -20,7 +20,7 @@
     "package:win": "electron-builder --win"
   },
   "dependencies": {
-    "@aemb/core": "0.3.0",
+    "@aemb/core": "0.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

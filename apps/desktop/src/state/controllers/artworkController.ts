@@ -21,6 +21,7 @@ import { normalizeTraceOptions } from '../../application/DesignImportService';
 import { switchAiSession } from '../aiDraftSlice';
 import { buildStarterObjects } from '../../lib/starter';
 import {
+  changeDraft, rememberDraft, savedRegionEdits, type CraftOperation,
   coloredTrace,
   canJoinDraft,
   createImportDraftItem,
@@ -481,14 +482,14 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
   );
 
   const traceImportItem = useCallback(
-    (itemId: string, source: ImportDraftItem['source'], raw: ImageTraceOptions, delay = 0, size?: import('@aemb/core').CanvasSettings, reviewOnly = false): void => {
+    (itemId: string, source: ImportDraftItem['source'], raw: ImageTraceOptions, delay = 0, size?: import('@aemb/core').CanvasSettings, reviewOnly = false, autoSetup = false): void => {
       if (!source) return;
       cancelImport(itemId);
       const token = ++importJobCounter.current;
       const options = normalizeTraceOptions(raw);
       const project = stateRef.current.project;
       const { widthMm, heightMm } = project.design.canvas;
-      const traceRequest = { token, projectId: project.manifest.id, widthMm, heightMm, reviewOnly };
+      const traceRequest = { token, projectId: project.manifest.id, widthMm, heightMm, reviewOnly, autoSetup };
       const previous = stateRef.current.importDraft.items.find(item => item.id === itemId);
       const draftCanvas = project.design.objects.length || project.stitches.length ? undefined : size ?? previous?.draftCanvas;
       const area = draftCanvas ?? project.design.canvas;
@@ -506,7 +507,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         if (job.signal.aborted) return;
         try {
           const result = await ports.design.traceImage(
-            { source, canvasWidthMm: area.widthMm, canvasHeightMm: area.heightMm, options }, job.signal,
+            { source, canvasWidthMm: area.widthMm, canvasHeightMm: area.heightMm, options, ...(autoSetup?{autoSetup}:{}) }, job.signal,
           );
           if (job.signal.aborted) return;
           setState(prev => ({ ...prev, importDraft: finishTrace(prev.importDraft, itemId, token, { result }) }));
@@ -536,6 +537,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         sourceId: source.id, adopted: !!source.adopted,
       }),
       colorOverrides: prior?.colorOverrides,
+      regions:prior?.regions ?? savedRegionEdits(current.project,source.id),
       aiSource: source.kind === 'ai' ? source : undefined,
     };
     setState(prev => ({
@@ -544,7 +546,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
       shell: { ...prev.shell, screen: 'workbench', creationOpen: true, creationModule: inAi ? 'ai' : 'import', overlay: null },
     }));
     // Opening a saved AI version for preview must not offer a fresh adoption.
-    traceImportItem(id, source.image, options, 0, undefined, inAi && !!source.adopted);
+    traceImportItem(id, source.image, options, 0, undefined, inAi && !!source.adopted, !prior && !source.adopted);
   }, [setState, stateRef, traceImportItem]);
 
   const stageLocalBitmap = useCallback((image: NonNullable<ImportDraftItem['source']>, inAi = false) => {
@@ -631,10 +633,26 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
       const item = current.importDraft.items.find((entry) => entry.id === activeId);
       if (!item || item.kind !== 'image' || !item.source) return;
       const nextOptions: ImageTraceOptions = { ...(item.traceOptions ?? DEFAULT_TRACE_OPTIONS), ...patch };
+      if (item.status!=='processing') {
+        setState(prev=>({...prev,importDraft:patchImportItem(prev.importDraft,item.id,rememberDraft(item))}));
+      }
       traceImportItem(item.id, item.source, nextOptions, 240, size);
     },
-    [stateRef, traceImportItem],
+    [stateRef, setState, traceImportItem],
   );
+
+  const adjustCraft = useCallback((op:CraftOperation) => {
+    const current=stateRef.current;
+    const item=current.importDraft.items.find(o=>o.id===current.importDraft.activeId);
+    if (!item?.source || item.kind!=='image' || item.status==='processing') return;
+    const patch=changeDraft(item,op);
+    if (!patch) return;
+    const next={...item,...patch};
+    setState(prev=>({...prev,importDraft:patchImportItem(prev.importDraft,item.id,patch)}));
+    if (!item.traceResult || next.traceOptions!==item.traceOptions || next.draftCanvas!==item.draftCanvas) {
+      traceImportItem(item.id,item.source,next.traceOptions??DEFAULT_TRACE_OPTIONS,0,next.draftCanvas??current.project.design.canvas);
+    }
+  },[stateRef,setState,traceImportItem]);
 
   const selectImportItem = useCallback((itemId: string) => {
     setState((prev) => ({ ...prev, importDraft: { ...prev.importDraft, activeId: itemId } }));
@@ -1169,6 +1187,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
     removeImportItem,
     joinImportDraft,
     previewImport,
+    adjustCraft,
     recolorDraft,
     continueSourceInCreation,
     previewImageTrace,

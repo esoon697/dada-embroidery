@@ -2,11 +2,11 @@ import { objectArea, type DesignDocument } from './design.js';
 import { DEFAULT_OUTLINE_WIDTH_MM, STITCH_TYPES, type EmbroideryDocument } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { computeStatistics } from './stitch.js';
-import { encodeDst, parseDstHeader, verifyDstRoundTrip } from './dst.js';
+import { encodeDst, parseDstHeader, verifyDstPath, verifyDstRoundTrip } from './dst.js';
 import { fnv1a64, newId } from './ids.js';
 import { pointInRings, ringsPerimeter } from './geometry.js';
 import { mmToDst, type Vec2 } from './units.js';
-import { computeStitchMetrics } from './metrics.js';
+import { computeStitchMetrics, trimsOutlastSewing } from './metrics.js';
 import type { HoopProfile } from './hoop.js';
 
 export type QualityStatus = 'pass' | 'warn' | 'fail' | 'info';
@@ -265,11 +265,13 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   });
 
   const jumpRuns = countJumpRuns(stitches);
+  const fragmented = trimsOutlastSewing(unified) && design.objects.some(o => o.sourceRef.rasterRecipe);
   checks.push({
     id: 'trim-coverage',
     label: '跳针/剪线检查',
-    status: jumpRuns.longestWithoutTrim > 40 ? 'warn' : 'pass',
-    detail: `共 ${jumpRuns.runs} 段跳针，最长未剪线 ${jumpRuns.longestWithoutTrim} 针`,
+    status: fragmented || jumpRuns.longestWithoutTrim > 40 ? 'warn' : 'pass',
+    detail: `共 ${jumpRuns.runs} 段跳针，最长未剪线 ${jumpRuns.longestWithoutTrim} 针` +
+      (fragmented ? `。${stats.trim} 次剪线预计比缝制更耗时，建议减少颜色或细节后重新试算。` : ''),
     metrics: { runs: jumpRuns.runs, longestWithoutTrim: jumpRuns.longestWithoutTrim, trims: stats.trim },
   });
 
@@ -350,6 +352,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
 
   // Stitch containment: points outside the source outline beyond pull compensation tolerance.
   let outsideStitchCount = 0;
+  const openIndex = new Map<string, ReturnType<typeof indexOpenPaths>>();
   const containmentLocations: QualityLocation[] = [];
   for (let i = 0; i < stitches.length; i += 1) {
     const stitch = stitches[i]!;
@@ -365,7 +368,17 @@ export function runQualityChecks(input: QualityInput): QualityReport {
         object.stitchType === 'stem' || object.stitchType === 'zigzag' ? width / 2 : 0;
       const pull = source.openContours ? 0 : object.parameters.pullCompensationMm;
       const tolerance = Math.max(0.6, pull + 0.35) + extension;
-      const distance = pointToRingsDistance(point, source.rings, source.openContours);
+      let distance: number;
+      if (source.openContours && source.rings.length > 32) {
+        let index = openIndex.get(source.id);
+        if (!index) {
+          index = indexOpenPaths(source.rings);
+          openIndex.set(source.id, index);
+        }
+        distance = index(point,tolerance);
+      } else {
+        distance = pointToRingsDistance(point, source.rings, source.openContours);
+      }
       if (distance > tolerance) {
         outsideStitchCount += 1;
         if (containmentLocations.length < 8) {
@@ -444,10 +457,18 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     perObject.set(stitch.sourceObjectId, bucket);
   }
   const coverageIssues: QualityLocation[] = [];
+  let toneLayers = 0;
+  let assessed = 0;
   for (const object of embroidery.objects) {
+    const source = designById.get(object.designObjectId);
+    if (source?.type === 'path' && source.openContours && source.sourceRef.rasterRecipe?.mode === 'tone') {
+      toneLayers++;
+      continue;
+    }
     if (object.stitchType !== 'fill' && object.stitchType !== 'tatami' && object.stitchType !== 'satin') continue;
     const statsForShape = shapeStats.get(object.designObjectId);
     if (!statsForShape || statsForShape.area < 0.5) continue;
+    assessed++;
     const bucket = perObject.get(object.designObjectId) ?? { normal: 0, length: 0 };
     const spacing =
       object.stitchType === 'satin' ? object.parameters.satinSpacingMm : object.parameters.densityMm;
@@ -459,14 +480,16 @@ export function runQualityChecks(input: QualityInput): QualityReport {
       });
     }
   }
+  const toneOnly = toneLayers > 0 && !assessed;
+  const areaReport = toneOnly ? '' : coverageIssues.length === 0
+    ? '填充/榻榻米/缎面对象的面线覆盖估算充分'
+    : `${coverageIssues.length} 个对象的面线覆盖估算不足（低于面积/针距估算的 45%）`;
   checks.push({
     id: 'coverage',
     label: '覆盖充分性检查',
-    status: coverageIssues.length === 0 ? 'pass' : 'warn',
-    detail:
-      coverageIssues.length === 0
-        ? '填充/榻榻米/缎面对象的面线覆盖估算充分'
-        : `${coverageIssues.length} 个对象的面线覆盖估算不足（低于面积/针距估算的 45%）`,
+    status: toneOnly ? 'info' : coverageIssues.length === 0 ? 'pass' : 'warn',
+    detail: toneLayers ? areaReport + (areaReport ? '。' : '') +
+      `${toneLayers} 个连续色调层使用开放针路，未估算面积覆盖。请局部试绣检查露底。` : areaReport,
     ...(coverageIssues.length > 0 ? { locations: coverageIssues.slice(0, 8) } : {}),
   });
 
@@ -668,13 +691,15 @@ export function runQualityChecks(input: QualityInput): QualityReport {
           }
         }
       }
-      const verification = verifyDstRoundTrip(bytes, stitches);
+      const counts = verifyDstRoundTrip(bytes, stitches);
+      const problems = counts.ok ? verifyDstPath(bytes, stitches) : counts.problems;
+      const verification = { ...counts, problems, ok: counts.ok && !problems.length };
       checks.push({
         id: 'dst-roundtrip',
         label: 'DST 回读校验',
         status: verification.ok ? 'pass' : 'fail',
         detail: verification.ok
-          ? `导出 ${bytes.length} 字节；回读 ${verification.decoded.normal} 针、${verification.decoded.trim} 次剪线、${verification.decoded.colorChanges} 次换色、${verification.decoded.stops} 次停机，与源一致`
+          ? `导出 ${bytes.length} 字节；回读 ${verification.decoded.normal} 针、${verification.decoded.trim} 次剪线、${verification.decoded.colorChanges} 次换色、${verification.decoded.stops} 次停机，逐针位置和指令顺序一致`
           : `DST 回读存在 ${verification.problems.length} 项差异：${verification.problems[0] ?? '未知差异'}`,
         metrics: {
           bytes: bytes.length,
@@ -766,6 +791,30 @@ function pointSegmentDistance(point: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
 }
 
+// Search the Y strips intersecting the tolerance disk, then filter on X.
+// Distances beyond tolerance are only used to report the offending stitch.
+function indexOpenPaths(rings: Vec2[][]) {
+  const bins = new Map<number, [Vec2, Vec2][]>();
+  const long: [Vec2,Vec2][] = [];
+  for (const ring of rings) for (let i=0; i<Math.max(1,ring.length-1) && ring.length; i++) {
+    const a=ring[i]!, b=ring[i+1] ?? a;
+    const min=Math.floor(Math.min(a.y,b.y)), max=Math.floor(Math.max(a.y,b.y));
+    if (max-min>32) {long.push([a,b]);continue;}
+    for(let y=min;y<=max;y++) {
+      const bucket=bins.get(y) ?? [];
+      bucket.push([a,b]);
+      bins.set(y,bucket);
+    }
+  }
+  return (p:Vec2, tolerance:number) => {
+    const hit = ([a,b]:[Vec2,Vec2]) => Math.min(a.x,b.x)<=p.x+tolerance && Math.max(a.x,b.x)>=p.x-tolerance &&
+      pointSegmentDistance(p,a,b)<=tolerance;
+    for(let y=Math.floor(p.y-tolerance);y<=p.y+tolerance;y++) if (bins.get(y)?.some(hit)) return 0;
+    if (long.some(hit)) return 0;
+    return pointToRingsDistance(p,rings,true);
+  };
+}
+
 function pointToRingsDistance(point: Vec2, rings: readonly (readonly Vec2[])[], open = false): number {
   let best = Number.POSITIVE_INFINITY;
   for (const ring of rings) {
@@ -791,13 +840,10 @@ function countJumpRuns(stitches: readonly Stitch[]): { runs: number; longestWith
   let longest = 0;
   for (const stitch of stitches) {
     if (stitch.kind === 'jump') {
+      // Most jumps end with the first normal stitch, not a trailing trim.
+      if (jumps === 0) runs += 1;
       jumps += 1;
-    } else if (stitch.kind === 'trim' || stitch.kind === 'color-change') {
-      if (jumps > 0) {
-        runs += 1;
-        jumps = 0;
-      }
-    } else if (stitch.kind === 'normal') {
+    } else {
       jumps = 0;
     }
     longest = Math.max(longest, jumps);

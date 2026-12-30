@@ -97,3 +97,9 @@
   .stock-form { grid-template-columns: minmax(128px,1fr) 1fr 1fr; }
   .stock-row { gap: 5px; padding-inline: 5px; }
 }
+
+.stock-measure { grid-column: 1 / -1; order: 1; }
+.stock-measure summary { cursor: pointer; color: var(--text-dim); }
+.stock-measure p { font-size: 12px; margin: 8px 0; }
+.stock-measure > div { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 10px; }
+.stock-row code small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

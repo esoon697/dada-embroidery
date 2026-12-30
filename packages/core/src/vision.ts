@@ -19,6 +19,12 @@ export type RegionLabeling = {
   componentIds: Int32Array;
 };
 
+export class RegionLimitError extends Error {
+  constructor() {
+    super('图案碎片过多，请降低细节或颜色数，或改用连续色调。');
+  }
+}
+
 export type LabelOptions = {
   /** Components smaller than this many pixels are discarded. */
   minAreaPx: number;
@@ -27,6 +33,7 @@ export type LabelOptions = {
   onSmallSpan?: () => void;
   /** Fill holes smaller than this many pixels (0 disables). */
   fillHolesBelowPx?: number;
+  maxComponents?: number;
 };
 
 /**
@@ -80,6 +87,9 @@ export function labelRegions(image: QuantizedImage, options: LabelOptions): Regi
       for (let i = 0; i < queueSize; i++) componentIds[queue[i]!] = -2;
       continue;
     }
+    if (components.length >= (options.maxComponents ?? Infinity)) {
+      throw new RegionLimitError();
+    }
     components.push({
       id: componentId,
       paletteIndex,
@@ -95,7 +105,7 @@ export function labelRegions(image: QuantizedImage, options: LabelOptions): Regi
  * direction, keyed by vertex index. At a diagonal contact within one connected
  * component, turn left to separate the two background faces (e.g. tiny holes).
  */
-export function traceComponentLoops(labeling: RegionLabeling, component: RegionComponent): Vec2[][] {
+export function traceComponentLoops(labeling: RegionLabeling, component: RegionComponent, junction?: (vertex:number)=>boolean): Vec2[][] {
   const { width, height, componentIds } = labeling;
   const { minX, minY, maxX, maxY } = component.bbox;
   const stride = width + 1;
@@ -131,7 +141,7 @@ export function traceComponentLoops(labeling: RegionLabeling, component: RegionC
         if (v !== start && !mask) break;
         const left = (dir + 3) % 4;
         const next = v === start ? initial : (mask & (1 << left)) ? left : 31 - Math.clz32(mask);
-        if (next !== dir) loop.push({ x: v % stride, y: Math.floor(v / stride) });
+        if (next !== dir || junction?.(v)) loop.push({ x: v % stride, y: Math.floor(v / stride) });
         dir = next;
       } while (v !== start);
       if (v === start && loop.length >= 3) {
@@ -205,11 +215,96 @@ function hasContacts(rings: Vec2[][]): boolean {
   return false;
 }
 
+// Build a planar subdivision. Split both owners at every junction, including
+// a third region meeting the middle of a straight edge and diagonal contacts.
+// A chain is identified by its first directed grid edge in either orientation.
+function partition(labels: RegionLabeling, tolerance: number) {
+  const { width, height, componentIds } = labels;
+  const stride = width + 1;
+  const vertex = (p: Vec2) => p.y * stride + p.x;
+  const cell = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height
+    ? -1 : componentIds[y * width + x]!;
+  const junction = (v: number) => {
+    const x = v % stride, y = Math.floor(v / stride);
+    if ((x===0 || x===width) && (y===0 || y===height)) return true;
+    const a = cell(x-1,y-1), b = cell(x,y-1), c = cell(x,y), d = cell(x-1,y);
+    return +(a !== b) + +(b !== c) + +(c !== d) + +(d !== a) >= 3;
+  };
+  type Chain = { raw: Vec2[]; points: Vec2[]; owners: number[] };
+  type Half = { chain: Chain; reverse: boolean };
+  type Face = { paths: Half[][]; loops: Vec2[][]; neighbors: Set<number> };
+  const faces = new Map<number, Face>();
+  const lookup = new Map<number, Half>();
+  const key = (a: Vec2, b: Vec2) => 4 * vertex(a) + (a.x < b.x ? 0 : a.y < b.y ? 1 : a.x > b.x ? 2 : 3);
+  const split = (loop: Vec2[], owner: number) => {
+    let first = loop.findIndex(p => junction(vertex(p)));
+    // Isolated cycles have no junction. Both windings start at the same corner.
+    if (first < 0) first = loop.reduce((i, p, j) => vertex(p) < vertex(loop[i]!) ? j : i, 0);
+    const parts: Half[] = [];
+    let raw = [loop[first]!];
+    for (let i=1; i<=loop.length; i++) {
+      const p = loop[(i+first)%loop.length]!;
+      raw.push(p);
+      if (i !== loop.length && !junction(vertex(p))) continue;
+      const start = key(raw[0]!,raw[1]!);
+      let half = lookup.get(start);
+      if (!half) {
+        const closed = vertex(raw[0]!) === vertex(p);
+        const points = closed ? [...simplifyLoop(raw.slice(0,-1), tolerance), p]
+          : simplifyPolyline(raw,tolerance);
+        const chain: Chain = { raw, points, owners: [] };
+        half = { chain, reverse:false };
+        lookup.set(start, half);
+        lookup.set(key(p,raw[raw.length-2]!), { chain, reverse:true });
+      }
+      half.chain.owners.push(owner);
+      parts.push(half);
+      raw = [p];
+    }
+    return parts;
+  };
+  for (const component of labels.components) {
+    const loops = traceComponentLoops(labels,component,junction);
+    const outer = loops.findIndex(loop => ringSignedArea(loop)>0);
+    if (outer < 0) continue;
+    if (outer > 0) loops.unshift(...loops.splice(outer,1));
+    faces.set(component.id, { paths: loops.map(loop => split(loop,component.id)), loops, neighbors:new Set() });
+  }
+  const assemble = (parts: Half[], exact=false) => parts.flatMap(({chain,reverse}) => {
+    const pts = exact ? chain.raw : chain.points;
+    return reverse ? pts.slice(1).reverse() : pts.slice(0,-1);
+  });
+  // A rollback must affect both owners. Recheck affected neighbors only.
+  const queue = new Set(faces.keys());
+  for (const id of queue) {
+    queue.delete(id);
+    const face = faces.get(id)!;
+    const loops = face.paths.map(path => assemble(path));
+    let changed = false;
+    for (const path of face.paths) for (const {chain} of path) {
+      if (chain.raw.length !== chain.points.length) changed = true;
+      for (const other of chain.owners) if (other !== id) face.neighbors.add(other);
+    }
+    if (changed && (loops.some((loop,i) => {
+      const ratio = ringSignedArea(loop) / ringSignedArea(assemble(face.paths[i]!,true));
+      return loop.length < 3 || !(ratio >= 0.88 && ratio <= 1.12);
+    }) || hasContacts(loops))) {
+      for (const path of face.paths) for (const {chain} of path) {
+        if (chain.points.length === chain.raw.length) continue;
+        chain.points = chain.raw;
+        for (const owner of chain.owners) queue.add(owner);
+      }
+    } else face.loops = loops;
+  }
+  return faces;
+}
+
 export type TracedRegion = {
   paletteIndex: number;
   colorHex: string;
   ringsMm: Vec2[][];
   areaPx: number;
+  topology?: { face: number; neighbors: number[] };
 };
 
 export type TraceImageOptions = {
@@ -222,6 +317,8 @@ export type TraceImageOptions = {
   onSmallSpan?: () => void;
   /** Simplification tolerance in source pixels. */
   simplifyTolerancePx?: number;
+  sharedBoundaries?: boolean;
+  maxComponents?: number;
   /** Ignore palette entries by index (e.g. faint background clusters). */
   ignorePaletteIndices?: number[];
 };
@@ -229,24 +326,27 @@ export type TraceImageOptions = {
 export function traceRegions(image: QuantizedImage, options: TraceImageOptions): TracedRegion[] {
   const labeling = labelRegions(image, {
     minAreaPx: options.minAreaPx,
+    maxComponents: options.maxComponents,
     minSpanPx: (options.minSpanMm ?? 0) / options.mmPerPixel - 1e-9,
     onSmallSpan: options.onSmallSpan,
   });
   const ignore = new Set(options.ignorePaletteIndices ?? []);
   const tolerance = options.simplifyTolerancePx ?? 0.8;
+  const shared = options.sharedBoundaries ? partition(labeling, tolerance) : undefined;
   const regions: TracedRegion[] = [];
   for (const component of labeling.components) {
     if (ignore.has(component.paletteIndex)) continue;
     const color = image.palette[component.paletteIndex];
     if (!color) continue;
-    const loops = traceComponentLoops(labeling, component);
+    const face = shared?.get(component.id);
+    const loops = face?.loops ?? traceComponentLoops(labeling, component);
     if (loops.length === 0) continue;
     // A single 4-connected component has one outer boundary. Its other
     // faces are holes, including ones whose first corner touches the exterior.
     const outer = loops.findIndex(loop => ringSignedArea(loop) > 0);
     if (outer < 0) continue;
     if (outer !== 0) loops.unshift(...loops.splice(outer, 1));
-    const simplified = loops.map(loop => simplifyLoop(loop, tolerance));
+    const simplified = face ? loops : loops.map(loop => simplifyLoop(loop, tolerance));
     const changed = simplified.some((ring, i) => ring !== loops[i]);
     const safe = changed && hasContacts(simplified) ? loops : simplified;
     const ringsMm = safe.map(ring => ring.map(point => ({
@@ -258,6 +358,7 @@ export function traceRegions(image: QuantizedImage, options: TraceImageOptions):
       colorHex: rgbToHex(color),
       ringsMm,
       areaPx: component.pixelCount,
+      ...(face ? { topology: { face: component.id, neighbors: [...face.neighbors].sort((a,b)=>a-b) } } : {}),
     });
   }
   regions.sort((a, b) => b.areaPx - a.areaPx);

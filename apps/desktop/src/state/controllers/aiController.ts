@@ -55,6 +55,12 @@ export type AiControllerDeps = {
 const LOCAL_PROVIDER_ID = 'local';
 const LOCAL_BG_MODEL_ID = 'local-bg-v1';
 
+// Preserve the edited backdrop or existing cutout when starting a new trial.
+function initialImageOptions(candidate: AiCandidate, options = DEFAULT_TRACE_OPTIONS) {
+  return candidate.baseAssetId || candidate.requestSnapshot.baseAssetId
+    ? { ...options, removeBackground: false } : options;
+}
+
 function liveSourceForAdoptedCandidate(
   project: ProjectSnapshot,
   sourceRecord: { id: string; name: string },
@@ -127,7 +133,7 @@ function liveSourceForAdoptedCandidate(
       widthPx: asset.widthPx,
       heightPx: asset.heightPx,
     },
-    traceOptions: DEFAULT_TRACE_OPTIONS,
+    traceOptions: initialImageOptions(candidate),
     candidate: null,
     adopted: null,
     prompt: candidate.requestSnapshot.instruction ?? candidate.prompt,
@@ -216,6 +222,10 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
     }));
   }, [setState]);
 
+  const suggestCraft = useCallback(async (request:import('../../application/CraftAssistant').CraftRequest) => {
+    if (!ports.ai.suggestCraft) throw new Error('当前版本未接入文本服务。');
+    return ports.ai.suggestCraft(request);
+  },[ports]);
   const listAiModels = useCallback((payload: AiModelListPayload) => ports.ai.listModels(payload), [ports]);
 
   const saveAiProviderConfig = useCallback(async (payload: AiConfigurePayload | null, listed = false) => {
@@ -601,7 +611,8 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
         source.createdAt = previous?.createdAt ?? record?.createdAt ?? source.createdAt;
         source.sourceRevisionId = previous?.sourceRevisionId ?? source.sourceRevisionId;
         if (source.image) {
-          source.traceOptions = previous?.traceOptions ?? current.aiDraft.traceOptions;
+          source.traceOptions = previous?.traceOptions ?? record?.traceOptions ??
+            initialImageOptions(original, current.aiDraft.traceOptions);
           openImageDraft(source, previewOnly);
         } else if (!previewOnly) {
           handoff(source);
@@ -792,6 +803,7 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
   return {
     refreshAiConfig,
     updateAiDraft,
+    suggestCraft,
     listAiModels,
     saveAiProviderConfig,
     newAiSession,

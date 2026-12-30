@@ -5,7 +5,12 @@ import {
   nearestPecThreadHex,
   nextZOrder,
   objectBounds,
+  ringsArea, ringsPerimeter, suggestStitchType,
   rasterToObjects,
+  tracePhoto,
+  RegionLimitError,
+  looksPhotographic,
+  fitImageToCanvas,
   rgbToHex,
   type AiDesignProvider,
   type AiDesignRequest,
@@ -58,6 +63,15 @@ export function normalizeTraceOptions(raw: Partial<ImageTraceOptions> | undefine
   const source = raw ?? {};
   const crop = (source.crop ?? { x: 0, y: 0, width: 1, height: 1 }) as Partial<ImageCrop>;
   return {
+    mode: source.mode === 'portrait' || source.mode === 'tone' || source.mode === 'flat' || source.mode === 'legacy'
+      ? source.mode : 'auto',
+    ...(source.angleDeg !== undefined ? { angleDeg: clampNumber(source.angleDeg, 0, 0, 179) } : {}),
+    ...(Array.isArray(source.strokes) && source.strokes.length ? {
+      strokes: source.strokes.slice(-128).filter(s => s && ['protect','restore','erase'].includes(s.tool) && Array.isArray(s.points))
+        .map(s => ({ tool: s.tool, radius: clampNumber(s.radius, 0.02, 0.001, 0.3),
+          points: s.points.slice(0, 1024).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))
+            .map(p => ({x: clampNumber(p.x, 0, 0, 1), y: clampNumber(p.y, 0, 0, 1)})) })),
+    } : {}),
     maxColors: Math.round(clampNumber(source.maxColors, 8, 2, 16)),
     removeBackground: source.removeBackground !== false,
     backgroundTolerance: clampNumber(source.backgroundTolerance, 18, 0, 120),
@@ -86,13 +100,75 @@ export function importSvgDesign(payload: ImportSvgPayload): ImportSvgResult {
   return { objects: imported.objects, warnings: imported.warnings };
 }
 
+// Size the working crop in millimetres before requesting a CPU pixel buffer.
+// Retain the native asset and the original crop dimensions for future edits.
+export function traceFrame(payload: TraceImagePayload, sourceWidth: number, sourceHeight: number) {
+  const options = normalizeTraceOptions(payload.options);
+  const {crop} = options;
+  const x = Math.min(sourceWidth-1, Math.round(crop.x*sourceWidth));
+  const y = Math.min(sourceHeight-1, Math.round(crop.y*sourceHeight));
+  const width = Math.min(sourceWidth-x, Math.max(1,Math.round(crop.width*sourceWidth)));
+  const height = Math.min(sourceHeight-y, Math.max(1,Math.round(crop.height*sourceHeight)));
+  const {mmPerPixel} = fitImageToCanvas(width,height,payload.canvasWidthMm,payload.canvasHeightMm,options.marginMm);
+  // Discrete levels avoid retraining a different palette for tiny size edits.
+  const longest = Math.max(width,height);
+  // The first automatic photo preset and a later explicit replay must
+  // decode exactly the same working pixels, including at a size boundary.
+  const detail=options.detail??80;
+  const targetPx = longest * mmPerPixel * options.scalePercent/100 * (4 + (detail>=80 ? 100 : detail)*0.025);
+  const requested = Math.ceil(targetPx/256)*256/longest;
+  const factor = Math.min(1, Math.sqrt(1_500_000/(width*height)), 2400/Math.max(width,height),
+    options.mode==='legacy' ? 1 : requested);
+  return {x,y,width,height,sourceWidth,sourceHeight,
+    workWidth:Math.max(1,Math.floor(width*factor)),workHeight:Math.max(1,Math.floor(height*factor))};
+}
+
+function sampleCrop(source:RgbaImage, frame:ReturnType<typeof traceFrame>):RgbaImage {
+  const {workWidth:width,workHeight:height} = frame;
+  if (width===source.width && height===source.height) return source;
+  const data = new Uint8ClampedArray(width*height*4);
+  for (let y=0;y<height;y++) {
+    const row=(frame.y+Math.floor((y+0.5)*frame.height/height))*source.width;
+    for (let x=0;x<width;x++) {
+      const i=4*(row+frame.x+Math.floor((x+0.5)*frame.width/width));
+      data.set(source.data.subarray(i,i+4),4*(y*width+x));
+    }
+  }
+  return {width,height,data};
+}
+
+export const PHOTO_DETAIL_PRESET = {mode:'tone',maxColors:16,detail:95,ignoreSpecksMm:0.5,thinLinesToStitches:true} as const;
+
+// Allow automatic tonal layering only on sufficiently large, richly shaded
+// images. A screentone, sparse logo or pure noise should stay on its own path.
+function richContinuousPhoto({width,height,data}:RgbaImage) {
+  if (Math.min(width,height)<224) return false;
+  const bins=new Set<number>();
+  let total=0, soft=0, hard=0;
+  const stride=Math.max(1,Math.floor(Math.sqrt(width*height/16000)));
+  for (let y=1;y<height;y+=stride) for (let x=1;x<width;x+=stride) {
+    const p=(y*width+x)*4;
+    if (data[p+3]!<128 || data[p-1]!<128) continue;
+    const r=data[p]!,g=data[p+1]!,b=data[p+2]!;
+    bins.add((r>>3)*1024+(g>>3)*32+(b>>3));
+    const diff=(i:number)=>data[i+3]!<128 ? 0 : Math.abs(r-data[i]!)+Math.abs(g-data[i+1]!)+Math.abs(b-data[i+2]!);
+    const delta=Math.max(diff(p-4),diff(p-4*width));
+    if (delta>=2 && delta<65) soft++;
+    if (delta>=100) hard++;
+    total++;
+  }
+  return bins.size>=135 && soft>total*0.25 && hard<total*0.18;
+}
+
 /** Pure raster-trace composition shared by Electron and browser hosts. */
 export function traceRasterImage(input: {
   payload: TraceImagePayload;
   raster: RgbaImage;
+  workingCrop?: boolean;
   widthPx: number;
   heightPx: number;
 }): ImportImageResult {
+  const started = performance.now();
   const { payload, raster, widthPx, heightPx } = input;
   const source = payload?.source;
   validateImageSource(source);
@@ -111,9 +187,52 @@ export function traceRasterImage(input: {
     heightPx,
     fileName: source.fileName,
   });
+  const frame = traceFrame(payload,widthPx,heightPx);
+  const work = input.workingCrop ? raster : sampleCrop(raster,frame);
+  if (work.width !== frame.workWidth || work.height !== frame.workHeight) throw new Error('工作图尺寸与裁剪设置不匹配。');
+  let mode = !options.mode || options.mode==='auto'
+    ? (options.strokes?.length || looksPhotographic(work) ? 'portrait' : 'flat') : options.mode;
+  const croppedWidthPx=frame.width, croppedHeightPx=frame.height;
+  const physicalSpan=fitImageToCanvas(work.width,work.height,payload.canvasWidthMm,payload.canvasHeightMm,
+    options.marginMm).mmPerPixel*Math.max(work.width,work.height)*options.scalePercent/100;
+  const photoPreset=payload.autoSetup===true && options.mode==='auto' && mode==='portrait' &&
+    options.maxColors===8 && options.detail===80 && options.ignoreSpecksMm===1 && !options.thinLinesToStitches &&
+    !options.strokes?.length && options.angleDeg===undefined && physicalSpan>=85 && physicalSpan<=200 && richContinuousPhoto(work);
+  if (photoPreset) {
+    mode='tone';
+    Object.assign(options,PHOTO_DETAIL_PRESET);
+  }
+  const report = (timings: Record<string,number>, merged=0) => ({
+    ...(photoPreset ? {photoPreset:true}:{}),
+    mode, merged, width:work.width, height:work.height,
+    timings: {...timings, total:Math.round(performance.now()-started)},
+  });
+  const canvasWidthMm=Math.max(20, Number(payload.canvasWidthMm)||120);
+  const canvasHeightMm=Math.max(20, Number(payload.canvasHeightMm)||120);
+  if (mode==='portrait' || mode==='tone') {
+    const input = {frame, source:work, options, assetId:asset.id, canvasWidthMm, canvasHeightMm};
+    let photo;
+    try {
+      photo = tracePhoto({...input, mode});
+    } catch (error) {
+      // Only automatic selection can change technique. A manual selection
+      // must either produce that technique or explain why it could not.
+      if (!(error instanceof RegionLimitError) || options.mode !== 'auto' || mode !== 'portrait') throw error;
+      mode = 'tone';
+      photo = tracePhoto({...input, mode});
+      photo.warnings.unshift('图像纹理复杂，自动改用连续色调（实验）。请核对细节和剪线次数。');
+    }
+    const {objects,warnings}=photo;
+    if (photoPreset) warnings.unshift('识别到丰富明暗，首次试算使用 16 色连续色调。需要逐区编辑或减少剪线，可切换结构照片。');
+    if (options.useBrotherColors) for (const o of objects) o.fillColor=nearestPecThreadHex(o.fillColor);
+    return {objects,warnings,assetId:asset.id,widthPx,heightPx,asset,options,croppedWidthPx,croppedHeightPx,
+      palette:[...new Set(objects.map(o=>o.fillColor))], analysis:report(photo.timings,photo.merged)};
+  }
   const ignoreSpecks = options.ignoreSpecksMm ?? 1;
   let filteredSpecks = 0;
-  const traced = rasterToObjects(raster, {
+  const traced = rasterToObjects(work, {
+    maxComponents: 12000,
+    sharedBoundaries:mode==='flat',
     minSpanMm: ignoreSpecks,
     onSmallSpan: () => { filteredSpecks++; },
     assetId: asset.id,
@@ -123,10 +242,11 @@ export function traceRasterImage(input: {
     colorNames: index => '区域 ' + (index + 1),
     marginMm: options.marginMm,
     scalePercent: options.scalePercent,
-    crop: options.crop,
     ...(options.thinLinesToStitches ? { minAreaPx: 1 } : {}),
     simplifyTolerancePx: 0.15 + ((100 - (options.detail ?? 80)) / 100) * 2.1,
     quantize: {
+      sampleBudget: 96000,
+      stratified: mode === 'flat',
       removeBackground: options.removeBackground,
       backgroundTolerance: options.backgroundTolerance,
     },
@@ -138,6 +258,16 @@ export function traceRasterImage(input: {
     return [message];
   });
   let objects = traced.objects;
+  if (mode==='flat') {
+    objects.forEach((o,i)=>{
+      const bounds=objectBounds(o);
+      const widthMm=bounds.maxX-bounds.minX, heightMm=bounds.maxY-bounds.minY;
+      const {stitchType}=suggestStitchType({widthMm,heightMm,areaMm2:ringsArea(o.rings),perimeterMm:ringsPerimeter(o.rings)});
+      const technique=stitchType==='running'||stitchType==='satin'?stitchType:'tatami';
+      o.sourceRef.rasterRecipe={mode,angleDeg:options.angleDeg ?? (technique==='satin'?(heightMm>widthMm?90:0):45),
+        technique,version:2,topology:traced.regions[i]?.topology};
+    });
+  }
   if (ignoreSpecks > 0) {
     // Simplification can shrink a bounding box below the cutoff.
     const kept = objects.filter((object) => {
@@ -161,8 +291,8 @@ export function traceRasterImage(input: {
     heightPx,
     asset,
     palette: traced.quantized.palette.map((color) => rgbToHex(color)),
-    croppedWidthPx: traced.quantized.width,
-    croppedHeightPx: traced.quantized.height,
+    croppedWidthPx, croppedHeightPx,
+    analysis: report({}),
     options,
   };
 }

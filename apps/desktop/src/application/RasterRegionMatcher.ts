@@ -6,7 +6,7 @@ function describe(path: PathObject) {
     path,
     bounds: objectBounds(path),
     color: (ref.kind === 'raster-trace' ? ref.clusterColor : path.fillColor).toLowerCase(),
-    shape: JSON.stringify(path.rings),
+    shape: JSON.stringify([!!path.openContours,path.rings]),
   };
 }
 
@@ -57,12 +57,15 @@ export function matchRasterRegions(previous: PathObject[], next: PathObject[]): 
       taken.add(bucket[0]!.path);
     }
   }
-  const remaining = old.filter(region => !taken.has(region.path));
+  // An open line or multi-row tone layer has no polygon interior.
+  const remaining = old.filter(region => !taken.has(region.path) && !region.path.openContours)
+    .sort((a,b)=>a.bounds.minX-b.bounds.minX);
   const degree = new Map<Region, number>();
   const pairs: [Region, Region][] = [];
   for (const region of incoming) {
-    if (matches.has(region.path)) continue;
+    if (matches.has(region.path) || region.path.openContours) continue;
     for (const prior of remaining) {
+      if (prior.bounds.minX>=region.bounds.maxX) break;
       const score = overlap(prior, region);
       // Include weaker overlaps as evidence of possible splits or merges.
       if (score < 0.12) continue;

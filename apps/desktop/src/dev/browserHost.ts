@@ -6,11 +6,10 @@
  * in a plain browser so the UI can be exercised without a packaged Electron shell.
  *
  * It is only installed when `window.aemb` is missing and is never part of the
- * production Electron path. This dev-only host uses the legacy TypeScript core
- * digitizer for browser preview; the packaged product always uses the Rust
- * sidecar engine. Persistence is limited to browser local storage (with explicit
- * quota errors).
+ * production Electron path. The browser runs the same Rust engine in a
+ * terminable WebAssembly worker. Persistence uses browser local storage.
  */
+import { browserCapabilities, browserDigitize } from './browserEngine';
 import { version as appVersion } from '../../package.json';
 import type {
   HostBridge,
@@ -34,7 +33,6 @@ import type {
   SimplifyPreviewResult,
 } from '../shared/contracts';
 import {
-  BuiltinDigitizerAdapter,
   buildNameBatchZip,
   createEmptyProject,
   detectDesignFile,
@@ -56,7 +54,6 @@ import {
   type AiValidationResult,
   type ColorBlock,
   type DesignDocument,
-  type DigitizeRequest,
   type EmbroideryDocument,
   type ProjectSnapshot,
   type RgbaImage,
@@ -101,7 +98,6 @@ async function recoveryArchive(project: ProjectSnapshot, task: RecoveryTask): Pr
     worker?.terminate();
   }
 }
-const engine = new BuiltinDigitizerAdapter();
 const progressListeners = new Set<(value: number) => void>();
 let activeController: AbortController | null = null;
 
@@ -366,7 +362,7 @@ const api: HostBridge = {
         desktopInstaller: typeof __DESKTOP_INSTALLER__ === 'string' ? __DESKTOP_INSTALLER__ : undefined,
         aiConfigured: !!image,
         aiModel: image?.modelId ?? null,
-        engine: engine.getCapabilities(),
+        engine: await browserCapabilities(),
       };
     },
     closeWindow: async () => {
@@ -520,6 +516,7 @@ const api: HostBridge = {
         defaultModelId: hasReal ? status.defaultModelId : 'fixture-v1',
       };
     },
+    suggestCraft: browserAi.suggestCraft,
     listModels: browserAi.listModels,
     configure: async payload => {
       browserAi.configure(payload);
@@ -568,56 +565,30 @@ const api: HostBridge = {
     },
   },
   engine: {
-    capabilities: async () => engine.getCapabilities(),
+    capabilities: browserCapabilities,
     digitize: async (payload): Promise<DigitizeResponse> => {
-      const request: DigitizeRequest = {
-        design: payload.design,
-        embroidery: structuredClone(payload.embroidery),
-        objectIds: payload.objectIds,
-      };
-      const validation = engine.validateInput(request);
-      if (!validation.ok) {
-        const message = validation.issues
-          .filter((issue) => issue.severity === 'error')
-          .map((issue) => issue.message)
-          .join(' ');
-        throw new Error(`输入校验失败：${message}`);
-      }
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
       try {
-        const run = await engine.generate(request, {
-          signal: controller.signal,
-          onProgress: emitProgress,
-        });
-        return {
-          embroidery: request.embroidery,
-          stitches: run.stitches,
-          colorBlocks: run.colorBlocks,
-          stats: run.stats,
-          run: run.run,
-          warnings: run.run.warnings,
-          validation,
-        };
+        return await browserDigitize(payload, controller.signal, emitProgress);
       } finally {
         if (activeController === controller) activeController = null;
       }
     },
     simplifyPreview: async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> =>
       buildSimplifyPreview(payload, async ({ design, embroidery }) => {
-        const run = await engine.generate({ design, embroidery });
+        const run = await browserDigitize({ design, embroidery });
         return metricsFromRun(run, design.objects.length, embroidery.threadPalette.length);
       }),
     cancel: async () => {
-      engine.cancel();
       activeController?.abort();
       activeController = null;
     },
     quality: async (input) => {
       let determinismRerun = input.determinismRerun;
       if (input.checkDeterminism && input.embroidery.objects.length > 0 && !determinismRerun) {
-        const run = await new BuiltinDigitizerAdapter().generate({ design: input.design, embroidery: structuredClone(input.embroidery) });
+        const run = await browserDigitize({ design: input.design, embroidery: input.embroidery });
         determinismRerun = {
           stitches: run.stitches,
           fingerprint: run.run.fingerprint,

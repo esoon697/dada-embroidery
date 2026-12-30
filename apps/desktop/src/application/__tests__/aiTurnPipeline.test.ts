@@ -65,21 +65,20 @@ describe('AI request builder and turns', () => {
     expect(resolveOutputSize('image-edit', base, undefined, CAPS)).not.toEqual({ widthPx: 120, heightPx: 80 });
   });
 
-  it('asks for flat artwork with a small palette and no simulated thread', () => {
-    const prompt = composeTurnPrompt('text-to-image', '一朵玫瑰');
-    expect(prompt).toMatch(/^一朵玫瑰\n/);
-    expect(prompt).toContain('二维平面图稿');
-    expect(prompt).toContain('3 至 6 种颜色');
-    expect(prompt).toContain('大块纯色');
-    expect(prompt).toContain('不模拟刺绣');
-    expect(prompt).toContain('避免渐变');
+  it('leaves palette and style to the user for both generation and revisions', () => {
+    for (const intent of ['text-to-image', 'image-edit', 'image-to-image'] as const) {
+      expect(composeTurnPrompt(intent, '一朵玫瑰')).not.toMatch(/平涂|3 至 6|大块纯色|避免渐变|省略|去掉高光/);
+      expect(composeTurnPrompt(intent, '改成平涂插画')).toContain('改成平涂插画');
+    }
+    const extra = CUTOUT_PROMPT + '保留发丝';
+    expect(composeTurnPrompt('cutout', extra)).toBe(extra);
   });
 
   it('keeps edits focused and leaves cutout and local processing free of restyling', () => {
     const prompt = composeTurnPrompt('image-edit', '把背景改成蓝色');
     expect(prompt).toMatch(/^把背景改成蓝色\n/);
     expect(prompt).toContain('保留原图构图');
-    expect(prompt).toContain('不模拟刺绣');
+    expect(prompt).toContain('明暗层次');
     expect(prompt).not.toContain('一朵玫瑰');
     expect(composeTurnPrompt('cutout', '')).toBe(CUTOUT_PROMPT);
     expect(composeTurnPrompt('cutout', CUTOUT_PROMPT)).toBe(CUTOUT_PROMPT);
@@ -131,7 +130,8 @@ describe('AI request builder and turns', () => {
     expect(request.intent).toBe('image-edit');
     expect(request.instruction).toBe('改成蓝色');
     expect(edit.turn.instruction).toBe('改成蓝色');
-    expect(request.prompt).toContain('大块纯色');
+    expect(request.prompt).not.toContain('大块纯色');
+    expect(request.prompt).toContain('保留原图构图');
 
     const retry = AiCandidateService.createRetryCandidate(project, edit.candidates[0]!.id);
     expect(retry.turnId).not.toBe(edit.turn.id);

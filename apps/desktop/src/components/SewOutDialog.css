@@ -1,0 +1,13 @@
+.sew-dialog .match-editor { line-height: 1.5; overflow-wrap: anywhere; }
+.sew-dialog form { display: grid; gap: 12px; }
+.sew-dialog p { margin: 8px 0; }
+.sew-target { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.sew-target > :last-child { margin-left: auto; }
+.sew-history { margin: 10px 0; padding: 6px 12px; border-radius: var(--radius); background: var(--bg-raised); }
+.sew-history summary { cursor: pointer; }
+.sew-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.sew-values { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.sew-dialog fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.sew-dialog fieldset label, .sew-target label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.sew-dialog input { accent-color: var(--green); min-width: 0; }
+.sew-dialog [role=status] { color: var(--text-dim); }

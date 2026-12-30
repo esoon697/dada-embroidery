@@ -17,7 +17,10 @@ pub fn fill_rings(
     let bounds = Rect::from_points(rings.iter().flat_map(|ring| ring.iter().copied()));
     let center = bounds.center();
     let angle = parameters.angle_deg;
-    let rotated = rotate_rings(rings, angle, center);
+    let mut rotated = rotate_rings(rings, angle, center);
+    let extent = Rect::from_points(rotated.iter().flatten().copied());
+    let field = super::bands::Field::new(extent.min_x,extent.width(),parameters.flow_bend_deg);
+    field.flatten(&mut rotated);
     let rotated_bounds = Rect::from_points(rotated.iter().flat_map(|ring| ring.iter().copied()));
     let density = clamp(parameters.density_mm, 0.2, 2.0);
     let max_stitch = effective_max_stitch(parameters);
@@ -33,7 +36,7 @@ pub fn fill_rings(
     if let Some(direction_center) = parameters.direction_center_mm {
         let rotated_center = Point::new(direction_center.x, direction_center.y)
             .rotated_around(center, -angle);
-        let delta = rotated_center.y - center.y;
+        let delta = rotated_center.y - field.offset(rotated_center.x) - center.y;
         let normalized = ((delta % density) + density) % density;
         phase_shift = if normalized > density / 2.0 {
             normalized - density
@@ -48,6 +51,12 @@ pub fn fill_rings(
     } else {
         1
     };
+    if parameters.continuous_fill || parameters.flow_bend_deg != 0.0 {
+        return super::bands::sew_bands(
+            builder, &rotated, start_y, row_count, density, stitch_length, max_stitch, min_stitch,
+            false, &field, |p| unrotate(p, angle, center), cancel,
+        );
+    }
     let mut sweep = ScanlineSweep::new(&rotated);
     let mut first_row = true;
     let mut previous_end: Option<Point> = None;
@@ -133,6 +142,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         };
         extra(&mut params);
         params
@@ -251,6 +262,103 @@ mod tests {
         let (shifted, shifted_stats) = run(Some([0.0, 0.2]));
         assert_ne!(first, shifted);
         assert_ne!(first_stats.bounds, shifted_stats.bounds);
+    }
+
+    #[test]
+    fn dense_turns_leave_room_for_the_needle_after_dst_rounding() {
+        let p = params(|p| { p.continuous_fill = true; p.angle_deg = 0.0; });
+        let mut builder = StitchBuilder::new();
+        fill_rings(&mut builder, &square(0.0, 0.0, 20.0), &p, &AtomicBool::new(false)).unwrap();
+        let rows = builder.into_raw_stitches();
+        let mut turns = 0;
+        for pair in rows.windows(2) {
+            let (a,b) = (&pair[0], &pair[1]);
+            if a.kind != StitchKind::Normal || b.kind != StitchKind::Normal { continue; }
+            let quantize = |x: f64| (x * 10.0).round();
+            let dx = quantize(b.x) - quantize(a.x);
+            let dy = quantize(b.y) - quantize(a.y);
+            assert!(dx.hypot(dy) >= 6.0);
+            if dy != 0.0 { turns += 1; }
+        }
+        assert_eq!(turns, 49);
+    }
+
+    #[test]
+    fn continuous_fill_keeps_counters_and_notches_clear_at_multiple_angles() {
+        let mut rings = square(0., 0., 80.);
+        rings.extend(square(30., 30., 20.));
+        rings.extend(square(12., 17., 1.));
+        // A feature thinner than the row spacing, between scanlines at 0 degrees.
+        rings.push(vec![
+            Point::new(0.03, 1.90), Point::new(10., 1.90),
+            Point::new(10., 2.10), Point::new(0.03, 2.10),
+        ]);
+        for (angle,bend) in [(0.,0.),(15.,0.),(45.,0.),(90.,0.),(139.,0.),(0.,35.),(37.,-25.),(90.,15.)] {
+            let p = params(|p| {
+                p.continuous_fill = true;
+                p.angle_deg = angle;
+                p.flow_bend_deg = bend;
+                p.max_stitch_length_mm = 3.5;
+            });
+            let generate = || {
+                let mut builder = StitchBuilder::new();
+                builder.set_thread("thread");
+                fill_rings(&mut builder, &rings, &p, &AtomicBool::new(false)).unwrap();
+                builder.into_raw_stitches()
+            };
+            let rows = generate();
+            assert_eq!(rows, generate());
+            let cuts = rows.iter().filter(|s| s.kind == StitchKind::Trim).count();
+            assert!(cuts > 0 && cuts < (if bend==0. {20} else {60}), "angle {angle}, cuts {cuts}");
+            let mut coverage = 0.;
+            for pair in rows.windows(2) {
+                let (a,b) = (&pair[0],&pair[1]);
+                if b.kind != StitchKind::Normal { continue; }
+                let length = (a.x-b.x).hypot(a.y-b.y);
+                coverage += length*p.density_mm;
+                assert!(length <= p.max_stitch_length_mm + 0.015);
+                for hole in &rings[1..] {
+                    let bounds = Rect::from_points(hole.iter().copied());
+                    let (mut lo,mut hi)=(0.0_f64,1.0_f64);
+                    for (start,end,min,max) in [
+                        (a.x,b.x,bounds.min_x+0.009,bounds.max_x-0.009),
+                        (a.y,b.y,bounds.min_y+0.009,bounds.max_y-0.009),
+                    ] {
+                        if start == end {
+                            if start <= min || start >= max { hi = -1.; }
+                        } else {
+                            let s=(min-start)/(end-start);
+                            let t=(max-start)/(end-start);
+                            lo=lo.max(s.min(t)); hi=hi.min(s.max(t));
+                        }
+                    }
+                    assert!(hi<=lo, "chord enters hole at {angle}: {a:?} -> {b:?}");
+                }
+            }
+            assert!((5800.0..(if bend==0. {6300.0} else {7400.0})).contains(&coverage));
+        }
+    }
+
+    #[test]
+    fn continuous_fill_does_not_bridge_disconnected_rows_or_a_notch() {
+        let mut rings = vec![vec![
+            Point::new(0.,0.), Point::new(10.,0.), Point::new(10.,4.7),
+            Point::new(2.,4.7), Point::new(2.,4.9), Point::new(10.,4.9),
+            Point::new(10.,10.), Point::new(0.,10.),
+        ]];
+        rings.extend(square(0.,10.2,10.));
+        let p=params(|p| {p.continuous_fill=true; p.angle_deg=0.;});
+        let mut builder=StitchBuilder::new();
+        builder.set_thread("thread");
+        fill_rings(&mut builder,&rings,&p,&AtomicBool::new(false)).unwrap();
+        for pair in builder.into_raw_stitches().windows(2) {
+            let (a,b)=(&pair[0],&pair[1]);
+            if b.kind!=StitchKind::Normal {continue;}
+            assert!(!(a.y<10. && b.y>10.));
+            assert!(!(a.y<4.7 && b.y>4.9 && a.x.max(b.x)>2.));
+        }
+        let mut builder=StitchBuilder::new();
+        assert_eq!(fill_rings(&mut builder,&rings,&p,&AtomicBool::new(true)).unwrap_err().code, "cancelled");
     }
 
     #[test]

@@ -41,6 +41,7 @@ import {
   saveStoredAiCredentials,
   type StoredAiCredentials,
 } from './ai-provider/credentials';
+import { suggestCraft } from '../src/application/ai/craftProvider';
 import { listAiModels, resolveAiKey } from '../src/application/ai/modelList';
 import {
   EngineSidecarScheduler,
@@ -410,7 +411,8 @@ function registerIpc(): void {
         target = payload.filePath;
       }
       if (!target) {
-        const suggested = `${assertName(project.manifest.name).replace(/[\\/:*?"<>|]/g, '_')}.aemb`;
+        const suffix = project.manifest.schemaVersion < PROJECT_SCHEMA_VERSION ? '-v' + PROJECT_SCHEMA_VERSION : '';
+        const suggested = `${assertName(project.manifest.name).replace(/[\\/:*?"<>|]/g, '_')}${suffix}.aemb`;
         const result = await dialog.showSaveDialog({
           title: '保存刺绣项目',
           defaultPath: suggested,
@@ -502,6 +504,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('ai:config', async (): Promise<AiProviderConfigStatus> => aiConfigStatus());
+  ipcMain.handle('ai:craft', (_event, request) => suggestCraft(request,aiCredentials));
   ipcMain.handle('ai:listModels', (_event, payload: AiModelListPayload) => listAiModels(payload, aiCredentials));
 
   ipcMain.handle('ai:configure', async (_event, payload: AiConfigurePayload): Promise<AiProviderConfigStatus> => {

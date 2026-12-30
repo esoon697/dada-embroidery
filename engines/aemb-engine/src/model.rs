@@ -82,6 +82,8 @@ pub fn descriptor() -> EngineDescriptor {
             json!({"key":"satinLeanDeg","stitchTypes":["satin"],"valueType":"number","unit":"deg","min":-45.0,"max":45.0,"step":5.0,"support":"native"}),
             json!({"key":"outlineWidthMm","stitchTypes":["zigzag","blanket","stem"],"valueType":"number","unit":"mm","min":0.4,"max":8.0,"step":0.1,"support":"native"}),
             json!({"key":"runningStitchLengthMm","stitchTypes":["running","bean","doubleRun","sculpture","zigzag","blanket","stem"],"valueType":"number","unit":"mm","min":0.2,"max":7.0,"step":0.1,"support":"native"}),
+            json!({"key":"flowBendDeg","stitchTypes":["fill","tatami"],"valueType":"number","unit":"deg","min":-35.0,"max":35.0,"step":5.0,"support":"native"}),
+            json!({"key":"continuousFill","stitchTypes":["fill","tatami","running","bean","satin"],"valueType":"boolean","support":"native"}),
             json!({"key":"directionCenterMm","stitchTypes":["fill","tatami"],"valueType":"object","support":"native"}),
         ],
         supports_underlay: true,
@@ -155,6 +157,10 @@ pub struct EmbroideryParameters {
     pub running_stitch_length_mm: f64,
     #[serde(default)]
     pub direction_center_mm: Option<Point>,
+    #[serde(default)]
+    pub flow_bend_deg: f64,
+    #[serde(default)]
+    pub continuous_fill: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -345,7 +351,7 @@ impl CanonicalStitchPlan {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct EngineError {
     pub code: &'static str,
     pub message: String,

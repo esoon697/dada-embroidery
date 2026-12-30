@@ -24,7 +24,19 @@ export type ImageCrop = {
   height: number;
 };
 
+export type TraceMode = 'auto' | 'portrait' | 'tone' | 'flat' | 'legacy';
+/** Brush coordinates relative to the original asset, radius relative to its shorter side. */
+export type TraceStroke = {
+  tool: 'protect' | 'erase' | 'restore';
+  radius: number;
+  points: { x: number; y: number }[];
+};
+
 export type ImageTraceOptions = {
+  mode?: TraceMode;
+  strokes?: TraceStroke[];
+  /** Override automatic structural direction, or choose the tone raster angle. */
+  angleDeg?: number;
   maxColors: number;
   removeBackground: boolean;
   backgroundTolerance: number;

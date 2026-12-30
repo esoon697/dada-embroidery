@@ -6,8 +6,8 @@
 //! 2. Among ready objects, prefer the previous thread color (group colors to
 //!    reduce thread changes), then color rank (first occurrence order by
 //!    input sequence), then zOrder, sequence and id for determinism.
-//! 3. Constraints derived from strict z-order are acyclic; a deterministic
-//!    fallback still protects malformed data.
+//! 3. If densely stacked boxes exceed the graph budget, use stable layer
+//!    order. It satisfies every possible strict z-order constraint.
 //! 4. A lettering line is scheduled as one unit. Its separate contours retain
 //!    their input order, so the final stop follows all of the line's stitches.
 
@@ -20,6 +20,7 @@ pub struct OrderResult {
     /// Indices into the input slice in sewing order.
     pub order: Vec<usize>,
     pub constraints: usize,
+    pub layer_order_only: bool,
     pub color_changes: usize,
     /// Thread colors in first-occurrence order of the input sequence.
     pub color_order: Vec<String>,
@@ -63,6 +64,7 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
         return OrderResult {
             order: Vec::new(),
             constraints: 0,
+            layer_order_only: false,
             color_changes: 0,
             color_order: Vec::new(),
         };
@@ -79,71 +81,89 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
         }
     }
 
+    let mut priority: Vec<_> = (0..count).collect();
+    priority.sort_by(|&i, &j| {
+        let (a, b) = (first(i), first(j));
+        a.z_order.total_cmp(&b.z_order)
+            .then_with(|| a.sequence.total_cmp(&b.sequence))
+            .then_with(|| a.embroidery_object_id.cmp(&b.embroidery_object_id))
+            .then_with(|| i.cmp(&j))
+    });
+    // Maximal overlap can otherwise allocate O(n²) edges even for
+    // simple shapes. Count component pairs too, including lettering.
+    let mut pair_budget = 2_000_000usize;
     let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); count];
     let mut indegree = vec![0usize; count];
     let mut constraints = 0usize;
-    let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for i in 0..count {
-        for j in (i + 1)..count {
+    // Sweep scheduling-unit boxes on x. Test the actual letter components
+    // before inserting a constraint. Each pair is considered at most once.
+    let extents: Vec<_> = units.iter().map(|unit| {
+        let slice = &objects[unit.clone()];
+        let left = slice.iter().map(|o| o.bounds.min_x).fold(f64::INFINITY, f64::min);
+        let right = slice.iter().map(|o| o.bounds.max_x).fold(f64::NEG_INFINITY, f64::max);
+        (left, right)
+    }).collect();
+    let mut spatial: Vec<_> = (0..count).collect();
+    spatial.sort_by(|&a, &b| extents[a].0.total_cmp(&extents[b].0));
+    let mut active: Vec<usize> = Vec::new();
+    for i in spatial {
+        active.retain(|&j| extents[j].1 > extents[i].0 + OVERLAP_EPSILON);
+        for &j in &active {
+            let cost = units[i].len().saturating_mul(units[j].len());
+            if cost > pair_budget {
+                let order: Vec<_> = priority.iter().flat_map(|&id| units[id].clone()).collect();
+                let color_changes = order.windows(2)
+                    .filter(|pair| objects[pair[0]].thread_color_id != objects[pair[1]].thread_color_id)
+                    .count();
+                return OrderResult {
+                    order,
+                    constraints,
+                    layer_order_only: true,
+                    color_changes,
+                    color_order,
+                };
+            }
+            pair_budget -= cost;
             let a = first(i);
             let b = first(j);
-            // Check the actual component boxes. A gap between letters must
-            // not introduce a precedence constraint for a nearby object.
             if a.z_order == b.z_order || !objects[units[i].clone()].iter().any(|left| {
                 objects[units[j].clone()].iter().any(|right| bounds_overlap(left, right))
             }) {
                 continue;
             }
             let (from, to) = if a.z_order < b.z_order { (i, j) } else { (j, i) };
-            if edges.insert((from, to)) {
-                adjacency[from].push(to);
-                indegree[to] += 1;
-                constraints += 1;
-            }
+            adjacency[from].push(to);
+            indegree[to] += 1;
+            constraints += 1;
         }
+        active.push(i);
     }
 
-    let mut remaining = vec![true; count];
-    let mut order: Vec<usize> = Vec::with_capacity(objects.len());
-    let mut previous_thread: Option<String> = None;
-
-    while order.len() < objects.len() {
-        let mut ready: Vec<usize> = (0..count)
-            .filter(|index| remaining[*index] && indegree[*index] == 0)
-            .collect();
-        if ready.is_empty() {
-            // Defensive fallback (should not happen for z-order-derived edges).
-            ready = (0..count).filter(|index| remaining[*index]).collect();
-            ready.sort_by(|left, right| {
-                let a = first(*left);
-                let b = first(*right);
-                a.sequence
-                    .total_cmp(&b.sequence)
-                    .then_with(|| a.embroidery_object_id.cmp(&b.embroidery_object_id))
-            });
+    // Sort once. A rank within each spool replaces the repeated full ready
+    // sort. The first non-empty spool is the deterministic fallback.
+    let mut ranks = vec![0; count];
+    for (rank, &i) in priority.iter().enumerate() { ranks[i] = rank; }
+    let spool: Vec<_> = (0..count).map(|i| color_rank[&first(i).thread_color_id]).collect();
+    let mut ready = vec![BTreeSet::new(); color_order.len()];
+    let mut available = BTreeSet::new();
+    for i in 0..count {
+        if indegree[i] == 0 {
+            ready[spool[i]].insert(ranks[i]);
+            available.insert(spool[i]);
         }
-        ready.sort_by(|left, right| {
-            let a = first(*left);
-            let b = first(*right);
-            let same_a = usize::from(previous_thread.as_deref() != Some(a.thread_color_id.as_str()));
-            let same_b = usize::from(previous_thread.as_deref() != Some(b.thread_color_id.as_str()));
-            let rank_a = *color_rank.get(&a.thread_color_id).unwrap_or(&usize::MAX);
-            let rank_b = *color_rank.get(&b.thread_color_id).unwrap_or(&usize::MAX);
-            same_a
-                .cmp(&same_b)
-                .then_with(|| rank_a.cmp(&rank_b))
-                .then_with(|| a.z_order.total_cmp(&b.z_order))
-                .then_with(|| a.sequence.total_cmp(&b.sequence))
-                .then_with(|| a.embroidery_object_id.cmp(&b.embroidery_object_id))
-                .then_with(|| left.cmp(right))
-        });
-        let chosen = ready[0];
-        remaining[chosen] = false;
+    }
+    let mut order = Vec::with_capacity(objects.len());
+    let mut color = 0;
+    while let Some(&lowest) = available.first() {
+        if ready[color].is_empty() { color = lowest; }
+        let chosen = priority[ready[color].pop_first().unwrap()];
+        if ready[color].is_empty() { available.remove(&color); }
         order.extend(units[chosen].clone());
-        previous_thread = Some(first(chosen).thread_color_id.clone());
-        for target in &adjacency[chosen] {
-            if indegree[*target] > 0 {
-                indegree[*target] -= 1;
+        for &j in &adjacency[chosen] {
+            indegree[j] -= 1;
+            if indegree[j] == 0 {
+                ready[spool[j]].insert(ranks[j]);
+                available.insert(spool[j]);
             }
         }
     }
@@ -158,6 +178,7 @@ pub fn order_objects(objects: &[PlannedObject]) -> OrderResult {
     OrderResult {
         order,
         constraints,
+        layer_order_only: false,
         color_changes,
         color_order,
     }
@@ -182,6 +203,8 @@ mod tests {
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
+            flow_bend_deg: 0.0,
+            continuous_fill: false,
         }
     }
 
@@ -302,6 +325,18 @@ mod tests {
             // The final part cannot rejoin a line across an unrelated row.
             assert_eq!(scheduling_units(&objects), vec![0..1, 1..2, 2..3, 3..4]);
         }
+    }
+
+    #[test]
+    fn dense_layers_keep_every_object_and_all_layer_constraints() {
+        let objects: Vec<_> = (0..2100)
+            .map(|i| object(&i.to_string(), if i % 2 == 0 { "a" } else { "b" },
+                i as f64, -(i as f64), 0.0, 0.0, 10.0))
+            .collect();
+        let result = order_objects(&objects);
+        assert!(result.layer_order_only);
+        assert_eq!(result.order, (0..objects.len()).rev().collect::<Vec<_>>());
+        assert_eq!(result.color_changes, objects.len() - 1);
     }
 
     #[test]

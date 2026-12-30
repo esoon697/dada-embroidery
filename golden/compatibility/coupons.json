@@ -1,0 +1,37 @@
+{
+  "cotton_woven": {
+    "reference": "3B80-ABDE-4C5C",
+    "sha256": "f8544dd2c07163cd420eca04abbcf976f8a1460983aa2971e4531363b597a771",
+    "normal": 2485,
+    "trims": 11,
+    "changes": 3
+  },
+  "knit": {
+    "reference": "52F2-8B52-BEE4",
+    "sha256": "436f96d4842055657344fc9bc2a4b18884a331d6e3f1c5c7ee59be26e257ba00",
+    "normal": 2183,
+    "trims": 11,
+    "changes": 3
+  },
+  "denim": {
+    "reference": "6EC1-2D77-C434",
+    "sha256": "64f6527ec702eaa0673b496f392ab4217636aea84d3624bf1f726de4257c8567",
+    "normal": 2462,
+    "trims": 11,
+    "changes": 3
+  },
+  "fleece": {
+    "reference": "16DA-C390-48CE",
+    "sha256": "11ea12f2e366c43a9e62eae701e025c842658d6a6600aa54d6123e10875a6534",
+    "normal": 2560,
+    "trims": 11,
+    "changes": 3
+  },
+  "leather": {
+    "reference": "9837-B2D1-52C4",
+    "sha256": "f4927aac3949e785f2403f5b232e3c186ce66ada94135ebd0ab2a210ee17f60e",
+    "normal": 1423,
+    "trims": 11,
+    "changes": 3
+  }
+}

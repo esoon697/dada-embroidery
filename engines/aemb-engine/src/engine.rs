@@ -81,6 +81,9 @@ fn validate_object(index: usize, object: &StitchInputObject) -> Result<(), Engin
             return Err(invalid(format!("{prefix}.parameters.outlineWidthMm is outside 0.4–8 mm")));
         }
     }
+    if !(-35.0..=35.0).contains(&parameters.flow_bend_deg) {
+        return Err(invalid(format!("{prefix}.parameters.flowBendDeg must be between -35 and 35")));
+    }
     if let Some(lean) = parameters.satin_lean_deg {
         if !lean.is_finite() {
             return Err(invalid(format!("{prefix}.parameters.satinLeanDeg must be finite")));
@@ -290,6 +293,8 @@ mod tests {
                         satin_lean_deg: Some(0.0),
                         running_stitch_length_mm: 2.5,
                         direction_center_mm: None,
+                        flow_bend_deg: 0.0,
+                        continuous_fill: false,
                     },
                     rings: vec![vec![[20.0, 20.0], [60.0, 20.0], [60.0, 60.0], [20.0, 60.0]]],
                     open_contours: None,

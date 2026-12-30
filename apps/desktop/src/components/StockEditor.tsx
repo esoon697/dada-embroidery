@@ -57,7 +57,7 @@ export function StockEditor({ stock, onChange }: { stock: Spool[]; onChange: (st
     const { rows, conflicts } = mergeStock(stock, incoming);
     if (conflicts.length) {
       const names = conflicts.slice(0, 3).map(label).join('、') + (conflicts.length > 3 ? '…' : '');
-      if (!window.confirm(`已有 ${conflicts.length} 条同品牌、同线号的线色（${names}）。\n确认覆盖它们的名称、颜色和库存状态吗？`)) {
+      if (!window.confirm(`已有 ${conflicts.length} 条同品牌、同线号的线色（${names}）。\n确认覆盖它们的名称、颜色、实测批次和库存状态吗？没有实测值的条目会清除原来的测色数据。`)) {
         setNotice({ text: '已取消，原库存未变。' });
         return false;
       }
@@ -82,7 +82,15 @@ export function StockEditor({ stock, onChange }: { stock: Spool[]; onChange: (st
       setNotice({ error: true, text: '请填写品牌、线号和 6 位 HEX 色值，例如 #C03236。' });
       return;
     }
-    if (merge([row], true)) {
+    if (form.querySelector('input:invalid')) {
+      setNotice({ error: true, text: '请检查线色和实测数据，L、a、b 须填写数值。' });
+      return;
+    }
+    const lot = field('lot');
+    const number = (id: string) => field(id) === '' ? NaN : Number(field(id));
+    const measured = lot || field('l') || field('a') || field('b')
+      ? { lot, l: number('l'), a: number('a'), b: number('b') } : undefined;
+    if (merge([{ ...row, measured }], true)) {
       form.reset();
       setHex('');
     }
@@ -106,7 +114,7 @@ export function StockEditor({ stock, onChange }: { stock: Spool[]; onChange: (st
 
   function download(rows: Spool[], name: string) {
     try {
-      const blob = new Blob([serializeThreadChart(rows)], { type: 'text/csv;charset=utf-8' });
+      const blob = new Blob([serializeThreadChart(rows, true)], { type: 'text/csv;charset=utf-8' });
       const anchor = document.createElement('a');
       anchor.href = URL.createObjectURL(blob);
       anchor.download = name;
@@ -144,6 +152,16 @@ export function StockEditor({ stock, onChange }: { stock: Spool[]; onChange: (st
           onChange={event => setHex(event.target.value.toUpperCase())} />
       </div>
       <label className="stock-check"><input type="checkbox" name="inStock" defaultChecked />有货</label>
+      <details className="stock-measure">
+        <summary>录入实测线色 · 选填</summary>
+        <p>使用 D65 / 2° 条件下的测色仪读数。配线优先按实测 Lab 排序，保留原始 HEX。相同品牌、线号仅保留一批。</p>
+        <div>
+          <Field label="实测批号"><input className="input" name="lot" maxLength={60} /></Field>
+          {['l', 'a', 'b'].map(key => <Field label={key === 'l' ? 'L*' : key + '*'} key={key}>
+            <input className="input" name={key} type="number" step="any" />
+          </Field>)}
+        </div>
+      </details>
       <Button size="sm" type="submit" variant="primary" icon={<Icon name="plus" />} data-testid="stock-save" disabled={reading}>保存线色</Button>
     </form>
     {notice && <p className="stock-notice" role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
@@ -180,7 +198,7 @@ export function StockEditor({ stock, onChange }: { stock: Spool[]; onChange: (st
             <strong title={row.brand}>{row.brand}</strong>
             <span title={row.code}>{row.code}</span>
             <span title={row.name}>{row.name || '—'}</span>
-            <code>{row.hex}</code>
+            <code>{row.hex}{row.measured && <small title={row.measured.lot}>实测 · {row.measured.lot}</small>}</code>
             <label className="stock-check">
               <input type="checkbox" aria-label={`${label(row)} 有货`} data-testid="stock-toggle" checked={row.inStock} disabled={reading}
                 onChange={() => persist(stock.map(item => item === row ? { ...row, inStock: !row.inStock } : item),

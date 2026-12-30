@@ -67,6 +67,20 @@ describe('ZigZag-style stitch overlay', () => {
     expect(new Set(stops).size).toBe(stops.length);
   });
 
+  it('batches disconnected thread runs without drawing across a trim or losing stops', () => {
+    const project = makeProject();
+    project.stitches[3]!.kind = 'trim';
+    project.stitches[4]!.kind = 'jump';
+    project.colorBlocks[1]!.threadColorId = 'th_black';
+    const before = structuredClone(project);
+    const overlay = buildStitchOverlay(project, 'thread');
+    expect(overlay.blocks).toHaveLength(1);
+    expect(overlay.blocks[0]!.threadPath.match(/M/g)).toHaveLength(4);
+    expect(overlay.jumpsPath).toContain('M12 12L15 12');
+    expect(deriveStitchStops(project)).toContain(3);
+    expect(project).toEqual(before);
+  });
+
   it('mixes readable contrast colours on the light fabric', () => {
     const contrast = lineContrastColor('#f7f7f2');
     const numeric = Number.parseInt(contrast.slice(1), 16);

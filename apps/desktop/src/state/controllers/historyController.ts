@@ -45,6 +45,7 @@ export function restoreCanvasSnapshot(snapshot: ProjectSnapshot, current: Projec
     project.runtime.quality = VerificationService.reportForCurrentPlan(project);
     project.reports = current.reports;
   }
+  project.sewOuts = current.sewOuts;
   project.aiWorkspace = structuredClone(current.aiWorkspace);
   reconcileCandidateAdoptions(project);
   return project;

@@ -3,6 +3,7 @@ import {
   createAsset,
   decodeProject,
   createEmptyArtworkCatalog,
+  PROJECT_SCHEMA_VERSION,
   type ProjectSnapshot,
 } from '@aemb/core';
 import {
@@ -22,6 +23,21 @@ import { createBlankProject } from '../projectSlice';
 import { errorText } from '../workspaceHelpers';
 import type { WorkspaceControllerContext } from '../workspaceControllerContext';
 import type { WorkspaceInternalState } from '../workspaceController';
+
+type Opened = { project: ProjectSnapshot; filePath: string | null; warnings: { code?: string; message: string }[] };
+
+/** A migration or partial recovery must not bind Ctrl+S to the source file. */
+export function projectOpenPolicy(opened: Opened) {
+  const version = opened.project.manifest.schemaVersion;
+  const legacy = version < PROJECT_SCHEMA_VERSION;
+  const issues = opened.warnings.filter(row => !['legacy-schema-v1', 'legacy-schema-v2', 'asset-recovered',
+    'ai-jobs-interrupted'].includes(row.code ?? ''));
+  const detached = legacy || issues.length > 0;
+  const message = issues.length ? '项目有 ' + issues.length + ' 条完整性警告，保存时请另存副本。'
+    : legacy ? '已读取 v' + version + ' 项目。首次保存将另存为 v' + PROJECT_SCHEMA_VERSION + '，请保留原件。'
+    : opened.warnings.length ? opened.warnings[0].message : '已打开「' + opened.project.manifest.name + '」。';
+  return { filePath: detached ? null : opened.filePath, message, warn: detached || !!opened.warnings.length };
+}
 
 function emptyProject(name = '未命名设计'): ProjectSnapshot {
   return createBlankProject(name);
@@ -78,7 +94,8 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
   );
 
   const applyOpenedProject = useCallback(
-    (opened: { project: ProjectSnapshot; filePath: string | null; warnings: { message: string }[] }) => {
+    (opened: Opened) => {
+      const policy = projectOpenPolicy(opened);
       const hydrated = StitchEditingService.hydrateProject(ensureInitialVersion(opened.project, '打开项目'));
       AiSessionService.hydrateProject(hydrated);
       const project = hydrated;
@@ -89,7 +106,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         project,
         projectEpoch: prev.projectEpoch + 1,
         hasOpenProject: true,
-        filePath: opened.filePath,
+        filePath: policy.filePath,
         dirty: false,
         past: [],
         future: [],
@@ -127,8 +144,9 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         recoveryOffer: null,
         focusedStitchIndex: null,
       }));
+      notify(policy.warn ? 'warn' : 'success', policy.message);
     },
-    [],
+    [notify],
   );
 
   const createProject = useCallback(
@@ -244,12 +262,6 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
           await clearRecovery();
           applyOpenedProject(opened);
           if (dropped) setState(prev => ({ ...prev, dirty: true }));
-          notify(
-            opened.warnings.length > 0 ? 'warn' : 'success',
-            opened.warnings.length > 0
-              ? `已打开项目，但有 ${opened.warnings.length} 条完整性警告。`
-              : `已打开「${opened.project.manifest.name}」。`,
-          );
         } catch (error) {
           setState((prev) => ({ ...prev, busy: null }));
           notify('error', `打开项目失败：${errorText(error)}`);
@@ -270,7 +282,6 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
             const opened = await ports.project.openPath(filePath);
             await clearRecovery();
             applyOpenedProject(opened);
-            notify('success', `已打开「${opened.project.manifest.name}」。`);
           } catch (error) {
             setState((prev) => ({ ...prev, busy: null }));
             notify('error', `打开项目失败：${errorText(error)}`);
