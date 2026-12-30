@@ -2038,7 +2038,7 @@ async function main() {
   });
   await step('help and model settings support keyboard focus and dismissal', async () => {
     await closeToHome();
-    for (const [label, id] of [['帮助','help-dialog'],['设置','model-setup-dialog']]) {
+    for (const [label, id] of [['帮助','help-dialog'],['AI 设置','model-setup-dialog']]) {
       await evalInPage(sessionId, `(() => {
         const trigger = [...document.querySelectorAll('.home-links button')].find(el => el.innerText.trim() === '${label}');
         trigger.focus(); trigger.click(); return true;
@@ -2551,7 +2551,7 @@ async function main() {
       };
     })()`);
     try {
-      await clickByText(sessionId, '设置');
+      await clickByText(sessionId, 'AI 设置');
       await waitFor(sessionId, "!!document.querySelector('#ai-model-name')", 4000, 'model form');
       await clickByText(sessionId, '获取模型');
       await waitFor(sessionId, "document.querySelector('[aria-label=服务模型列表]')?.options[1].value === 'gpt-image-1'", 3000, 'image choices');

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_HOOPS,
+  DEFAULT_OUTLINE_WIDTH_MM,
+  STITCH_TYPES,
+  isOutlineStitch,
   FABRIC_PROFILES,
   findHoop,
   objectBounds,
@@ -36,6 +39,11 @@ const STITCH_DESCRIPTIONS: Record<StitchType, string> = {
   satin: '窄长区域来回缎纹',
   running: '轮廓与细线走线',
   bean: '三过针豆针立体线',
+  doubleRun: '沿原路线走到终点，再原路返回起点',
+  sculpture: '交替走三针和单针，形成粗细相间的线条',
+  zigzag: '沿轮廓两侧交替落针，适合装饰边线',
+  blanket: '沿线前进，在行进方向右侧往返锁边',
+  stem: '斜向落针后回半步，形成重叠的绳状纹理',
 };
 
 const UNDERLAY_LABELS: Record<UnderlayType, string> = {
@@ -65,6 +73,11 @@ const STITCH_SAMPLE: Record<StitchType, string> = {
   satin: 'M2 19l2-10m1 8L7 7m1 9 2-10m1 10 2-10m1 11 2-10m1 12 2-10m1 12 2-10m1 10 2-10m1 9 2-10m1 8 2-10m1 7 2-10',
   running: 'M2 16q4-6 7-6m4 0 7 4m5 1q5-1 9-7',
   bean: 'M2 14l4-4 4 1m3 1 4 3 4 1m4-1 4-3 4-5',
+  doubleRun: 'M2 12Q8 4 18 10T34 7M2 17Q8 9 18 15T34 12',
+  sculpture: 'M2 12H34M3 10H9M3 14H9M15 10H21M15 14H21M27 10H33M27 14H33',
+  zigzag: 'M2 18L6 6 10 18 14 6 18 18 22 6 26 18 30 6 34 18',
+  blanket: 'M2 6H34M3 6V18M10 6V18M18 6V18M26 6V18M33 6V18',
+  stem: 'M2 12L9 18 5 6 17 18 13 6 25 18 21 6 33 18 29 6 34 12',
 };
 
 function StitchTypeGrid({
@@ -76,10 +89,9 @@ function StitchTypeGrid({
   onChange: (type: StitchType) => void;
   engineTypes: StitchType[];
 }): JSX.Element {
-  const all: StitchType[] = ['tatami', 'fill', 'satin', 'running', 'bean'];
   return (
     <div className="stitch-type-grid studio-stitch-grid" role="radiogroup" aria-label="针法类型">
-      {all.map((type) => {
+      {STITCH_TYPES.map((type) => {
         const available = engineTypes.includes(type);
         return (
           <button
@@ -88,6 +100,7 @@ function StitchTypeGrid({
             role="radio"
             aria-checked={value === type}
             disabled={!available}
+            aria-label={STITCH_LABELS[type]}
             title={available ? STITCH_DESCRIPTIONS[type] : '当前对象或引擎不支持此针法'}
             className={value === type ? 'stitch-type-card is-active' : 'stitch-type-card'}
             onClick={() => onChange(type)}
@@ -96,7 +109,7 @@ function StitchTypeGrid({
               strokeWidth={type === 'bean' ? 4 : 2.4} strokeLinecap="round" aria-hidden="true">
               <path d={STITCH_SAMPLE[type]}/>
             </svg>
-            <strong>{STITCH_LABELS[type]}</strong>
+            <strong>{type === 'doubleRun' ? '双程' : STITCH_LABELS[type]}</strong>
           </button>
         );
       })}
@@ -156,7 +169,7 @@ export function StitchParamsPanel({
   const numberField = (key: ParameterKey, labelOverride?: string): JSX.Element | null => {
     const spec = specFor(specs, key);
     if (!spec) return null;
-    const value = embroidery.parameters[key as keyof EmbroideryParameters];
+    const value = embroidery.parameters[key] ?? (key === 'outlineWidthMm' ? DEFAULT_OUTLINE_WIDTH_MM : undefined);
     if (typeof value !== 'number') return null;
     const disabled = specDisabled(spec);
     return (
@@ -216,9 +229,10 @@ export function StitchParamsPanel({
         <h4>针法类型</h4>
         <StitchTypeGrid
           value={embroidery.stitchType}
-          engineTypes={pathObject?.openContours ? engineTypes.filter(type => type === 'running' || type === 'bean') : engineTypes}
+          engineTypes={pathObject?.openContours ? engineTypes.filter(isOutlineStitch) : engineTypes}
           onChange={(stitchType) => actions.updateObjectStyles([designObject.id], { stitchType })}
         />
+        <p className="muted small">{STITCH_DESCRIPTIONS[embroidery.stitchType]}</p>
         {!engineTypes.includes(embroidery.stitchType) ? (
           <div className="studio-error-card">
             <Icon name="alert" size={15} />
@@ -234,13 +248,14 @@ export function StitchParamsPanel({
           {numberField('densityMm')}
           {numberField('maxStitchLengthMm')}
           {numberField('minStitchLengthMm')}
-          {numberField('pullCompensationMm')}
+          {!pathObject?.openContours && numberField('pullCompensationMm')}
           {embroidery.stitchType === 'satin' ? numberField('satinSpacingMm') : null}
           {embroidery.stitchType === 'satin' ? numberField('satinLeanDeg') : null}
-          {embroidery.stitchType === 'running' || embroidery.stitchType === 'bean' ? numberField('runningStitchLengthMm') : null}
+          {numberField('runningStitchLengthMm')}
+          {numberField('outlineWidthMm')}
         </div>
 
-        <div className="studio-field-block">
+        {underlaySpec && <div className="studio-field-block">
           <span className="field-label">打底 {underlaySpec && specDisabled(underlaySpec) && underlaySpec.reason ? <small className="studio-spec-reason"> · {underlaySpec.reason}</small> : null}</span>
           <Select
             className="input select"
@@ -253,7 +268,7 @@ export function StitchParamsPanel({
               <option key={type} value={type}>{UNDERLAY_LABELS[type]}</option>
             ))}
           </Select>
-        </div>
+        </div>}
 
         {angleSpec ? (
           <div className="studio-field-block">

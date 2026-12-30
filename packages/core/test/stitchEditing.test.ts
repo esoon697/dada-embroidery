@@ -69,6 +69,20 @@ function mustOk<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> 
 }
 
 describe('stable stitch IDs and BaseStitchPlan', () => {
+  it('keeps unassigned change commands with the outgoing spool after multiple colors', () => {
+    const { editing } = buildEditingFixture();
+    const base = editing.basePlan;
+    const kinds: StitchKind[] = ['normal', 'trim', 'color-change', 'normal', 'trim', 'color-change', 'normal', 'end'];
+    base.stitches = kinds.map((kind, i) => ({ id: 's' + i, kind, x: i, y: 1 }));
+    base.colorBlocks = ['red', 'green', 'blue'].map((threadColorId, index) => ({
+      index, threadColorId, startStitch: index * 3, endStitch: index * 3 + 1, stitchCount: 1,
+    }));
+    const current = createStitchEditingState(base);
+    expect(current.finalDocument.colorBlocks.map(b => b.threadColorId)).toEqual(['red', 'green', 'blue']);
+    const inserted = mustOk(insertStitch(current, { afterStitchId: 's5', x: 5.5, y: 1 }));
+    expect(inserted.finalDocument.colorBlocks.map(b => b.stitchCount)).toEqual([1, 1, 2]);
+  });
+
   it('assigns deterministic unique IDs that survive edits and save/reload', () => {
     const { project, editing, planId } = buildEditingFixture();
     const ids = editing.basePlan.stitches.map((stitch) => stitch.id);

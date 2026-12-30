@@ -1,6 +1,6 @@
 {
   "name": "dadastitch",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "DaDaStitch desktop embroidery design and digitizing application",
   "workspaces": [
@@ -9,6 +9,9 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace @aemb/desktop",
+    "dev:web": "npm run dev:renderer --workspace @aemb/desktop",
+    "build:web": "npm run build:web --workspace @aemb/desktop",
+    "preview:web": "npm run preview:web --workspace @aemb/desktop",
     "build": "npm run build --workspace @aemb/core && npm run build --workspace @aemb/desktop",
     "test": "vitest run",
     "test:watch": "vitest",

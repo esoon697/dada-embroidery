@@ -2,7 +2,7 @@ import type { StitchInputSnapshot } from './plan.js';
 import type { ColorBlock, Stitch, StitchKind, StitchRole, StitchStatistics } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import { canonicalJson, computeStitchInputDigestFromSnapshot } from './plan.js';
-import type { EmbroideryParameters } from './embroidery.js';
+import { STITCH_TYPES, type EmbroideryParameters } from './embroidery.js';
 
 /**
  * Single-engine contract (P5.3).
@@ -201,7 +201,7 @@ export class EngineContractError extends Error {
 }
 
 const STITCH_KINDS: readonly StitchKind[] = ['normal', 'jump', 'trim', 'color-change', 'stop', 'end'];
-const STITCH_TYPES = new Set(['fill', 'tatami', 'satin', 'running', 'bean']);
+const VALID_STITCH_TYPES = new Set<string>(STITCH_TYPES);
 const STITCH_ROLES: readonly StitchRole[] = ['underlay', 'top'];
 const SEVERITIES = new Set(['info', 'warning', 'error']);
 const PLAN_KEYS = new Set([
@@ -565,7 +565,7 @@ export function validateEngineGenerateInput(value: unknown): EngineContractValid
           issues.push({ code: 'invalid-object-id', message: `${key} must be non-empty.`, path: `${path}.${key}` });
         }
       }
-      if (typeof raw.stitchType !== 'string' || !STITCH_TYPES.has(raw.stitchType)) {
+      if (typeof raw.stitchType !== 'string' || !VALID_STITCH_TYPES.has(raw.stitchType)) {
         issues.push({ code: 'invalid-stitch-type', message: 'stitchType is not part of the canonical input model.', path: `${path}.stitchType` });
       }
       if (!isFiniteNumber(raw.sequence) || raw.sequence < 0) {
@@ -624,6 +624,14 @@ export function validateEngineGenerateInput(value: unknown): EngineContractValid
             code: 'invalid-parameter',
             message: 'parameters.pullCompensationMm must be between 0 and 1 mm.',
             path: `${path}.parameters.pullCompensationMm`,
+          });
+        }
+        const width = raw.parameters.outlineWidthMm;
+        if (width !== undefined && (!isFiniteNumber(width) || width < 0.4 || width > 8)) {
+          issues.push({
+            code: 'invalid-parameter',
+            message: 'parameters.outlineWidthMm must be between 0.4 and 8 mm.',
+            path: `${path}.parameters.outlineWidthMm`,
           });
         }
         if (raw.parameters.satinLeanDeg !== undefined && !isFiniteNumber(raw.parameters.satinLeanDeg)) {

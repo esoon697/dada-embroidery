@@ -30,10 +30,9 @@ import {
 } from '../src/application/index';
 import { buildSimplifyPreview } from '../src/application/SimplifyService';
 import { saveNameBatch } from '../src/application/SaveNameBatch';
-import { imageServiceId } from '../src/application/ai/openAiEndpoints';
 import {
   buildAiProviderStatuses,
-  createAiProviderById,
+  providerForRequest,
   type AiProviderCredentials,
 } from '../src/application/ai/providerFactory';
 import {
@@ -42,7 +41,7 @@ import {
   saveStoredAiCredentials,
   type StoredAiCredentials,
 } from './ai-provider/credentials';
-import { listAiModels, resolveAiKey } from './ai-provider/modelList';
+import { listAiModels, resolveAiKey } from '../src/application/ai/modelList';
 import {
   EngineSidecarScheduler,
   buildDigitizeResponse,
@@ -535,12 +534,7 @@ function registerIpc(): void {
     }
     let provider;
     try {
-      provider = createAiProviderById(request.providerId, aiCredentials);
-      if (request.modelId !== aiCredentials.openaiImage?.model) throw new Error('图片模型已更改，请重新提交。');
-      const expected = request.providerParameters?.serviceId;
-      if (expected && expected !== imageServiceId(aiCredentials.openaiImage!.endpoint)) {
-        throw new Error('[service-changed:final] 图片服务地址已更改，请检查设置后重新提交。');
-      }
+      provider = providerForRequest(request, aiCredentials);
     } catch (error) {
       throw new Error(redactAiSecrets(error instanceof Error ? error.message : String(error)));
     }

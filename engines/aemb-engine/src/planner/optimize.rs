@@ -143,8 +143,15 @@ fn optimize_min_run(
             // Internal short segment: skip this point when the merged segment
             // to the next point stays within max stitch length.
             let next = &run[idx + 1];
-            let merged = point_of(&previous.stitch).distance(point_of(&next.stitch));
-            if merged <= max_len + 1e-9 {
+            let from = point_of(&previous.stitch);
+            let to = point_of(&next.stitch);
+            let merged = from.distance(to);
+            // Preserve a deliberate out-and-back (e.g. a narrow blanket
+            // tooth) and the turn onto the next edge. Report these as short
+            // at quality time instead of removing the motif.
+            let returns_to_start = merged < 1e-9 || (kept.len() >= 2 &&
+                point_of(&kept[kept.len() - 2].stitch).distance(point_of(&current.stitch)) < 1e-9);
+            if !returns_to_start && merged <= max_len + 1e-9 {
                 *removed += 1;
             } else {
                 kept.push(current.clone());
@@ -435,6 +442,7 @@ mod tests {
             max_stitch_length_mm: max,
             min_stitch_length_mm: min,
             satin_spacing_mm: 0.45,
+            outline_width_mm: None,
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
@@ -594,6 +602,21 @@ mod tests {
             assert!(length <= 7.0 + 1e-6);
         }
         assert_blocks_valid(&result.stitches, &result.color_blocks);
+    }
+
+    #[test]
+    fn keeps_narrow_out_and_back_stitches_and_reports_short_lengths() {
+        let stitches = vec![
+            normal(0., 0.), normal(0., 0.4), normal(0., 0.),
+            normal(2., 0.), normal(2., 0.4), normal(2., 0.),
+            event(2., 0., StitchKind::End),
+        ];
+        let blocks = single_block(&stitches, "th_red");
+        let result = optimize_stitches(
+            stitches.clone(), &blocks, &params_map(0.6, 7.), &AtomicBool::new(false),
+        ).unwrap();
+        assert_eq!(result.stitches, stitches);
+        assert_eq!(result.stats.tiny_after, 4);
     }
 
     #[test]

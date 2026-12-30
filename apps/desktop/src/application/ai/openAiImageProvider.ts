@@ -125,7 +125,7 @@ function sizeFor(request: AiGenerationRequest): string | undefined {
 
 /**
  * Native OpenAI Images API adapter (POST /images/generations and /images/edits).
- * API keys are supplied by the Electron main process only and never persisted or logged here.
+ * The host supplies the API key. The adapter never persists or logs it.
  */
 export function createOpenAiImageProvider(options: OpenAiImageProviderOptions): AiProvider {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;

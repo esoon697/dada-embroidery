@@ -1,5 +1,5 @@
 import { objectArea, type DesignDocument } from './design.js';
-import type { EmbroideryDocument } from './embroidery.js';
+import { DEFAULT_OUTLINE_WIDTH_MM, STITCH_TYPES, type EmbroideryDocument } from './embroidery.js';
 import type { ColorBlock, Stitch } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import { encodeDst, parseDstHeader, verifyDstRoundTrip } from './dst.js';
@@ -290,9 +290,8 @@ export function runQualityChecks(input: QualityInput): QualityReport {
 
   // ---- Phase 5 professional Issue checks (all derived from geometry/parameters/stitches) ----
   const designById = new Map(design.objects.map((object) => [object.id, object]));
-  const SUPPORTED_STITCH_TYPES = new Set(['fill', 'tatami', 'satin', 'running', 'bean']);
 
-  const unsupportedTypes = embroidery.objects.filter((object) => !SUPPORTED_STITCH_TYPES.has(object.stitchType));
+  const unsupportedTypes = embroidery.objects.filter((object) => !STITCH_TYPES.includes(object.stitchType));
   checks.push({
     id: 'unsupported-stitch-type',
     label: '针法类型支持检查',
@@ -359,10 +358,14 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     const object = embroideryByDesignId.get(stitch.sourceObjectId);
     if (!source || source.type !== 'path' || !object) continue;
     const point: Vec2 = { x: stitch.x, y: stitch.y };
-    const inside = pointInRings(point, source.rings);
-    const tolerance = Math.max(0.6, (object.parameters.pullCompensationMm ?? 0) + 0.35);
+    const inside = !source.openContours && pointInRings(point, source.rings);
     if (!inside) {
-      const distance = pointToRingsDistance(point, source.rings);
+      const width = object.parameters.outlineWidthMm ?? DEFAULT_OUTLINE_WIDTH_MM;
+      const extension = object.stitchType === 'blanket' ? width :
+        object.stitchType === 'stem' || object.stitchType === 'zigzag' ? width / 2 : 0;
+      const pull = source.openContours ? 0 : object.parameters.pullCompensationMm;
+      const tolerance = Math.max(0.6, pull + 0.35) + extension;
+      const distance = pointToRingsDistance(point, source.rings, source.openContours);
       if (distance > tolerance) {
         outsideStitchCount += 1;
         if (containmentLocations.length < 8) {
@@ -381,7 +384,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     status: outsideStitchCount === 0 ? 'pass' : outsideStitchCount > stats.normal * 0.02 ? 'warn' : 'warn',
     detail:
       outsideStitchCount === 0
-        ? '普通针迹均位于对应轮廓内（含收缩补偿容差）'
+        ? '普通针迹均在轮廓容差内（含收缩补偿和针迹宽度）'
         : `${outsideStitchCount} 个普通针迹超出对应轮廓容差`,
     metrics: { outsideStitchCount },
     ...(containmentLocations.length > 0 ? { locations: containmentLocations } : {}),
@@ -763,10 +766,11 @@ function pointSegmentDistance(point: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
 }
 
-function pointToRingsDistance(point: Vec2, rings: readonly (readonly Vec2[])[]): number {
+function pointToRingsDistance(point: Vec2, rings: readonly (readonly Vec2[])[], open = false): number {
   let best = Number.POSITIVE_INFINITY;
   for (const ring of rings) {
-    for (let i = 0; i < ring.length; i += 1) {
+    const segments = open && ring.length > 1 ? ring.length - 1 : ring.length;
+    for (let i = 0; i < segments; i += 1) {
       const a = ring[i]!;
       const b = ring[(i + 1) % ring.length]!;
       let distanceToSegment: number;

@@ -102,6 +102,10 @@ pub(crate) fn route_travel_with_mode(
         && !trim_already
         && !next.trim_before
         && previous_object.thread_color_id == next.thread_color_id
+        // An outline leaves its interior exposed. A polygonal hit test alone
+        // would turn visible travel across it into a line of underlay stitches.
+        && matches!(next.stitch_type.as_str(), "fill" | "tatami" | "satin")
+        && matches!(previous_object.stitch_type.as_str(), "fill" | "tatami" | "satin")
         && distance <= UNDERPATH_MAX_DISTANCE_MM
         && segment_hidden(Some(&previous_object.shape), &next.shape, from, target);
 
@@ -157,6 +161,7 @@ mod tests {
             max_stitch_length_mm: 7.0,
             min_stitch_length_mm: 0.6,
             satin_spacing_mm: 0.45,
+            outline_width_mm: None,
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
@@ -242,6 +247,25 @@ mod tests {
             .collect();
         assert!(!underpath.is_empty());
         assert!(underpath.iter().all(|stitch| stitch.kind == crate::model::StitchKind::Normal));
+    }
+
+    #[test]
+    fn outlines_do_not_hide_travel_across_their_interior() {
+        let mut outer = object("a", "th_red", square_shape(0., 0., 40.), true);
+        let mut inner = object("b", "th_red", square_shape(10., 10., 10.), false);
+        outer.stitch_type = "blanket".into();
+        inner.stitch_type = "zigzag".into();
+        let mut builder = StitchBuilder::new();
+        builder.set_thread("th_red");
+        builder.jump_to(5., 5.);
+        builder.stitch_to(6., 5.);
+        let mut stats = TravelStats::default();
+        route_travel(
+            &mut builder, Some(&outer), &inner, Point::new(10., 10.),
+            true, false, false, &AtomicBool::new(false), &mut stats,
+        ).unwrap();
+        assert_eq!(stats.underpath_segments, 0);
+        assert_eq!(stats.jump_count, 1);
     }
 
     #[test]

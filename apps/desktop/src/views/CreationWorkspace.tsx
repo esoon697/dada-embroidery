@@ -635,6 +635,11 @@ export function CreationWorkspace({ onSetup }: { onSetup: () => void }): JSX.Ele
                         />
                       </label>
                       <Toggle
+                        checked={activeImport.traceOptions.thinLinesToStitches ?? false}
+                        onChange={(value) => updateImport({ thinLinesToStitches: value })}
+                        label="保留细线和小色块"
+                      />
+                      <Toggle
                         checked={activeImport.traceOptions.removeBackground}
                         onChange={(value) => updateImport({ removeBackground: value })}
                         label="忽略纯色背景"

@@ -11,6 +11,8 @@ import {
   createEmbroideryObject,
   createPathObject,
   normalizeStitchInput,
+  encodeDst,
+  verifyDstRoundTrip,
   validateCanonicalStitchPlan,
   type EngineGenerateInput,
 } from '@aemb/core';
@@ -226,6 +228,33 @@ describe('EngineSidecarScheduler with test double', () => {
 });
 
 describe.skipIf(!rustBinary)('real aemb-engine sidecar', () => {
+  it('generates the five decorative outlines in Rust and verifies each DST', async () => {
+    const scheduler = makeScheduler({ launch: { command: rustBinary! }, requestTimeoutMs: 5000 });
+    try {
+      const health = await scheduler.health();
+      const kinds = ['doubleRun', 'sculpture', 'zigzag', 'blanket', 'stem'] as const;
+      expect(health.capabilities.stitchTypes).toEqual(expect.arrayContaining([...kinds]));
+      for (const kind of kinds) {
+        const input = engineInput();
+        const object = input.snapshot.objects[0]!;
+        object.stitchType = kind;
+        object.rings = [[[10, 10], [14, 10]]];
+        object.openContours = true;
+        object.parameters.runningStitchLengthMm = 2;
+        object.parameters.outlineWidthMm = 3;
+        input.inputDigest = computeStitchInputDigestFromSnapshot(input.snapshot);
+        const { plan } = await scheduler.generate(input, { requestId: 'job_outline_' + kind });
+        expect(validateCanonicalStitchPlan(plan).issues).toEqual([]);
+        expect(plan.stitches.filter(s => s.kind === 'normal').length).toBeGreaterThanOrEqual(4);
+        expect(verifyDstRoundTrip(encodeDst(plan.stitches), plan.stitches).ok).toBe(true);
+        if (kind === 'blanket') expect(plan.stitches.some(s => s.y === 13)).toBe(true);
+      }
+      await scheduler.shutdown();
+    } finally {
+      scheduler.disposeNow();
+    }
+  });
+
   it('handshakes, describes production capabilities, generates a fill plan and shuts down', async () => {
     const progress: SidecarProgressEvent[] = [];
     const scheduler = makeScheduler({ launch: { command: rustBinary! }, requestTimeoutMs: 5000 }, progress);

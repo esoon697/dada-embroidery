@@ -111,7 +111,11 @@ export function traceRasterImage(input: {
     heightPx,
     fileName: source.fileName,
   });
+  const ignoreSpecks = options.ignoreSpecksMm ?? 1;
+  let filteredSpecks = 0;
   const traced = rasterToObjects(raster, {
+    minSpanMm: ignoreSpecks,
+    onSmallSpan: () => { filteredSpecks++; },
     assetId: asset.id,
     canvasWidthMm: Math.max(20, Number(payload.canvasWidthMm) || 120),
     canvasHeightMm: Math.max(20, Number(payload.canvasHeightMm) || 120),
@@ -130,18 +134,19 @@ export function traceRasterImage(input: {
   const warnings = traced.warnings.flatMap(message => {
     if (message.startsWith('Crop applied') || message.startsWith('Palette reduced')) return [];
     if (message.startsWith('No opaque pixels')) return ['去除背景后没有剩余色块。'];
-    if (message.startsWith('Quantization produced')) return ['所有分区都小于最小面积。'];
+    if (message.startsWith('Quantization produced')) return filteredSpecks ? [] : ['所有分区都小于最小面积。'];
     return [message];
   });
   let objects = traced.objects;
-  const ignoreSpecks = options.ignoreSpecksMm ?? 1;
   if (ignoreSpecks > 0) {
+    // Simplification can shrink a bounding box below the cutoff.
     const kept = objects.filter((object) => {
       const bounds = objectBounds(object);
       return Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) >= ignoreSpecks;
     });
-    if (kept.length !== objects.length) {
-      warnings.push(`已过滤 ${objects.length - kept.length} 个小于 ${ignoreSpecks} mm 的杂点。`);
+    filteredSpecks += objects.length - kept.length;
+    if (filteredSpecks > 0) {
+      warnings.push(`已过滤 ${filteredSpecks} 个小于 ${ignoreSpecks} mm 的杂点。`);
     }
     objects = kept;
   }

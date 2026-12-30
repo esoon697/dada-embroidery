@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub const STITCH_TYPES: &[&str] = &["running", "tatami", "fill", "satin", "bean", "doubleRun", "sculpture", "zigzag", "blanket", "stem"];
 pub const ENGINE_ID: &str = "aemb-engine";
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PLAN_SCHEMA_VERSION: u32 = 1;
@@ -68,18 +69,19 @@ pub fn descriptor() -> EngineDescriptor {
         engine: engine_ref(),
         protocol_versions: vec![PROTOCOL_VERSION],
         implementation: "production",
-        stitch_types: vec!["running", "tatami", "fill", "satin", "bean"],
+        stitch_types: STITCH_TYPES.to_vec(),
         events: vec!["normal", "jump", "trim", "color-change", "stop", "end"],
         parameters: vec![
             json!({"key":"densityMm","stitchTypes":["fill","tatami"],"valueType":"number","unit":"mm","min":0.15,"max":2.0,"step":0.05,"support":"native"}),
             json!({"key":"angleDeg","stitchTypes":["fill","tatami","satin"],"valueType":"number","unit":"deg","min":0.0,"max":180.0,"step":5.0,"support":"native"}),
             json!({"key":"underlay","stitchTypes":["fill","tatami","satin"],"valueType":"enum","support":"native"}),
-            json!({"key":"pullCompensationMm","stitchTypes":["fill","tatami","satin","running","bean"],"valueType":"number","unit":"mm","min":0.0,"max":1.0,"step":0.05,"support":"native"}),
-            json!({"key":"maxStitchLengthMm","stitchTypes":["fill","tatami","satin","running","bean"],"valueType":"number","unit":"mm","min":0.5,"max":12.7,"step":0.1,"support":"native"}),
+            json!({"key":"pullCompensationMm","stitchTypes":STITCH_TYPES,"valueType":"number","unit":"mm","min":0.0,"max":1.0,"step":0.05,"support":"native"}),
+            json!({"key":"maxStitchLengthMm","stitchTypes":STITCH_TYPES,"valueType":"number","unit":"mm","min":0.5,"max":12.7,"step":0.1,"support":"native"}),
             json!({"key":"minStitchLengthMm","stitchTypes":["fill","tatami"],"valueType":"number","unit":"mm","min":0.0,"max":12.7,"step":0.1,"support":"native"}),
             json!({"key":"satinSpacingMm","stitchTypes":["satin"],"valueType":"number","unit":"mm","min":0.25,"max":1.2,"step":0.05,"support":"native"}),
             json!({"key":"satinLeanDeg","stitchTypes":["satin"],"valueType":"number","unit":"deg","min":-45.0,"max":45.0,"step":5.0,"support":"native"}),
-            json!({"key":"runningStitchLengthMm","stitchTypes":["running","bean"],"valueType":"number","unit":"mm","min":0.2,"max":7.0,"step":0.1,"support":"native"}),
+            json!({"key":"outlineWidthMm","stitchTypes":["zigzag","blanket","stem"],"valueType":"number","unit":"mm","min":0.4,"max":8.0,"step":0.1,"support":"native"}),
+            json!({"key":"runningStitchLengthMm","stitchTypes":["running","bean","doubleRun","sculpture","zigzag","blanket","stem"],"valueType":"number","unit":"mm","min":0.2,"max":7.0,"step":0.1,"support":"native"}),
             json!({"key":"directionCenterMm","stitchTypes":["fill","tatami"],"valueType":"object","support":"native"}),
         ],
         supports_underlay: true,
@@ -148,6 +150,8 @@ pub struct EmbroideryParameters {
     pub satin_spacing_mm: f64,
     #[serde(default)]
     pub satin_lean_deg: Option<f64>,
+    #[serde(default)]
+    pub outline_width_mm: Option<f64>,
     pub running_stitch_length_mm: f64,
     #[serde(default)]
     pub direction_center_mm: Option<Point>,

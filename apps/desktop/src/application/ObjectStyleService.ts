@@ -1,4 +1,4 @@
-import type { EmbroideryObject, ProjectSnapshot, StitchType } from '@aemb/core';
+import { isOutlineStitch, type EmbroideryObject, type ProjectSnapshot, type StitchType } from '@aemb/core';
 
 export type ObjectStylePatch = { threadColorId?: string; stitchType?: StitchType };
 
@@ -23,9 +23,9 @@ export function planObjectStyle(
     error = '目标绣线已不存在，请重新选择。';
   } else if (patch.stitchType !== undefined && !supported.includes(patch.stitchType)) {
     error = '当前引擎不支持此针法。';
-  } else if (patch.stitchType && !['running', 'bean'].includes(patch.stitchType)
+  } else if (patch.stitchType && !isOutlineStitch(patch.stitchType)
       && paths.some(item => item.type === 'path' && item.openContours)) {
-    error = '选区含开放路径，只能批量设为平针或豆针。';
+    error = '选区含开放路径，请选择轮廓针法。';
   }
   const changes = new Map<string, Pick<EmbroideryObject, 'threadColorId' | 'stitchType'>>();
   if (!error) {

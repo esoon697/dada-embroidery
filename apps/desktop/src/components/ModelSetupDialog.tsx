@@ -10,8 +10,12 @@ const imageName = /image|dall-e|flux|imagen|绘图|生图/i;
 export function ModelSetupDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const { aiProviderStatus, aiVerified, actions, aiBusy, appInfo } = useWorkspace();
   const secure = aiProviderStatus?.secureStorageAvailable;
-  const keyHint = appInfo?.platform === 'browser'
-    ? '浏览器预览仅支持演示模型，请勿输入真实密钥。桌面版可在本机加密保存 API Key。'
+  const browser = appInfo?.platform === 'browser';
+  const insecurePage = browser && typeof window !== 'undefined' && !window.isSecureContext;
+  const keyHint = browser
+    ? insecurePage
+      ? '当前页面连接不安全。请通过 HTTPS、localhost 或 127.0.0.1 打开网页版后再填写密钥。'
+      : '密钥只保留在当前页面内存中，刷新或关闭后清除。获取模型、生图和修图时会发送给所填服务，请确认地址可信。'
     : secure
       ? '系统会在本机加密保存 API Key，密钥不会写入作品文件。获取模型、生图或修图时，密钥会发送给所选服务，请确认服务地址可信。'
       : secure === false
@@ -50,10 +54,10 @@ export function ModelSetupDialog({ onClose }: { onClose: () => void }): JSX.Elem
       setLoading(false);
     }
   };
-  const save = async (): Promise<void> => {
+  const save = async (clear = false): Promise<void> => {
     setSaving(true);
     try {
-      const message = await actions.saveAiProviderConfig({ ...credentials, model: model.trim() }, models.length > 0);
+      const message = await actions.saveAiProviderConfig(clear ? null : { ...credentials, model: model.trim() }, models.length > 0);
       setError(message);
       if (message) return;
       onClose();
@@ -81,8 +85,8 @@ export function ModelSetupDialog({ onClose }: { onClose: () => void }): JSX.Elem
             </label>
             <div className="studio-field">
               <label htmlFor="ai-api-key">API Key</label>
-              <input id="ai-api-key" aria-describedby="ai-key-hint" className="input" type="password" value={apiKey} disabled={loading || saving} autoComplete="off"
-                placeholder={image?.configured && endpoint.trim() === image.endpoint ? '留空沿用此服务已保存的密钥' : '输入服务提供的密钥'}
+              <input id="ai-api-key" aria-describedby="ai-key-hint" className="input" type="password" value={apiKey} disabled={insecurePage || loading || saving} autoComplete="off"
+                placeholder={image?.configured && endpoint.trim() === image.endpoint ? '留空沿用此服务的密钥' : '输入服务提供的密钥'}
                 onChange={e => change({ apiKey: e.target.value })} />
               <small id="ai-key-hint" className="composer-hint ai-key-hint">
                 <Icon name={secure ? 'lock' : 'info'} size={15}/>{keyHint}
@@ -93,7 +97,7 @@ export function ModelSetupDialog({ onClose }: { onClose: () => void }): JSX.Elem
               <div className="model-name-row">
                 <input className="input" id="ai-model-name" value={model} disabled={saving || loading} placeholder="输入模型名或从列表中选择"
                   onChange={e => change({ model: e.target.value })} />
-                <Button onClick={() => void loadModels()} disabled={loading || saving || !endpoint.trim()}>{loading ? '获取中…' : '获取模型'}</Button>
+                <Button onClick={() => void loadModels()} disabled={insecurePage || loading || saving || !endpoint.trim()}>{loading ? '获取中…' : '获取模型'}</Button>
               </div>
               {models.length > 0 && <Select className="input select" aria-label="服务模型列表" disabled={saving}
                 value={models.includes(model) ? model : ''} onChange={e => change({ model: e.target.value })}>
@@ -113,8 +117,11 @@ export function ModelSetupDialog({ onClose }: { onClose: () => void }): JSX.Elem
           </div>
         </div>
         <footer className="modal-foot">
+          {browser && image?.configured && (
+            <Button className="muted" variant="ghost" disabled={saving || loading || aiBusy} onClick={() => void save(true)}>清除密钥</Button>
+          )}
           <Button variant="ghost" disabled={saving} onClick={onClose}>取消</Button>
-          <Button variant="gold" onClick={() => void save()} disabled={saving || loading || aiBusy || !endpoint.trim() || !model.trim()}>
+          <Button variant="gold" onClick={() => void save()} disabled={insecurePage || saving || loading || aiBusy || !endpoint.trim() || !model.trim()}>
             {saving ? '保存中…' : '保存配置'}
           </Button>
         </footer>

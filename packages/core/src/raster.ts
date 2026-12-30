@@ -29,6 +29,9 @@ export type RasterImportOptions = {
   maxColors?: number;
   /** Components smaller than this many pixels are dropped. */
   minAreaPx?: number;
+  /** Skip components below this maximum side length before tracing them. */
+  minSpanMm?: number;
+  onSmallSpan?: () => void;
   /** Explicit millimetres-per-pixel override; otherwise the image is fitted to the canvas. */
   mmPerPixel?: number;
   /** Offset override used with an explicit mmPerPixel. */
@@ -134,6 +137,8 @@ export function rasterToObjects(image: RgbaImage, options: RasterImportOptions):
     mmPerPixel: fitted.mmPerPixel,
     offsetMm: fitted.offsetMm,
     minAreaPx,
+    minSpanMm: options.minSpanMm,
+    onSmallSpan: options.onSmallSpan,
     simplifyTolerancePx: options.simplifyTolerancePx,
     ignorePaletteIndices: options.ignorePaletteIndices,
   });

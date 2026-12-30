@@ -40,6 +40,55 @@ pub fn spans_at(rings: &[Vec<Point>], y: f64) -> Vec<(f64, f64)> {
     spans
 }
 
+/// Active edge table for monotonically increasing fill rows. Keep original
+/// endpoint order to match the arithmetic of independent scanline queries.
+pub struct ScanlineSweep {
+    pending: Vec<(Point, Point)>,
+    active: Vec<(Point, Point)>,
+    crossings: Vec<f64>,
+    spans: Vec<(f64, f64)>,
+}
+
+impl ScanlineSweep {
+    pub fn new(rings: &[Vec<Point>]) -> Self {
+        let mut pending = Vec::new();
+        for ring in rings {
+            for (i, &a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                if a.y != b.y {
+                    pending.push((a, b));
+                }
+            }
+        }
+        pending.sort_unstable_by(|(a, b), (c, d)| c.y.min(d.y).total_cmp(&a.y.min(b.y)));
+        Self { pending, active: Vec::new(), crossings: Vec::new(), spans: Vec::new() }
+    }
+
+    pub fn advance(&mut self, y: f64) -> &mut [(f64, f64)] {
+        while let Some(&(a, b)) = self.pending.last() {
+            if a.y.min(b.y) > y {
+                break;
+            }
+            self.pending.pop();
+            self.active.push((a, b));
+        }
+        self.active.retain(|(a, b)| a.y.max(b.y) > y);
+        self.crossings.clear();
+        for &(a, b) in &self.active {
+            let t = (y - a.y) / (b.y - a.y);
+            self.crossings.push(a.x + (b.x - a.x) * t);
+        }
+        self.crossings.sort_unstable_by(f64::total_cmp);
+        self.spans.clear();
+        for pair in self.crossings.chunks_exact(2) {
+            if pair[1] - pair[0] > 1e-6 {
+                self.spans.push((pair[0], pair[1]));
+            }
+        }
+        &mut self.spans
+    }
+}
+
 /// Intersect rings (even-odd) with the vertical line `x`; sorted y crossings.
 pub fn vertical_intersections(rings: &[Vec<Point>], x: f64) -> Vec<f64> {
     let mut ys = Vec::new();
@@ -159,6 +208,19 @@ mod tests {
             Point::new(x + size, y + size),
             Point::new(x, y + size),
         ]
+    }
+
+    #[test]
+    fn sweep_matches_independent_rows_at_vertices_and_holes() {
+        let rings = vec![
+            square(0., 0., 15.), square(4., 4., 2.),
+            vec![Point::new(8., 1.), Point::new(13., 7.), Point::new(8., 11.)],
+        ];
+        let mut sweep = ScanlineSweep::new(&rings);
+        for row in -5..=65 {
+            let y = row as f64 / 4.;
+            assert_eq!(sweep.advance(y), spans_at(&rings, y));
+        }
     }
 
     #[test]

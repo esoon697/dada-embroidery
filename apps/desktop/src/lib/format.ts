@@ -6,6 +6,11 @@ export const STITCH_LABELS: Record<StitchType, string> = {
   satin: '缎面',
   running: '平针',
   bean: '豆针',
+  doubleRun: '双程平针',
+  sculpture: '雕刻针',
+  zigzag: '之字针',
+  blanket: '锁边针',
+  stem: '茎针',
 };
 
 /** Build an SVG path string for a set of rings (outer first, holes after). */

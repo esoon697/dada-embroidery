@@ -132,7 +132,7 @@ fn handshake_ping_describe_shutdown_roundtrip() {
     assert_eq!(ready["descriptor"]["implementation"], "production");
     assert_eq!(
         ready["descriptor"]["stitchTypes"],
-        json!(["running", "tatami", "fill", "satin", "bean"])
+        json!(["running", "tatami", "fill", "satin", "bean", "doubleRun", "sculpture", "zigzag", "blanket", "stem"])
     );
 
     sidecar.send(&json!({"protocolVersion": 1, "type": "ping", "requestId": "ping_1"}));

@@ -1,5 +1,6 @@
 import {
   AEMB_ENGINE_REF,
+  STITCH_TYPES,
   canonicalJson,
   fnv1a64,
   type CanonicalStitchPlan,
@@ -15,11 +16,10 @@ import {
 import type { DigitizePayload, DigitizeResponse } from '../../src/shared/contracts.js';
 import { EngineSidecarError } from './errors.js';
 
-const ENGINE_STITCH_TYPES: readonly EngineStitchType[] = ['fill', 'tatami', 'satin', 'running', 'bean'];
 const ENGINE_FORMATS: readonly EngineFormat[] = ['dst', 'pes', 'svg', 'png'];
 
 function isEngineStitchType(value: string): value is EngineStitchType {
-  return (ENGINE_STITCH_TYPES as readonly string[]).includes(value);
+  return (STITCH_TYPES as readonly string[]).includes(value);
 }
 
 function isEngineFormat(value: string): value is EngineFormat {

@@ -389,7 +389,6 @@ function applyOperationToStitches(
 function buildThreadMap(basePlan: BaseStitchPlan): { byStitchId: Map<string, string>; fallback: string } {
   const fallback = basePlan.colorBlocks[0]?.threadColorId ?? 'th_black';
   const byStitchId = new Map<string, string>();
-  for (const stitch of basePlan.stitches) byStitchId.set(stitch.id, fallback);
   for (const block of basePlan.colorBlocks) {
     const start = Math.max(0, block.startStitch);
     const end = Math.min(basePlan.stitches.length - 1, block.endStitch);
@@ -403,32 +402,22 @@ function buildThreadMap(basePlan: BaseStitchPlan): { byStitchId: Map<string, str
 
 function rebuildColorBlocks(basePlan: BaseStitchPlan, stitches: readonly IdentifiedStitch[]): ColorBlock[] {
   const { byStitchId, fallback } = buildThreadMap(basePlan);
-  const threadByIndex: string[] = [];
-  for (let index = 0; index < stitches.length; index += 1) {
-    const stitch = stitches[index]!;
-    const known = byStitchId.get(stitch.id);
-    if (known) {
-      threadByIndex.push(known);
-      continue;
-    }
-    let inherited = fallback;
-    for (let previous = index - 1; previous >= 0; previous -= 1) {
-      const thread = byStitchId.get(stitches[previous]!.id);
-      if (thread) {
-        inherited = thread;
-        break;
-      }
-    }
-    if (inherited === fallback) {
-      for (let next = index + 1; next < stitches.length; next += 1) {
-        const thread = byStitchId.get(stitches[next]!.id);
-        if (thread) {
-          inherited = thread;
-          break;
-        }
-      }
-    }
-    threadByIndex.push(inherited);
+  // Rust leaves some control commands between blocks unassigned. Carry
+  // the outgoing thread through the colour change, then use the next known
+  // thread for inserted stitches. Defaulting gaps to the first spool creates
+  // phantom zero-stitch blocks on every subsequent colour change.
+  const threadByIndex: string[] = new Array(stitches.length);
+  let upcoming = fallback;
+  for (let i = stitches.length - 1; i >= 0; i--) {
+    upcoming = byStitchId.get(stitches[i]!.id) ?? upcoming;
+    threadByIndex[i] = upcoming;
+  }
+  let current: string | undefined;
+  for (let i = 0; i < stitches.length; i++) {
+    const stitch = stitches[i]!;
+    current = byStitchId.get(stitch.id) ?? current ?? threadByIndex[i]!;
+    threadByIndex[i] = current;
+    if (stitch.kind === 'color-change') current = undefined;
   }
   const blocks: ColorBlock[] = [];
   let start = 0;

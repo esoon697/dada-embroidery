@@ -279,7 +279,7 @@ export type WorkspaceActions = {
   finishSimplifySession(apply: boolean): void;
   updateAiDraft(patch: Partial<AiDraftState>): void;
   listAiModels(payload: AiModelListPayload): Promise<string[]>;
-  saveAiProviderConfig(payload: AiConfigurePayload, listed?: boolean): Promise<string | null>;
+  saveAiProviderConfig(payload: AiConfigurePayload | null, listed?: boolean): Promise<string | null>;
   newAiSession(): void;
   selectAiSession(sessionId: string): void;
   selectAiCandidate(candidateId: string | null): void;

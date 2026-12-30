@@ -3,7 +3,7 @@ import type { Vec2 } from './units.js';
 import { roundMm } from './units.js';
 import type { PathObject, SourceRef } from './design.js';
 import { createPathObject } from './design.js';
-import { pointInRing, ringSignedArea } from './geometry.js';
+import { boundsOfRings, pointInRing, ringSignedArea } from './geometry.js';
 
 export type SvgImportOptions = {
   /** Target canvas size; imported artwork is centred and uniformly scaled to fit. */
@@ -185,6 +185,16 @@ function quadraticPoint(p0: Vec2, p1: Vec2, p2: Vec2, t: number): Vec2 {
   };
 }
 
+// Linear interpolation error is at most max|B″| / (8 * segments²).
+// Work in source units, accounting for both SVG transforms and canvas fitting.
+function curveSteps(curvature: number, tolerance: number): number {
+  return Math.min(512, Math.max(1, Math.ceil(Math.sqrt(curvature / (8 * tolerance)))));
+}
+
+function secondDifference(a: Vec2, b: Vec2, c: Vec2): number {
+  return Math.hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
+}
+
 function arcPoints(
   start: Vec2,
   rxIn: number,
@@ -193,7 +203,9 @@ function arcPoints(
   largeArc: boolean,
   sweep: boolean,
   end: Vec2,
+  tolerance: number,
 ): Vec2[] {
+  if (start.x === end.x && start.y === end.y) return [];
   let rx = Math.abs(rxIn);
   let ry = Math.abs(ryIn);
   if (rx === 0 || ry === 0) return [end];
@@ -223,12 +235,11 @@ function arcPoints(
   const uy = (y1 - cy1) / ry;
   const vx = (-x1 - cx1) / rx;
   const vy = (-y1 - cy1) / ry;
-  let startAngle = angleOf(1, 0) - angleOf(ux, uy);
-  let deltaAngle = angleOf(ux, uy) - angleOf(vx, vy);
+  const startAngle = angleOf(ux, uy);
+  let deltaAngle = angleOf(vx, vy) - startAngle;
   if (!sweep && deltaAngle > 0) deltaAngle -= Math.PI * 2;
   if (sweep && deltaAngle < 0) deltaAngle += Math.PI * 2;
-  startAngle = -startAngle;
-  const segments = Math.max(4, Math.ceil(Math.abs(deltaAngle) / (Math.PI / 16)));
+  const segments = Math.max(4, curveSteps(Math.max(rx, ry) * deltaAngle ** 2, tolerance));
   const points: Vec2[] = [];
   for (let i = 1; i <= segments; i += 1) {
     const theta = startAngle + (deltaAngle * i) / segments;
@@ -240,7 +251,7 @@ function arcPoints(
   return points;
 }
 
-function flattenPathData(data: string): Vec2[][] {
+function flattenPathData(data: string, tolerance: number): Vec2[][] {
   const rings: Vec2[][] = [];
   let current: Vec2 = { x: 0, y: 0 };
   let subpathStart: Vec2 = { x: 0, y: 0 };
@@ -252,164 +263,157 @@ function flattenPathData(data: string): Vec2[][] {
     ring = [];
   };
   const commands = tokenizePathData(data);
-  let index = 0;
-  while (index < commands.length) {
-    let { command, args } = commands[index]!;
-    if (command === 'Z' || command === 'z') {
+  for (const { command, args } of commands) {
+    const relative = command === command.toLowerCase();
+    let upper = command.toUpperCase();
+    if (upper === 'Z') {
       pushRing();
       current = { ...subpathStart };
       lastControl = null;
-      lastCommand = command;
-      index += 1;
+      lastCommand = upper;
       continue;
     }
-    const relative = command === command.toLowerCase();
-    const upper = command.toUpperCase();
+    let cursor = 0;
     const take = (count: number): number[] | null => {
-      if (args.length < count) return null;
-      const values = args.slice(0, count);
-      args = args.slice(count);
-      commands[index] = { command, args };
-      return values;
+      if (cursor + count > args.length) return null;
+      cursor += count;
+      return args.slice(cursor - count, cursor);
     };
-    if (upper === 'M') {
-      const values = take(2);
-      if (!values) break;
-      const point = { x: values[0]!, y: values[1]! };
-      const absolute = relative ? { x: current.x + point.x, y: current.y + point.y } : point;
-      pushRing();
-      current = absolute;
-      subpathStart = absolute;
-      ring = [current];
-      lastControl = null;
-      // Subsequent coordinate pairs are implicit line-tos.
-      if (args.length >= 2) commands[index] = { command: relative ? 'l' : 'L', args };
-      else index += 1;
-      lastCommand = 'M';
-      continue;
+    while (cursor < args.length) {
+      if (lastCommand === 'Z' && upper !== 'M') ring = [current];
+      if (upper === 'M') {
+        const values = take(2);
+        if (!values) break;
+        const point = { x: values[0]!, y: values[1]! };
+        const absolute = relative ? { x: current.x + point.x, y: current.y + point.y } : point;
+        pushRing();
+        current = absolute;
+        subpathStart = absolute;
+        ring = [current];
+        lastControl = null;
+        // Subsequent coordinate pairs are implicit line-tos.
+        upper = 'L';
+        lastCommand = 'M';
+        continue;
+      }
+      if (upper === 'L') {
+        const values = take(2);
+        if (!values) break;
+        const point = { x: values[0]!, y: values[1]! };
+        current = relative ? { x: current.x + point.x, y: current.y + point.y } : point;
+        ring.push(current);
+        lastControl = null;
+        lastCommand = 'L';
+        continue;
+      }
+      if (upper === 'H') {
+        const value = take(1);
+        if (!value) break;
+        current = { x: relative ? current.x + value[0]! : value[0]!, y: current.y };
+        ring.push(current);
+        lastControl = null;
+        lastCommand = 'H';
+        continue;
+      }
+      if (upper === 'V') {
+        const value = take(1);
+        if (!value) break;
+        current = { x: current.x, y: relative ? current.y + value[0]! : value[0]! };
+        ring.push(current);
+        lastControl = null;
+        lastCommand = 'V';
+        continue;
+      }
+      if (upper === 'C') {
+        const values = take(6);
+        if (!values) break;
+        const p1 = { x: values[0]!, y: values[1]! };
+        const p2 = { x: values[2]!, y: values[3]! };
+        const p3 = { x: values[4]!, y: values[5]! };
+        const c1 = relative ? { x: current.x + p1.x, y: current.y + p1.y } : p1;
+        const c2 = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
+        const end = relative ? { x: current.x + p3.x, y: current.y + p3.y } : p3;
+        const steps = curveSteps(6 * Math.max(secondDifference(current, c1, c2), secondDifference(c1, c2, end)), tolerance);
+        for (let i = 1; i <= steps; i++) ring.push(cubicPoint(current, c1, c2, end, i / steps));
+        current = end;
+        lastControl = c2;
+        lastCommand = 'C';
+        continue;
+      }
+      if (upper === 'S') {
+        const values = take(4);
+        if (!values) break;
+        const p2 = { x: values[0]!, y: values[1]! };
+        const p3 = { x: values[2]!, y: values[3]! };
+        const c2 = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
+        const end = relative ? { x: current.x + p3.x, y: current.y + p3.y } : p3;
+        const c1: Vec2 = lastControl && (lastCommand === 'C' || lastCommand === 'S')
+          ? { x: 2 * current.x - lastControl.x, y: 2 * current.y - lastControl.y }
+          : current;
+        const steps = curveSteps(6 * Math.max(secondDifference(current, c1, c2), secondDifference(c1, c2, end)), tolerance);
+        for (let i = 1; i <= steps; i++) ring.push(cubicPoint(current, c1, c2, end, i / steps));
+        current = end;
+        lastControl = c2;
+        lastCommand = 'S';
+        continue;
+      }
+      if (upper === 'Q') {
+        const values = take(4);
+        if (!values) break;
+        const p1 = { x: values[0]!, y: values[1]! };
+        const p2 = { x: values[2]!, y: values[3]! };
+        const c1 = relative ? { x: current.x + p1.x, y: current.y + p1.y } : p1;
+        const end = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
+        const steps = curveSteps(2 * secondDifference(current, c1, end), tolerance);
+        for (let i = 1; i <= steps; i++) ring.push(quadraticPoint(current, c1, end, i / steps));
+        current = end;
+        lastControl = c1;
+        lastCommand = 'Q';
+        continue;
+      }
+      if (upper === 'T') {
+        const values = take(2);
+        if (!values) break;
+        const end = relative ? { x: current.x + values[0]!, y: current.y + values[1]! } : { x: values[0]!, y: values[1]! };
+        const c1: Vec2 = lastControl && (lastCommand === 'Q' || lastCommand === 'T')
+          ? { x: 2 * current.x - lastControl.x, y: 2 * current.y - lastControl.y }
+          : current;
+        const steps = curveSteps(2 * secondDifference(current, c1, end), tolerance);
+        for (let i = 1; i <= steps; i++) ring.push(quadraticPoint(current, c1, end, i / steps));
+        current = end;
+        lastControl = c1;
+        lastCommand = 'T';
+        continue;
+      }
+      if (upper === 'A') {
+        const values = take(7);
+        if (!values) break;
+        const rx = values[0]!;
+        const ry = values[1]!;
+        const rotation = values[2]!;
+        const largeArc = values[3] !== 0;
+        const sweep = values[4] !== 0;
+        const endRaw = { x: values[5]!, y: values[6]! };
+        const end = relative ? { x: current.x + endRaw.x, y: current.y + endRaw.y } : endRaw;
+        const arc = arcPoints(current, rx, ry, rotation, largeArc, sweep, end, tolerance);
+        for (const point of arc) ring.push(point);
+        current = end;
+        lastControl = null;
+        lastCommand = 'A';
+        continue;
+      }
+      break;
     }
-    if (upper === 'L') {
-      const values = take(2);
-      if (!values) break;
-      const point = { x: values[0]!, y: values[1]! };
-      current = relative ? { x: current.x + point.x, y: current.y + point.y } : point;
-      ring.push(current);
-      lastControl = null;
-      if (args.length < 2) index += 1;
-      lastCommand = 'L';
-      continue;
-    }
-    if (upper === 'H') {
-      const value = take(1);
-      if (!value) break;
-      current = { x: relative ? current.x + value[0]! : value[0]!, y: current.y };
-      ring.push(current);
-      lastControl = null;
-      if (args.length < 1) index += 1;
-      lastCommand = 'H';
-      continue;
-    }
-    if (upper === 'V') {
-      const value = take(1);
-      if (!value) break;
-      current = { x: current.x, y: relative ? current.y + value[0]! : value[0]! };
-      ring.push(current);
-      lastControl = null;
-      if (args.length < 1) index += 1;
-      lastCommand = 'V';
-      continue;
-    }
-    if (upper === 'C') {
-      const values = take(6);
-      if (!values) break;
-      const p1 = { x: values[0]!, y: values[1]! };
-      const p2 = { x: values[2]!, y: values[3]! };
-      const p3 = { x: values[4]!, y: values[5]! };
-      const c1 = relative ? { x: current.x + p1.x, y: current.y + p1.y } : p1;
-      const c2 = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
-      const end = relative ? { x: current.x + p3.x, y: current.y + p3.y } : p3;
-      for (let i = 1; i <= 12; i += 1) ring.push(cubicPoint(current, c1, c2, end, i / 12));
-      current = end;
-      lastControl = c2;
-      if (args.length < 6) index += 1;
-      lastCommand = 'C';
-      continue;
-    }
-    if (upper === 'S') {
-      const values = take(4);
-      if (!values) break;
-      const p2 = { x: values[0]!, y: values[1]! };
-      const p3 = { x: values[2]!, y: values[3]! };
-      const c2 = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
-      const end = relative ? { x: current.x + p3.x, y: current.y + p3.y } : p3;
-      const c1: Vec2 = lastControl
-        ? { x: 2 * current.x - lastControl.x, y: 2 * current.y - lastControl.y }
-        : current;
-      for (let i = 1; i <= 12; i += 1) ring.push(cubicPoint(current, c1, c2, end, i / 12));
-      current = end;
-      lastControl = c2;
-      if (args.length < 4) index += 1;
-      lastCommand = 'S';
-      continue;
-    }
-    if (upper === 'Q') {
-      const values = take(4);
-      if (!values) break;
-      const p1 = { x: values[0]!, y: values[1]! };
-      const p2 = { x: values[2]!, y: values[3]! };
-      const c1 = relative ? { x: current.x + p1.x, y: current.y + p1.y } : p1;
-      const end = relative ? { x: current.x + p2.x, y: current.y + p2.y } : p2;
-      for (let i = 1; i <= 10; i += 1) ring.push(quadraticPoint(current, c1, end, i / 10));
-      current = end;
-      lastControl = c1;
-      if (args.length < 4) index += 1;
-      lastCommand = 'Q';
-      continue;
-    }
-    if (upper === 'T') {
-      const values = take(2);
-      if (!values) break;
-      const end = relative ? { x: current.x + values[0]!, y: current.y + values[1]! } : { x: values[0]!, y: values[1]! };
-      const c1: Vec2 = lastControl
-        ? { x: 2 * current.x - lastControl.x, y: 2 * current.y - lastControl.y }
-        : current;
-      for (let i = 1; i <= 10; i += 1) ring.push(quadraticPoint(current, c1, end, i / 10));
-      current = end;
-      lastControl = c1;
-      if (args.length < 2) index += 1;
-      lastCommand = 'T';
-      continue;
-    }
-    if (upper === 'A') {
-      const values = take(7);
-      if (!values) break;
-      const rx = values[0]!;
-      const ry = values[1]!;
-      const rotation = values[2]!;
-      const largeArc = values[3] !== 0;
-      const sweep = values[4] !== 0;
-      const endRaw = { x: values[5]!, y: values[6]! };
-      const end = relative ? { x: current.x + endRaw.x, y: current.y + endRaw.y } : endRaw;
-      const arc = arcPoints(current, rx, ry, rotation, largeArc, sweep, end);
-      for (const point of arc) ring.push(point);
-      current = end;
-      lastControl = null;
-      if (args.length < 7) index += 1;
-      lastCommand = 'A';
-      continue;
-    }
-    index += 1;
   }
   pushRing();
-  void lastCommand;
   return rings;
 }
 
-function elementToRings(element: Element): Vec2[][] {
+function elementToRings(element: Element, tolerance: number): Vec2[][] {
   const tag = element.tagName.toLowerCase();
   if (tag === 'path') {
     const data = element.getAttribute('d');
-    return data ? flattenPathData(data) : [];
+    return data ? flattenPathData(data, tolerance) : [];
   }
   if (tag === 'rect') {
     const x = numberAttribute(element, 'x');
@@ -430,9 +434,10 @@ function elementToRings(element: Element): Vec2[][] {
       ];
     }
     const points: Vec2[] = [];
+    const steps = Math.max(2, curveSteps(Math.max(rx, ry) * (Math.PI / 2) ** 2, tolerance));
     const corner = (cx: number, cy: number, start: number): void => {
-      for (let i = 0; i <= 6; i += 1) {
-        const angle = start + (Math.PI / 2) * (i / 6);
+      for (let i = 0; i <= steps; i += 1) {
+        const angle = start + (Math.PI / 2) * (i / steps);
         points.push({ x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
       }
     };
@@ -449,8 +454,9 @@ function elementToRings(element: Element): Vec2[][] {
     const ry = tag === 'circle' ? numberAttribute(element, 'r') : numberAttribute(element, 'ry');
     if (rx <= 0 || ry <= 0) return [];
     const points: Vec2[] = [];
-    for (let i = 0; i < 64; i += 1) {
-      const angle = (Math.PI * 2 * i) / 64;
+    const steps = 4 * Math.max(3, curveSteps(Math.max(rx, ry) * (Math.PI / 2) ** 2, tolerance));
+    for (let i = 0; i < steps; i += 1) {
+      const angle = (Math.PI * 2 * i) / steps;
       points.push({ x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
     }
     return [points];
@@ -477,7 +483,7 @@ type Candidate = { rings: Vec2[][]; color: string; name: string };
 
 /**
  * Import an SVG document as editable filled path objects. Curves are flattened
- * at ~1/12 per segment, shapes without fill are skipped, and nested subpaths
+ * with a 0.05 mm target error, shapes without fill are skipped, and nested subpaths
  * become holes of their nearest containing outline.
  */
 export function importSvg(svgText: string, options: SvgImportOptions): SvgImportResult {
@@ -544,7 +550,9 @@ export function importSvg(svgText: string, options: SvgImportOptions): SvgImport
       }
       return;
     }
-    const rings = color === 'none' ? [] : elementToRings(element);
+    const stretch = Math.hypot(matrix[0], matrix[1], matrix[2], matrix[3]);
+    const tolerance = 0.05 / Math.max(1e-9, scale * stretch);
+    const rings = color === 'none' ? [] : elementToRings(element, tolerance);
     if (!rings.some(ring => ring.length >= 3)) {
       if (stroke) warnings.push(`Skipped stroke-only <${tag}> element (strokes are not embroidered yet).`);
       return;
@@ -576,17 +584,28 @@ export function importSvg(svgText: string, options: SvgImportOptions): SvgImport
   const startZ = options.startZOrder ?? 0;
   let counter = 0;
   for (const candidate of candidates) {
-    const subpaths = candidate.rings.map((ring) => normalizeRing(ring));
-    const outers: Vec2[][] = [];
-    const holes: Vec2[][] = [];
-    for (const ring of subpaths) {
-      const depth = subpaths.filter((other) => other !== ring && pointInRing(ring[0]!, other)).length;
-      if (depth % 2 === 0) outers.push(ring);
-      else holes.push(ring);
+    const subpaths = candidate.rings.map(normalizeRing)
+      .filter(ring => ring.length >= 3 && Math.abs(ringSignedArea(ring)) > 1e-9)
+      .map(ring => ({ ring, bounds: boundsOfRings([ring]), area: Math.abs(ringSignedArea(ring)),
+        depth: 0, holes: [] as Vec2[][] }));
+    // Resolve parents from large to small, preserving source order for output.
+    const sorted = [...subpaths].sort((a, b) => b.area - a.area);
+    for (let i = 1; i < sorted.length; i++) {
+      const child = sorted[i]!;
+      const box = child.bounds;
+      for (let j = i - 1; j >= 0; j--) {
+        const parent = sorted[j]!;
+        const p = parent.bounds;
+        if (parent.area <= child.area || p.minX > box.minX || p.minY > box.minY ||
+            p.maxX < box.maxX || p.maxY < box.maxY || !pointInRing(child.ring[0]!, parent.ring)) continue;
+        child.depth = parent.depth + 1;
+        if (child.depth % 2) parent.holes.push(ensureNegative(child.ring));
+        break;
+      }
     }
-    for (const outer of outers) {
-      const ownHoles = holes.filter((hole) => pointInRing(hole[0]!, outer));
-      const ringSet = [ensurePositive(outer), ...ownHoles.map(ensureNegative)];
+    for (const { ring, depth, holes } of subpaths) {
+      if (depth % 2) continue;
+      const ringSet = [ensurePositive(ring), ...holes];
       const sourceRef: SourceRef = {
         kind: 'svg',
         assetId: options.assetId,
@@ -618,7 +637,7 @@ function normalizeRing(ring: Vec2[]): Vec2[] {
   if (cleaned.length >= 3) {
     const first = cleaned[0]!;
     const last = cleaned[cleaned.length - 1]!;
-    if (Math.abs(first.x - last.x) < 0.01 && Math.abs(first.y - last.y) < 0.01) cleaned.pop();
+    if (Math.hypot(first.x - last.x, first.y - last.y) <= 0.01) cleaned.pop();
   }
   return cleaned;
 }

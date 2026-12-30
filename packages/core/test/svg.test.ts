@@ -36,6 +36,29 @@ describe('svg import', () => {
     expect(boundsOfRings([inner]).maxX).toBeLessThan(boundsOfRings([outer]).maxX);
   });
 
+  it('attaches each hole only to its immediate parent and removes collapsed subpaths', () => {
+    const data = 'M0 0H100V100H0Z M10 10H90V90H10Z M20 20H80V80H20Z M30 30H70V70H30Z M1 1L1 1L1 1Z';
+    const result = importSvg(svg(`<path fill-rule="evenodd" d="${data}"/>`), canvas);
+    expect(result.objects.map(object => object.rings.length)).toEqual([2, 2]);
+  });
+
+  it('uses the requested arc sweep and snaps the endpoint of a nearly closed path', () => {
+    const result = importSvg(svg('<path d="M10 50 A40 40 0 0 1 90 50 L10.002 50Z"/>'), canvas);
+    const ring = result.objects[0]!.rings[0]!;
+    expect(boundsOfRings([ring]).minY).toBeCloseTo(16, 1);
+    expect(boundsOfRings([ring]).maxY).toBe(60);
+    expect(ring.filter(point => point.x < 16.01)).toHaveLength(1);
+  });
+
+  it('samples curves according to size and handles relative implicit lines after a close', () => {
+    const data = 'M0 0 Q50 100 100 0Z m0 55 5 0 0 5z';
+    const small = importSvg(svg(`<path d="${data}"/>`), { canvasWidthMm: 25, canvasHeightMm: 25 });
+    const large = importSvg(svg(`<path d="${data}"/>`), canvas);
+    expect(large.objects).toHaveLength(2);
+    expect(large.objects[0]!.rings[0]!.length).toBeGreaterThan(small.objects[0]!.rings[0]!.length);
+    expect(large.objects[1]!.rings[0]).toHaveLength(3);
+  });
+
   it('applies nested transforms', () => {
     const result = importSvg(
       svg('<g transform="translate(10 10)"><rect x="0" y="0" width="10" height="10" fill="#00aa55" transform="scale(2)"/></g>'),

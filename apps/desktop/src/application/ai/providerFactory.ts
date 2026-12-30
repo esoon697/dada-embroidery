@@ -1,4 +1,5 @@
-import type { AiProvider } from '@aemb/core';
+import type { AiGenerationRequest, AiProvider } from '@aemb/core';
+import { imageServiceId } from './openAiEndpoints';
 import type { AiProviderConfigStatus, AiProviderStatus } from '../../shared/contracts';
 import { createOpenAiImageProvider } from './openAiImageProvider';
 
@@ -40,15 +41,16 @@ export function buildAiProviderStatuses(credentials: AiProviderCredentials): AiP
   };
 }
 
-export function createAiProviderById(id: string, credentials: AiProviderCredentials): AiProvider {
-  if (id === OPENAI_IMAGE_PROVIDER_ID) {
-    const config = credentials.openaiImage;
-    if (!config?.endpoint || !config.model) {
-      throw new Error('OpenAI Images Provider 尚未配置 endpoint/model。');
-    }
-    return createOpenAiImageProvider(config);
+export function providerForRequest(request: AiGenerationRequest, credentials: AiProviderCredentials, fetchImpl?: typeof fetch): AiProvider {
+  if (request.providerId !== OPENAI_IMAGE_PROVIDER_ID) throw new Error('仅支持图片模型。');
+  const config = credentials.openaiImage;
+  if (!config?.endpoint || !config.model) throw new Error('请先在 AI 设置中配置图片服务。');
+  if (request.modelId !== config.model) throw new Error('图片模型已更改，请重新提交。');
+  const expected = request.providerParameters?.serviceId;
+  if (expected && expected !== imageServiceId(config.endpoint)) {
+    throw new Error('[service-changed:final] 图片服务地址已更改，请检查设置后重新提交。');
   }
-  throw new Error('仅支持图片模型。');
+  return createOpenAiImageProvider({ ...config, fetchImpl });
 }
 
 export function defaultProviderIdFor(credentials: AiProviderCredentials): string {

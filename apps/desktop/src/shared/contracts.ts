@@ -69,6 +69,7 @@ export type AppInfo = {
   chrome: string;
   node: string;
   platform: string;
+  desktopInstaller?: string;
   aiConfigured: boolean;
   aiModel: string | null;
   engine: EngineCapabilities;
@@ -350,6 +351,7 @@ export type AembApi = {
     config(): Promise<AiProviderConfigStatus>;
     listModels(payload: AiModelListPayload): Promise<string[]>;
     configure(payload: AiConfigurePayload): Promise<AiProviderConfigStatus>;
+    clearSession?(): Promise<AiProviderConfigStatus>;
     generate(payload: AiGeneratePayload): Promise<AiGenerationResult>;
     cancel(requestId?: string): Promise<AiCancelResult>;
   };

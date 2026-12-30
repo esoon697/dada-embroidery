@@ -9,7 +9,7 @@ use crate::model::{
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const STITCH_TYPES: [&str; 5] = ["fill", "tatami", "satin", "running", "bean"];
+use crate::model::STITCH_TYPES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValidatedInputInfo {
@@ -74,6 +74,11 @@ fn validate_object(index: usize, object: &StitchInputObject) -> Result<(), Engin
     for (label, value) in numeric_fields {
         if !value.is_finite() {
             return Err(invalid(format!("{prefix}.parameters.{label} must be finite")));
+        }
+    }
+    if let Some(width) = parameters.outline_width_mm {
+        if !(0.4..=8.0).contains(&width) {
+            return Err(invalid(format!("{prefix}.parameters.outlineWidthMm is outside 0.4–8 mm")));
         }
     }
     if let Some(lean) = parameters.satin_lean_deg {
@@ -281,6 +286,7 @@ mod tests {
                         max_stitch_length_mm: 7.0,
                         min_stitch_length_mm: 0.6,
                         satin_spacing_mm: 0.45,
+                        outline_width_mm: None,
                         satin_lean_deg: Some(0.0),
                         running_stitch_length_mm: 2.5,
                         direction_center_mm: None,
@@ -303,7 +309,7 @@ mod tests {
         assert_eq!(descriptor.implementation, "production");
         assert_eq!(
             descriptor.stitch_types,
-            vec!["running", "tatami", "fill", "satin", "bean"]
+            STITCH_TYPES
         );
         assert!(!descriptor.parameters.is_empty());
         assert!(descriptor.supports_underlay);

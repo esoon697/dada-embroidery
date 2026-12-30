@@ -22,7 +22,7 @@ import {
 import { createSyntheticAiProvider } from '../ai/syntheticProvider';
 import { createOpenAiImageProvider } from '../ai/openAiImageProvider';
 import { createOpenAiSvgProvider } from '../ai/openAiSvgProvider';
-import { listAiModels, resolveAiKey } from '../../../electron/ai-provider/modelList';
+import { listAiModels, resolveAiKey } from '../ai/modelList';
 import { buildAiProviderStatuses } from '../ai/providerFactory';
 import { restoreCanvasSnapshot, snapshotOfState } from '../../state/controllers/historyController';
 import { createInitialAiDraft, CUTOUT_PROMPT, draftIntent, imageProvider, patchAiDraft } from '../../state/aiDraftSlice';

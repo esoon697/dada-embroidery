@@ -230,8 +230,14 @@ export function LauncherView(): JSX.Element {
       )}
       <div className="home-links">
         <Button variant="ghost" disabled={disabled} onClick={() => void actions.openProject()}><Icon name="folder"/>打开项目</Button>
-        <Button variant="ghost" onClick={() => setModelDialogOpen(true)}><Icon name="settings"/>设置</Button>
+        <Button variant="ghost" onClick={() => setModelDialogOpen(true)}><Icon name="settings"/>{state.appInfo?.platform === 'browser' ? 'AI 设置' : '设置'}</Button>
         <Button variant="ghost" onClick={() => window.dispatchEvent(new Event('aemb:help'))}><Icon name="help"/>帮助</Button>
+        {state.appInfo?.desktopInstaller && (
+          <a className="home-download" href={state.appInfo.desktopInstaller} download
+            title="下载 Windows x64 安装包" aria-label="下载桌面版（Windows x64）" data-testid="desktop-download">
+            <Icon name="download"/>下载桌面版
+          </a>
+        )}
       </div>
     </header>
     <main className="home-content">

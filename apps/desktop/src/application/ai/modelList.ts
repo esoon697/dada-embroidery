@@ -1,6 +1,7 @@
-import { openAiEndpoint } from '../../src/application/ai/openAiEndpoints';
-import type { AiProviderCredentials } from '../../src/application/ai/providerFactory';
-import type { AiModelListPayload } from '../../src/shared/contracts';
+import { AiProviderError } from '@aemb/core';
+import { openAiEndpoint } from './openAiEndpoints';
+import type { AiProviderCredentials } from './providerFactory';
+import type { AiModelListPayload } from '../../shared/contracts';
 
 /** Reuse a stored key only for its original service, including its API prefix. */
 export function resolveAiKey(payload: AiModelListPayload, credentials: AiProviderCredentials): string | undefined {
@@ -26,7 +27,10 @@ export async function listAiModels(
     headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
-  }).catch(() => { throw new Error('无法连接模型列表，请检查服务地址和网络。'); });
+  }).catch(error => {
+    if (error instanceof AiProviderError) throw error;
+    throw new Error('无法连接模型列表，请检查服务地址和网络。');
+  });
   if (!response.ok) {
     const hint = response.status === 401 || response.status === 403 ? '请检查 API Key 和访问权限。' : '请检查服务地址，或手动填写模型名。';
     throw new Error(`获取模型失败（HTTP ${response.status}）。${hint}`);

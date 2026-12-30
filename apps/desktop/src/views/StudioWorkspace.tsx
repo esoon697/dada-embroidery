@@ -4,6 +4,7 @@ import {
   AEMB_ENGINE_REF,
   PLAYBACK_BASE_DURATION_MS,
   advancePlaybackCursor,
+  isOutlineStitch,
   objectBounds,
   type PathObject,
   type StitchType,
@@ -853,7 +854,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             onChange={(event) => actions.updateObjectStyles([selectedDesign.id], { stitchType: event.target.value as StitchType })}
           >
             {(Object.keys(STITCH_LABELS) as StitchType[]).map((type) => (
-              <option key={type} value={type} disabled={!engineTypes.includes(type) || (!!selectedPath.openContours && !['running', 'bean'].includes(type))}>
+              <option key={type} value={type} disabled={!engineTypes.includes(type) || (!!selectedPath.openContours && !isOutlineStitch(type))}>
                 {STITCH_LABELS[type]}{engineTypes.includes(type) ? '' : '（未开放）'}
               </option>
             ))}

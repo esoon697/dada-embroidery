@@ -7,6 +7,7 @@
 pub mod bean;
 pub mod common;
 pub mod fill;
+pub mod outline;
 pub mod running;
 pub mod satin;
 pub mod underlay;

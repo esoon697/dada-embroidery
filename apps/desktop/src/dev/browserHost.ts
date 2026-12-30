@@ -11,6 +11,7 @@
  * sidecar engine. Persistence is limited to browser local storage (with explicit
  * quota errors).
  */
+import { version as appVersion } from '../../package.json';
 import type {
   HostBridge,
   AiCancelResult,
@@ -67,7 +68,10 @@ import {
   importSvgDesign,
 } from '../application/index';
 import { buildSimplifyPreview, metricsFromRun } from '../application/SimplifyService';
-import { buildAiProviderStatuses } from '../application/ai/providerFactory';
+import { createBrowserAiSession } from './browserAi';
+
+declare const __DESKTOP_INSTALLER__: string | undefined;
+const browserAi = createBrowserAiSession();
 
 const STORAGE_KEY = 'aemb.preview.projects.v1';
 const RECOVERY_KEY = 'aemb.preview.recovery.v1';
@@ -351,16 +355,20 @@ const fixtureImageProvider: AiProvider = {
 
 const api: HostBridge = {
   app: {
-    info: async (): Promise<AppInfo> => ({
-      version: '0.2.0 · 浏览器预览',
-      electron: 'n/a',
-      chrome: navigator.userAgent,
-      node: 'n/a',
-      platform: 'browser',
-      aiConfigured: false,
-      aiModel: null,
-      engine: engine.getCapabilities(),
-    }),
+    info: async (): Promise<AppInfo> => {
+      const image = browserAi.status().providers.find(provider => provider.configured);
+      return {
+        version: appVersion + ' · 网页版',
+        electron: 'n/a',
+        chrome: navigator.userAgent,
+        node: 'n/a',
+        platform: 'browser',
+        desktopInstaller: typeof __DESKTOP_INSTALLER__ === 'string' ? __DESKTOP_INSTALLER__ : undefined,
+        aiConfigured: !!image,
+        aiModel: image?.modelId ?? null,
+        engine: engine.getCapabilities(),
+      };
+    },
     closeWindow: async () => {
       window.close();
     },
@@ -411,7 +419,7 @@ const api: HostBridge = {
       createEmptyProject({
         id: newId('prj'),
         name: assertName(options?.name, '未命名设计'),
-        appVersion: '0.2.0',
+        appVersion,
         widthMm: Math.max(20, Math.min(600, Number(options?.widthMm) || 120)),
         heightMm: Math.max(20, Math.min(600, Number(options?.heightMm) || 120)),
       }),
@@ -492,7 +500,7 @@ const api: HostBridge = {
   },
   ai: {
     config: async (): Promise<AiProviderConfigStatus> => {
-      const status = buildAiProviderStatuses({ secureStorageAvailable: false });
+      const status = browserAi.status();
       const providers = [
         ...status.providers,
         {
@@ -512,11 +520,14 @@ const api: HostBridge = {
         defaultModelId: hasReal ? status.defaultModelId : 'fixture-v1',
       };
     },
-    listModels: async () => {
-      throw new Error('请在桌面端获取模型列表。');
+    listModels: browserAi.listModels,
+    configure: async payload => {
+      browserAi.configure(payload);
+      return api.ai.config();
     },
-    configure: async () => {
-      throw new Error('浏览器预览仅提供演示模型；请在桌面端配置真实模型。');
+    clearSession: async () => {
+      browserAi.clear();
+      return api.ai.config();
     },
     generate: async (payload: AiGeneratePayload): Promise<AiProviderGenerationResult> => {
       const request = payload?.request;
@@ -525,8 +536,7 @@ const api: HostBridge = {
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) {
         throw new Error('请先描述想要的设计。');
       }
-      if (request.providerId !== FIXTURE_PROVIDER_ID) throw new Error('浏览器预览仅支持演示图片模型。');
-      const selectedProvider = fixtureImageProvider;
+      const selectedProvider = request.providerId === FIXTURE_PROVIDER_ID ? fixtureImageProvider : browserAi.provider(request);
       const validation = selectedProvider.validateRequest(request);
       if (!validation.ok) {
         throw new Error(validation.issues.map((item) => item.message).join('；'));
@@ -535,7 +545,7 @@ const api: HostBridge = {
       const controller = new AbortController();
       activeAiJobs.set(requestId, controller);
       try {
-        return await selectedProvider.generate(request, { signal: controller.signal, timeoutMs: 30_000 });
+        return await selectedProvider.generate(request, { signal: controller.signal, timeoutMs: 120_000 });
       } catch (error) {
         if (controller.signal.aborted) throw abortError('AI generation cancelled');
         throw error;

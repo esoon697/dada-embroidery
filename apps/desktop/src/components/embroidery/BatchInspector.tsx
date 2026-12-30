@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { StitchType } from '@aemb/core';
+import { isOutlineStitch, type StitchType } from '@aemb/core';
 import { planObjectStyle, type ObjectStylePatch } from '../../application/ObjectStyleService';
 import { useWorkspace } from '../../state/workspace';
 import { threadLabel } from '../../lib/format';
@@ -61,10 +61,10 @@ export function BatchInspector({ types, labels }: {
               <Select className="input" data-testid="batch-stitch" value={patch.stitchType ?? ''}
                 onChange={event => setPatch({ ...patch, stitchType: (event.target.value || undefined) as StitchType | undefined })}>
                 <option value="">保持原针法</option>
-                {types.map(type => <option key={type} value={type} disabled={hasOpen && type !== 'running' && type !== 'bean'}>{labels[type]}</option>)}
+                {types.map(type => <option key={type} value={type} disabled={hasOpen && !isOutlineStitch(type)}>{labels[type]}</option>)}
               </Select>
             </label>
-            {hasOpen && <p className="muted small">开放路径限平针或豆针。</p>}
+            {hasOpen && <p className="muted small">开放路径可选轮廓针法。</p>}
             {plan.error && <p role="alert">{plan.error}</p>}
             <Button variant="gold" disabled={!plan.changes.size} data-testid="batch-apply" onClick={() => {
               actions.updateObjectStyles(selectedIds, patch);

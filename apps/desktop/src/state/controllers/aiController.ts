@@ -218,11 +218,17 @@ export function useAiController(ctx: WorkspaceControllerContext, deps: AiControl
 
   const listAiModels = useCallback((payload: AiModelListPayload) => ports.ai.listModels(payload), [ports]);
 
-  const saveAiProviderConfig = useCallback(async (payload: AiConfigurePayload, listed = false) => {
+  const saveAiProviderConfig = useCallback(async (payload: AiConfigurePayload | null, listed = false) => {
     if (coordinator.getJobs().some(job => job.status === 'queued' || job.status === 'running')) {
       return '图片生成中，请先取消或等待生成结束再保存设置。';
     }
     try {
+      if (payload === null) {
+        if (!ports.ai.clearSession) return '此功能仅适用于网页版。';
+        applyProviderStatus(await ports.ai.clearSession(), true);
+        notify('success', '已清除本页密钥，恢复演示模式。');
+        return null;
+      }
       const status = await ports.ai.configure(payload);
       const configured = status.providers.find(provider => provider.id === payload.providerId);
       applyProviderStatus(status, !!payload.apiKey, listed && configured?.endpoint === payload.endpoint);

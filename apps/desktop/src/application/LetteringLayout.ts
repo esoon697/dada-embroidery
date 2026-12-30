@@ -1,5 +1,5 @@
 import {
-  boundsOfRings, ringSignedArea, ringsArea, ringsPerimeter, simplifyPolyline, traceRegions,
+  boundsOfRings, ringsArea, ringsPerimeter, traceRegions,
   type LetteringSettings, type Vec2,
 } from '@aemb/core';
 
@@ -36,14 +36,9 @@ function outline(mask: Mask) {
   const image = { ...mask, palette: [{ r: 0, g: 0, b: 0 }], counts: [mask.count],
     coverage: [1], skippedPixels: mask.width * mask.height - mask.count };
   const regions = traceRegions(image, {
-    mmPerPixel: 1, offsetMm: { x: -pad, y: 0 }, minAreaPx: 1, simplifyTolerancePx: 0,
+    mmPerPixel: 1, offsetMm: { x: -pad, y: 0 }, minAreaPx: 1, simplifyTolerancePx: 1.1,
   });
-  return regions.map(region => region.ringsMm.map(ring => {
-    const simple = simplifyPolyline(ring, 1.1);
-    // Tiny counters and detached dots can collapse to two points. Keep the
-    // original trace in that case, or if simplification inverted its winding.
-    return simple.length >= 3 && ringSignedArea(simple) * ringSignedArea(ring) > 0 ? simple : ring;
-  }));
+  return regions.map(region => region.ringsMm);
 }
 
 // Keep only vector outlines for repeated letters and spacing/height changes.

@@ -78,6 +78,10 @@ describe('atomic embroidery style edits', () => {
     }
     expect(project).toEqual(original);
     expect(planObjectStyle(project, ['p0', 'p2'], { stitchType: 'bean' }, types).changes.size).toBe(2);
+    for (const stitchType of ['doubleRun', 'sculpture', 'zigzag', 'blanket', 'stem'] as const) {
+      expect(planObjectStyle(project, ['p0', 'p2'], { stitchType }, [...types, stitchType]).changes.size).toBe(2);
+      expect(planObjectStyle(project, ['p0', 'p2'], { stitchType }, types).changes.size).toBe(0);
+    }
   });
 
   it('keeps moved stitches intact and regeneration paused after style and sequence edits', () => {

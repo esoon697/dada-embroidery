@@ -5,7 +5,7 @@ use crate::algorithms::common::{
 };
 use crate::model::{EmbroideryParameters, EngineError};
 use crate::stitch::StitchBuilder;
-use aemb_geometry::{clamp, spans_at, Point, Rect};
+use aemb_geometry::{clamp, scanline::ScanlineSweep, Point, Rect};
 use std::sync::atomic::AtomicBool;
 
 pub fn fill_rings(
@@ -48,6 +48,7 @@ pub fn fill_rings(
     } else {
         1
     };
+    let mut sweep = ScanlineSweep::new(&rotated);
     let mut first_row = true;
     let mut previous_end: Option<Point> = None;
     for row in 0..row_count {
@@ -59,18 +60,16 @@ pub fn fill_rings(
         if y < rotated_bounds.min_y {
             continue;
         }
-        let spans = spans_at(&rotated, y);
+        let spans = sweep.advance(y);
         if spans.is_empty() {
             continue;
         }
-        let ordered: Vec<(f64, f64)> = if row % 2 == 0 {
-            spans
-        } else {
-            spans.into_iter().rev().collect()
-        };
-        for (raw_start, raw_end) in ordered {
+        let reverse = row % 2 != 0;
+        if reverse {
+            spans.reverse();
+        }
+        for (index, &(raw_start, raw_end)) in spans.iter().enumerate() {
             check_cancel(cancel)?;
-            let direction = if row % 2 == 0 { 1.0 } else { -1.0 };
             let span_length = raw_end - raw_start;
             if span_length < 1e-6 {
                 continue;
@@ -81,35 +80,34 @@ pub fn fill_rings(
             } else {
                 1
             };
-            let mut points = Vec::with_capacity(count + 1);
-            for index in 0..=count {
+            // Visit in sewing order without allocating or reversing a point
+            // buffer for every span. Preserve the original interpolation order.
+            let at = |step: usize| {
+                let index = if reverse { count - step } else { step };
                 let t = index as f64 / count as f64;
-                let x = raw_start + span_length * t;
-                points.push(unrotate(Point::new(x, y), angle, center));
-            }
-            if direction == -1.0 {
-                points.reverse();
-            }
-            let Some(first) = points.first().copied() else {
-                continue;
+                unrotate(Point::new(raw_start + span_length * t, y), angle, center)
             };
+            let first = at(0);
             if first_row {
                 builder.jump_to(first.x, first.y);
                 first_row = false;
             } else if let Some(previous_end) = previous_end {
                 let gap = previous_end.distance(first);
-                if gap <= 1.5_f64.max(density * 3.0) {
+                // Only join turns between rows. Even a narrow same-row gap
+                // represents an excluded interval (a hole or concave notch).
+                if gap < 0.01 || (index == 0 && gap <= 1.5_f64.max(density * 3.0)) {
                     stitch_limited(builder, first, max_stitch);
                 } else {
                     builder.trim();
                     builder.jump_to(first.x, first.y);
                 }
             }
-            for point in points.iter().skip(1) {
+            for step in 1..=count {
                 check_cancel(cancel)?;
-                stitch_limited(builder, *point, max_stitch);
+                let point = at(step);
+                stitch_limited(builder, point, max_stitch);
+                previous_end = Some(point);
             }
-            previous_end = points.last().copied();
         }
     }
     Ok(())
@@ -131,6 +129,7 @@ mod tests {
             max_stitch_length_mm: 7.0,
             min_stitch_length_mm: 0.6,
             satin_spacing_mm: 0.45,
+            outline_width_mm: None,
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
@@ -207,6 +206,23 @@ mod tests {
         for stitch in stitches.iter().filter(|s| s.kind == StitchKind::Normal) {
             let inside_hole = stitch.x > 16.0 && stitch.x < 24.0 && stitch.y > 16.0 && stitch.y < 24.0;
             assert!(!inside_hole, "stitch inside hole: {stitch:?}");
+        }
+    }
+
+    #[test]
+    fn short_gaps_across_a_counter_are_not_sewn() {
+        let mut builder = StitchBuilder::new();
+        builder.set_thread("th_blue");
+        let mut rings = square(0., 0., 12.);
+        rings.extend(square(5., 5., 1.));
+        let p = params(|p| p.angle_deg = 0.);
+        fill_rings(&mut builder, &rings, &p, &AtomicBool::new(false)).unwrap();
+        let stitches = builder.into_raw_stitches();
+        assert!(stitches.iter().any(|s| s.kind == StitchKind::Jump && s.y > 5. && s.y < 6.));
+        for pair in stitches.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            assert!(!(b.kind == StitchKind::Normal && b.y > 5. && b.y < 6. &&
+                a.x.min(b.x) <= 5. && a.x.max(b.x) >= 6.));
         }
     }
 

@@ -170,7 +170,7 @@ export function useExportController(ctx: WorkspaceControllerContext) {
       plan: status.plan,
       quality: current.quality,
       app: {
-        version: current.appInfo?.version ?? '0.2.0',
+        version: current.appInfo?.version,
         electron: current.appInfo?.electron ?? null,
         node: current.appInfo?.node ?? null,
       },

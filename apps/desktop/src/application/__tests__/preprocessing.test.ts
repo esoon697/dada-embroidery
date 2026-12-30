@@ -21,6 +21,26 @@ function draft(id: string, token: number) {
 }
 
 describe('shared bitmap preview state', () => {
+  it('retains a one-pixel line while filtering isolated specks before tracing', () => {
+    const width = 300;
+    const data = new Uint8ClampedArray(width * width * 4);
+    for (let x = 10; x < 30; x++) data[(20 * width + x) * 4 + 3] = 255;
+    data[3] = 255;
+    const trace = (thinLinesToStitches: boolean) => traceRasterImage({
+      payload: {
+        source: { ...source, widthPx: width, heightPx: width },
+        options: { ...options, thinLinesToStitches, ignoreSpecksMm: 1 },
+        canvasWidthMm: 120, canvasHeightMm: 120,
+      },
+      raster: { width, height: width, data }, widthPx: width, heightPx: width,
+    });
+    expect(trace(false).objects).toHaveLength(0);
+    const fine = trace(true);
+    expect(fine.objects).toHaveLength(1);
+    expect(fine.objects[0]!.rings[0]).toHaveLength(4);
+    expect(fine.warnings).toContain('已过滤 1 个小于 1 mm 的杂点。');
+  });
+
   it('discards superseded successes, errors and removed jobs independently for each item', () => {
     const active = { activeId: 'b', items: [draft('a', 3), draft('b', 2)] };
     expect(finishTrace(active, 'a', 1, { result })).toBe(active);

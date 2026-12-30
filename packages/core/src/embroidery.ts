@@ -3,7 +3,16 @@ import { clamp, type Vec2 } from './units.js';
 
 export const EMBROIDERY_SCHEMA_VERSION = 1;
 
-export type StitchType = 'tatami' | 'satin' | 'running' | 'fill' | 'bean';
+export const OUTLINE_STITCH_TYPES = ['running', 'bean', 'doubleRun', 'sculpture', 'zigzag', 'blanket', 'stem'] as const;
+export const STITCH_TYPES = ['tatami', 'fill', 'satin', ...OUTLINE_STITCH_TYPES] as const;
+export type StitchType = typeof STITCH_TYPES[number];
+export type OutlineStitchType = typeof OUTLINE_STITCH_TYPES[number];
+
+export function isOutlineStitch(type: StitchType): type is OutlineStitchType {
+  return (OUTLINE_STITCH_TYPES as readonly string[]).includes(type);
+}
+
+export const DEFAULT_OUTLINE_WIDTH_MM = 2;
 
 export type UnderlayType = 'none' | 'center' | 'edge' | 'zigzag';
 
@@ -51,6 +60,8 @@ export type EmbroideryParameters = {
   satinSpacingMm: number;
   /** Satin stitch lean in degrees (−45..45); positive slants across the column. */
   satinLeanDeg?: number;
+  /** Width of zigzag, blanket and stem outlines. Omitted on legacy objects. */
+  outlineWidthMm?: number;
   /** Running stitch length in mm. */
   runningStitchLengthMm: number;
   /** Optional fill-direction line origin in mm; changes the fill row phase. */
@@ -211,6 +222,7 @@ export const EMBROIDERY_PARAMETER_MATRIX: Record<keyof EmbroideryParameters, Par
   minStitchLengthMm: { field: 'minStitchLengthMm', effect: 'quality', summary: 'Per-object threshold used by quality tiny-stitch checks; pass step never goes below it.' },
   satinSpacingMm: { field: 'satinSpacingMm', effect: 'stitch', summary: 'Distance between satin stations along the column.' },
   satinLeanDeg: { field: 'satinLeanDeg', effect: 'stitch', summary: 'Slant applied to satin column endpoints.' },
+  outlineWidthMm: { field: 'outlineWidthMm', effect: 'stitch', summary: 'Transverse span of zigzag, blanket and stem stitches.' },
   runningStitchLengthMm: { field: 'runningStitchLengthMm', effect: 'stitch', summary: 'Running and underlay stitch step.' },
   directionCenterMm: { field: 'directionCenterMm', effect: 'stitch', summary: 'Fill scanline phase origin.' },
 };
@@ -222,6 +234,10 @@ export function validateParameterSupport(parameters: EmbroideryParameters): Arra
     if (!known.has(key)) {
       issues.push({ field: key, message: `Parameter "${key}" is not supported by the built-in digitizer and was ignored.` });
     }
+  }
+  if (parameters.outlineWidthMm !== undefined &&
+      !(parameters.outlineWidthMm >= 0.4 && parameters.outlineWidthMm <= 8)) {
+    issues.push({ field: 'outlineWidthMm', message: 'outlineWidthMm must be between 0.4 and 8 mm.' });
   }
   if (!(parameters.maxStitchLengthMm > 0)) {
     issues.push({ field: 'maxStitchLengthMm', message: 'maxStitchLengthMm must be greater than 0.' });
@@ -275,6 +291,7 @@ export function clampParameters(parameters: EmbroideryParameters): EmbroideryPar
     minStitchLengthMm: clamp(parameters.minStitchLengthMm, 0.2, 3),
     satinSpacingMm: clamp(parameters.satinSpacingMm, 0.25, 1.2),
     satinLeanDeg: clamp(parameters.satinLeanDeg ?? 0, -45, 45),
+    ...(parameters.outlineWidthMm !== undefined ? { outlineWidthMm: clamp(parameters.outlineWidthMm, 0.4, 8) } : {}),
     runningStitchLengthMm: clamp(parameters.runningStitchLengthMm, 0.8, 6),
     ...(parameters.directionCenterMm &&
     Number.isFinite(parameters.directionCenterMm.x) &&

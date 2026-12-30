@@ -120,7 +120,7 @@ pub fn zigzag_underlay(
 
 /// Apply the selected basic underlay, then set the role back to top.
 ///
-/// Running and Bean ignore underlay (decorative/top-stitch paths); Fill/Tatami
+/// Outline stitches ignore underlay (decorative/top-stitch paths); Fill/Tatami
 /// and Satin support none/edge/center/zigzag; Satin + edge also gets a center run.
 pub fn with_underlay(
     builder: &mut StitchBuilder,
@@ -130,7 +130,7 @@ pub fn with_underlay(
     cancel: &AtomicBool,
 ) -> Result<(), EngineError> {
     let max_stitch = effective_max_stitch(parameters);
-    if stitch_type != "running" && stitch_type != "bean" && parameters.underlay != "none" {
+    if matches!(stitch_type, "satin" | "fill" | "tatami") && parameters.underlay != "none" {
         builder.set_role(Some(StitchRole::Underlay));
         match parameters.underlay.as_str() {
             "edge" => {
@@ -195,6 +195,7 @@ mod tests {
             max_stitch_length_mm: 7.0,
             min_stitch_length_mm: 0.6,
             satin_spacing_mm: 0.45,
+            outline_width_mm: None,
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,

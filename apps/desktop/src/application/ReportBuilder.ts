@@ -1,3 +1,4 @@
+import { version as appVersion } from '../../package.json';
 import {
   computeStitchMetrics,
   type ExportReadiness,
@@ -83,7 +84,7 @@ export function buildExportReport(input: ReportBuilderInput): AuditReport {
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     app: {
       name: input.app?.name ?? 'DaDaStitch（哒哒）',
-      version: input.app?.version ?? '0.2.0',
+      version: input.app?.version ?? appVersion,
       electron: input.app?.electron ?? null,
       node: input.app?.node ?? null,
     },

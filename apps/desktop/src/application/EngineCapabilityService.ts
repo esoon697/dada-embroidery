@@ -1,4 +1,4 @@
-import type { EmbroideryParameters, EngineCapabilities, StitchType } from '@aemb/core';
+import { STITCH_TYPES, OUTLINE_STITCH_TYPES, type EmbroideryParameters, type EngineCapabilities, type StitchType } from '@aemb/core';
 
 export type ParameterKey = keyof EmbroideryParameters;
 export type ParameterSupport = 'native' | 'emulated' | 'unavailable';
@@ -18,19 +18,20 @@ export type ParameterSpec = {
 
 type ParameterDefinition = Omit<ParameterSpec, 'engineSupport' | 'reason'>;
 
-const ALL: StitchType[] = ['tatami', 'fill', 'satin', 'running', 'bean'];
+const ALL: StitchType[] = [...STITCH_TYPES];
 
 /** Built-in digitizer parameter matrix, mirroring EMBROIDERY_PARAMETER_MATRIX in core. */
 export const EMBROIDERY_PARAMETER_SPECS: ParameterDefinition[] = [
-  { key: 'densityMm', label: '针距（密度）', valueType: 'number', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, appliesTo: ALL },
+  { key: 'densityMm', label: '针距（密度）', valueType: 'number', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, appliesTo: ['fill', 'tatami', 'satin'] },
   { key: 'angleDeg', label: '填充角度', valueType: 'number', unit: '°', min: 0, max: 180, step: 5, appliesTo: ['tatami', 'fill', 'satin'] },
-  { key: 'underlay', label: '打底', valueType: 'enum', appliesTo: ALL },
+  { key: 'underlay', label: '打底', valueType: 'enum', appliesTo: ['fill', 'tatami', 'satin'] },
   { key: 'pullCompensationMm', label: '收缩补偿', valueType: 'number', unit: 'mm', min: 0, max: 0.8, step: 0.05, appliesTo: ALL },
   { key: 'maxStitchLengthMm', label: '最大针长', valueType: 'number', unit: 'mm', min: 3, max: 12, step: 0.5, appliesTo: ALL },
   { key: 'minStitchLengthMm', label: '最小针长', valueType: 'number', unit: 'mm', min: 0.1, max: 2.5, step: 0.1, appliesTo: ALL },
   { key: 'satinSpacingMm', label: '缎面针距', valueType: 'number', unit: 'mm', min: 0.25, max: 1.2, step: 0.05, appliesTo: ['satin'] },
   { key: 'satinLeanDeg', label: '缎面 Lean', valueType: 'number', unit: '°', min: -45, max: 45, step: 5, appliesTo: ['satin'] },
-  { key: 'runningStitchLengthMm', label: '平针/豆针针长', valueType: 'number', unit: 'mm', min: 0.8, max: 6, step: 0.1, appliesTo: ['running', 'bean'] },
+  { key: 'runningStitchLengthMm', label: '沿线针距', valueType: 'number', unit: 'mm', min: 0.8, max: 6, step: 0.1, appliesTo: [...OUTLINE_STITCH_TYPES] },
+  { key: 'outlineWidthMm', label: '针迹宽度', valueType: 'number', unit: 'mm', min: 0.4, max: 8, step: 0.1, appliesTo: ['zigzag', 'blanket', 'stem'] },
   { key: 'directionCenterMm', label: '填充方向线', valueType: 'number', appliesTo: ['tatami', 'fill'] },
 ];
 
@@ -79,9 +80,7 @@ export function parameterSpecsFor(
 
 export function supportedStitchTypes(engine: EngineCapabilities | null): StitchType[] {
   if (!engine) return ALL;
-  return engine.stitchTypes.filter((item): item is StitchType =>
-    item === 'tatami' || item === 'fill' || item === 'satin' || item === 'running' || item === 'bean',
-  );
+  return engine.stitchTypes.filter(item => STITCH_TYPES.includes(item));
 }
 
 /** Engine choices appear only for engines that are installed and validated. */

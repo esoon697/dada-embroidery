@@ -1,15 +1,15 @@
 import type { ColorBlock, Stitch, StitchStatistics } from './stitch.js';
 import { computeStatistics } from './stitch.js';
 import type { DigitizeRequest, DigitizeResult } from './digitize.js';
-import { BUILTIN_ENGINE_ID, DigitizeObjectCache, digitize } from './digitize.js';
-import type { EmbroideryDocument } from './embroidery.js';
-import { EMBROIDERY_SCHEMA_VERSION, validateParameterSupport } from './embroidery.js';
+import { BUILTIN_ENGINE_ID, BUILTIN_ENGINE_VERSION, DigitizeObjectCache, digitize } from './digitize.js';
+import type { EmbroideryDocument, StitchType } from './embroidery.js';
+import { STITCH_TYPES, EMBROIDERY_SCHEMA_VERSION, validateParameterSupport } from './embroidery.js';
 import { normalizeStitchInput } from './plan.js';
 import type { DesignDocument } from './design.js';
 import { DESIGN_SCHEMA_VERSION } from './design.js';
 import { encodeDst } from './dst.js';
 
-export type EngineStitchType = 'fill' | 'tatami' | 'satin' | 'running' | 'bean';
+export type EngineStitchType = StitchType;
 
 export type EngineFormat = 'dst' | 'pes' | 'svg' | 'png';
 
@@ -125,8 +125,8 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
     return {
       id: BUILTIN_ENGINE_ID,
       displayName: 'Built-in deterministic digitizer',
-      version: '0.2.0',
-      stitchTypes: ['fill', 'tatami', 'satin', 'running'],
+      version: BUILTIN_ENGINE_VERSION,
+      stitchTypes: [...STITCH_TYPES],
       exportFormats: ['dst'],
       importFormats: ['svg', 'png'],
       supportsUnderlay: true,
@@ -196,9 +196,10 @@ export class BuiltinDigitizerAdapter implements EngineAdapter {
           });
         }
         for (const issue of validateParameterSupport(parameters)) {
+          const invalid = ['minStitchLengthMm', 'maxStitchLengthMm', 'outlineWidthMm'].includes(issue.field);
           issues.push({
-            code: issue.field === 'minStitchLengthMm' || issue.field === 'maxStitchLengthMm' ? 'invalid-parameter' : 'unsupported-parameter',
-            severity: issue.field === 'minStitchLengthMm' || issue.field === 'maxStitchLengthMm' ? 'error' : 'warning',
+            code: invalid ? 'invalid-parameter' : 'unsupported-parameter',
+            severity: invalid ? 'error' : 'warning',
             message: issue.message,
             objectId: object.id,
           });

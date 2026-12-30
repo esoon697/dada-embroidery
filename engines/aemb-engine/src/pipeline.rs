@@ -131,6 +131,11 @@ fn generate_object_with_rings(
                 cancel,
             )?;
         }
+        kind @ ("doubleRun" | "sculpture" | "zigzag" | "blanket" | "stem") => {
+            crate::algorithms::outline::outline_pass(
+                builder, rings, kind, &object.parameters, !open, cancel,
+            )?;
+        }
         "fill" | "tatami" => {
             fill_rings(builder, rings, &object.parameters, cancel)?;
         }
@@ -195,7 +200,7 @@ fn generate_local_object(
     let open = object.open_contours.unwrap_or(false);
     let raw_rings = points_from_rings(&object.rings);
     // P5.7 pull compensation: only closed shapes have an enclosed area to
-    // compensate; open running/bean paths are left unchanged.
+    // compensate; open outline paths are left unchanged.
     let rings = if open {
         raw_rings
     } else {
@@ -694,6 +699,7 @@ mod tests {
             max_stitch_length_mm: 7.0,
             min_stitch_length_mm: 0.6,
             satin_spacing_mm: 0.45,
+            outline_width_mm: None,
             satin_lean_deg: Some(0.0),
             running_stitch_length_mm: 2.5,
             direction_center_mm: None,
@@ -735,6 +741,50 @@ mod tests {
                 fabric: json!({"id": "fabric_cotton_woven"}),
                 objects,
             },
+        }
+    }
+
+    #[test]
+    fn decorative_stitches_follow_open_paths_without_implicit_underlay() {
+        let cancel = AtomicBool::new(false);
+        for (kind, expected) in [
+            ("doubleRun", vec![(12., 10.), (14., 10.), (12., 10.), (10., 10.)]),
+            ("sculpture", vec![(12., 10.), (10., 10.), (12., 10.), (14., 10.)]),
+            ("zigzag", vec![(10.5, 11.), (11.5, 9.), (12.5, 11.), (13.5, 9.), (14., 10.)]),
+            ("blanket", vec![(12., 10.), (12., 12.), (12., 10.), (14., 10.), (14., 12.), (14., 10.)]),
+            ("stem", vec![(12., 11.), (11., 9.), (14., 11.), (13., 9.), (14., 10.)]),
+        ] {
+            let mut item = object(true, 0.5, kind, vec![vec![
+                [10., 10.], [10.1, 10.], [11., 10.], [11., 10.], [14., 10.],
+            ]]);
+            item.parameters.running_stitch_length_mm = 2.;
+            item.parameters.underlay = "edge".into();
+            let plan = generate_plan(&input(vec![item]), &cancel, |_, _| {}).unwrap();
+            let normal: Vec<_> = plan.stitches.iter().filter(|s| s.kind == StitchKind::Normal)
+                .map(|s| (s.x, s.y)).collect();
+            assert_eq!(normal, expected, "{kind}");
+            assert!(!plan.stitches.iter().any(|s| s.role == Some(StitchRole::Underlay)));
+        }
+    }
+
+    #[test]
+    fn decorative_closed_paths_obey_limits_and_cancel() {
+        for kind in ["doubleRun", "sculpture", "zigzag", "blanket", "stem"] {
+            let mut item = object(false, 0., kind, vec![vec![
+                [10., 10.], [22., 10.], [22., 20.], [10., 20.],
+            ]]);
+            item.parameters.outline_width_mm = Some(6.);
+            item.parameters.max_stitch_length_mm = 2.;
+            let job = input(vec![item]);
+            let plan = generate_plan(&job, &AtomicBool::new(false), |_, _| {}).unwrap();
+            let end = plan.stitches.iter().rev().find(|s| s.kind == StitchKind::Normal).unwrap();
+            assert_eq!((end.x, end.y), (10., 10.), "{kind}");
+            for pair in plan.stitches.windows(2) {
+                if pair[1].kind == StitchKind::Normal {
+                    assert!((pair[1].x-pair[0].x).hypot(pair[1].y-pair[0].y) <= 2.001, "{kind}");
+                }
+            }
+            assert!(generate_plan(&job, &AtomicBool::new(true), |_, _| {}).is_err());
         }
     }
 

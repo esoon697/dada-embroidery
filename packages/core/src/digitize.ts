@@ -11,7 +11,7 @@ import {
   spansAt,
 } from './geometry.js';
 import type { EmbroideryDocument, EmbroideryObject, EmbroideryParameters, StitchType } from './embroidery.js';
-import { getThread, validateParameterSupport } from './embroidery.js';
+import { DEFAULT_OUTLINE_WIDTH_MM, getThread, isOutlineStitch, validateParameterSupport, type OutlineStitchType } from './embroidery.js';
 import type { ColorBlock, Stitch, StitchDocument, StitchStatistics } from './stitch.js';
 import { StitchBuilder } from './stitch.js';
 import { fnv1a64 } from './ids.js';
@@ -81,6 +81,109 @@ function compensationRings(rings: readonly (readonly Vec2[])[], pullCompensation
 }
 
 type RingSet = Vec2[][];
+
+// Keep in sync with aemb-engine/algorithms/outline.rs. Distribute pitch
+// by arc length on smooth sections, retaining corners sharper than 45°.
+function outlineStations(ring: Vec2[], close: boolean, pitch: number): Vec2[] {
+  const path: Vec2[] = [ring[0]!];
+  for (const point of ring) {
+    if (distance(path[path.length - 1]!, point) >= 1e-8) path.push(point);
+  }
+  if (close && distance(path[0]!, path[path.length - 1]!) >= 1e-8) path.push(path[0]!);
+  const out = [path[0]!];
+  let start = 0;
+  let length = 0;
+  for (let end = 1; end < path.length; end++) {
+    const a = path[end - 1]!;
+    const b = path[end]!;
+    const c = path[end + 1];
+    const edge = distance(a, b);
+    length += edge;
+    if (c && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) >
+        Math.SQRT1_2 * edge * distance(b, c)) continue;
+    const count = Math.max(start === 0 && close && !c ? 3 : 1, Math.ceil(length / pitch));
+    if (out.length + count > 1_000_000) throw new Error('Outline exceeds the stitch limit.');
+    let i = start;
+    let prior = 0;
+    for (let k = 1; k < count; k++) {
+      const offset = length * k / count;
+      while (i + 1 < end && prior + distance(path[i]!, path[i + 1]!) < offset) {
+        prior += distance(path[i]!, path[i + 1]!);
+        i++;
+      }
+      const from = path[i]!;
+      const to = path[i + 1]!;
+      const t = (offset - prior) / distance(from, to);
+      out.push({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+    }
+    out.push(b);
+    start = end;
+    length = 0;
+  }
+  return out;
+}
+
+function decorativePass(
+  builder: StitchBuilder, rings: RingSet, kind: Exclude<OutlineStitchType, 'running'>,
+  parameters: EmbroideryParameters, close: boolean,
+): void {
+  const max = effectiveMaxStitch(parameters);
+  const pitch = clamp(parameters.runningStitchLengthMm, 0.2, max);
+  const width = parameters.outlineWidthMm ?? DEFAULT_OUTLINE_WIDTH_MM;
+  const sew = (p: Vec2) => {
+    if (builder.stitchCount >= 1_000_000) throw new Error('Outline exceeds the stitch limit.');
+    stitchLimited(builder, p, max);
+  };
+  for (const ring of rings) {
+    if (ring.length < 2) continue;
+    const points = kind === 'bean'
+      ? resamplePolyline(close ? [...ring, ring[0]!] : ring, pitch)
+      : outlineStations(ring, close, pitch);
+    if (points.length < 2) continue;
+    builder.jumpTo(points[0]!.x, points[0]!.y);
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!;
+      const b = points[i]!;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-9) continue;
+      const at = (t: number, across: number) => ({
+        x: a.x + dx * t - dy / len * width * across,
+        y: a.y + dy * t + dx / len * width * across,
+      });
+      switch (kind) {
+        case 'doubleRun':
+          sew(b);
+          break;
+        case 'bean':
+        case 'sculpture':
+          sew(b);
+          if (kind === 'bean' || i % 2 === 1) {
+            sew(a);
+            sew(b);
+          }
+          break;
+        case 'zigzag':
+          sew(at(0.25, 0.5));
+          sew(at(0.75, -0.5));
+          break;
+        case 'blanket':
+          sew(b);
+          sew(at(1, 1));
+          sew(b);
+          break;
+        case 'stem':
+          sew(at(1, 0.5));
+          sew(at(0.5, -0.5));
+          break;
+      }
+    }
+    if (kind === 'doubleRun') {
+      for (let i = points.length - 2; i >= 0; i--) sew(points[i]!);
+    } else if (kind === 'zigzag' || kind === 'stem') sew(points[points.length - 1]!);
+  }
+}
 
 function runningPass(
   builder: StitchBuilder,
@@ -168,29 +271,25 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
     if (y < rotatedBounds.minY) continue;
     const spans = spansAt(rotated, y);
     if (spans.length === 0) continue;
-    const ordered = row % 2 === 0 ? spans : [...spans].reverse();
-    for (const span of ordered) {
-      const [rawStart, rawEnd] = span;
-      const startLocal = { x: rawStart, y };
-      const endLocal = { x: rawEnd, y };
-      const direction = row % 2 === 0 ? 1 : -1;
-      const points: Vec2[] = [];
+    const reverse = row % 2 !== 0;
+    if (reverse) spans.reverse();
+    let firstSpan = true;
+    for (const [rawStart, rawEnd] of spans) {
       const spanLength = rawEnd - rawStart;
       if (spanLength < 1e-6) continue;
       const count = Math.max(1, Math.ceil(spanLength / stitchLength));
-      for (let i = 0; i <= count; i += 1) {
-        const t = i / count;
-        const x = rawStart + spanLength * t;
-        points.push(unrotate({ x, y }, angle, center));
-      }
-      if (direction === -1) points.reverse();
-      const first = points[0]!;
+      const at = (step: number) => {
+        const t = (reverse ? count - step : step) / count;
+        return unrotate({ x: rawStart + spanLength * t, y }, angle, center);
+      };
+      const first = at(0);
       if (firstRow) {
         builder.jumpTo(first.x, first.y);
         firstRow = false;
       } else if (previousEnd) {
         const gap = distance(previousEnd, first);
-        if (gap <= Math.max(1.5, density * 3)) {
+        // Separate spans on the same scanline are split by a hole or notch.
+        if (gap < 0.01 || (firstSpan && gap <= Math.max(1.5, density * 3))) {
           // Long row-to-row turns honour maxStitchLengthMm like any normal stitch.
           stitchLimited(builder, first, maxStitch);
         } else {
@@ -198,11 +297,11 @@ export function fillRings(builder: StitchBuilder, rings: RingSet, parameters: Em
           builder.jumpTo(first.x, first.y);
         }
       }
-      for (let i = 1; i < points.length; i += 1) {
-        const point = points[i]!;
-        stitchLimited(builder, point, maxStitch);
+      firstSpan = false;
+      for (let i = 1; i <= count; i++) {
+        previousEnd = at(i);
+        stitchLimited(builder, previousEnd, maxStitch);
       }
-      previousEnd = points[points.length - 1]!;
     }
   }
 }
@@ -422,7 +521,7 @@ function withUnderlay(
   addWarning: (message: string) => void,
 ): void {
   const maxStitch = effectiveMaxStitch(parameters);
-  if (stitchType !== 'running' && parameters.underlay !== 'none') {
+  if (!isOutlineStitch(stitchType) && parameters.underlay !== 'none') {
     builder.setRole('underlay');
     if (parameters.underlay === 'edge') {
       edgeUnderlay(builder, rings[0]!, Math.min(0.8, parameters.densityMm * 2), maxStitch);
@@ -453,7 +552,9 @@ function generateObject(
     addWarning(`Object "${object.name}" has no usable outline and was skipped.`);
     return;
   }
-  const rings = compensationRings(object.rings, embroidery.parameters.pullCompensationMm);
+  // Legacy built-in running plans include compensation even for open paths.
+  const rings = object.openContours && embroidery.stitchType !== 'running'
+    ? object.rings : compensationRings(object.rings, embroidery.parameters.pullCompensationMm);
   builder.setSourceObject(object.id);
   withUnderlay(builder, rings, embroidery.parameters, embroidery.stitchType, addWarning);
   switch (embroidery.stitchType) {
@@ -469,9 +570,16 @@ function generateObject(
         effectiveMaxStitch(embroidery.parameters),
       );
       break;
+    case 'bean':
+    case 'doubleRun':
+    case 'sculpture':
+    case 'zigzag':
+    case 'blanket':
+    case 'stem':
+      decorativePass(builder, rings, embroidery.stitchType, embroidery.parameters, !object.openContours);
+      break;
     case 'fill':
     case 'tatami':
-    default:
       fillRings(builder, rings, embroidery.parameters);
       break;
   }
