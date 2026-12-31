@@ -1,88 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { readArtwork } from '../lib/localFile';
-import type { ImageSourcePayload, PickedDesignFile } from '../shared/contracts';
-import { useWorkspace } from '../state/workspace';
+import { useRef, type RefObject } from 'react';
+import type { useArtworkInput } from '../state/useArtworkInput';
 import { Button } from './Controls';
 import { Icon } from './Icons';
-
-type OtherFile = Exclude<PickedDesignFile, { kind: 'image' }>;
-
-/** Route drop and paste once, including when the pointer is over the preview. */
-export function useAiImageInput(options: {
-  enabled: boolean;
-  onImage: (image: ImageSourcePayload) => void;
-  onProject?: (file: File) => void;
-  onImport?: (file: OtherFile) => void;
-}) {
-  const { actions, project } = useWorkspace();
-  const [loading, setLoading] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const ticket = useRef(0);
-
-  useEffect(() => {
-    setLoading(false);
-    setDragging(false);
-    return () => { ticket.current++; };
-  }, [options.enabled, project.manifest.id, project.aiWorkspace?.activeSessionId]);
-
-  const load = async (files: FileList, drop = false) => {
-    if (!options.enabled || !files.length || document.querySelector('[role=dialog]')) return;
-    if (files.length > 1) {
-      actions.notify('warn', '请一次选择一张图片。');
-      return;
-    }
-    const file = files[0]!;
-    if (drop && options.onProject && /\.aemb$/i.test(file.name)) {
-      options.onProject(file);
-      return;
-    }
-    const id = ++ticket.current;
-    setLoading(true);
-    try {
-      const picked = await readArtwork(file);
-      if (ticket.current !== id) return;
-      if (picked.kind === 'image') options.onImage(picked);
-      else if (drop && options.onImport) options.onImport(picked);
-      else actions.notify('warn', '请选择 PNG、JPEG、WebP 或 BMP 图片。其他格式请使用「导入文件」。');
-    } catch (error) {
-      if (ticket.current === id) actions.notify('error', (error as Error).message);
-    } finally {
-      if (ticket.current === id) setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!options.enabled) return;
-    const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return;
-      e.preventDefault();
-      if (!document.querySelector('[role=dialog]')) setDragging(true);
-    };
-    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false); };
-    const drop = (e: DragEvent) => {
-      if (!e.dataTransfer?.files.length) return;
-      e.preventDefault();
-      setDragging(false);
-      void load(e.dataTransfer.files, true);
-    };
-    const paste = (e: ClipboardEvent) => {
-      if (!e.clipboardData?.files.length) return;
-      e.preventDefault();
-      void load(e.clipboardData.files);
-    };
-    window.addEventListener('dragover', over);
-    window.addEventListener('dragleave', leave);
-    window.addEventListener('drop', drop);
-    window.addEventListener('paste', paste);
-    return () => {
-      window.removeEventListener('dragover', over);
-      window.removeEventListener('dragleave', leave);
-      window.removeEventListener('drop', drop);
-      window.removeEventListener('paste', paste);
-    };
-  });
-  return { loading, dragging, load };
-}
+import { IconAction } from './IconAction';
 
 export function AiComposer({ home = false, text, picture, input, onChange, onSubmit, onRemove, onPreview, files, disabled, hint, submitLabel }: {
   home?: boolean;
@@ -93,7 +13,7 @@ export function AiComposer({ home = false, text, picture, input, onChange, onSub
   onSubmit: () => void;
   onRemove: () => void;
   onPreview?: () => void;
-  files: ReturnType<typeof useAiImageInput>;
+  files: ReturnType<typeof useArtworkInput>;
   disabled?: boolean;
   hint: string;
   submitLabel?: string;
@@ -101,7 +21,9 @@ export function AiComposer({ home = false, text, picture, input, onChange, onSub
   const picker = useRef<HTMLInputElement>(null);
   const blocked = disabled || files.loading;
   const canSend = !blocked && (!!text.trim() || (home && !!picture));
-  const choose = <Button variant={home ? 'ghost' : 'secondary'} disabled={blocked}
+  const choose = home ? <IconAction icon="image" size={21} label={files.loading ? '读取中…' : '添加图片'}
+    data-testid="ai-add-image" disabled={blocked} onClick={() => picker.current?.click()}/> :
+    <Button variant="secondary" disabled={blocked}
     data-testid="ai-add-image" onClick={() => picker.current?.click()}>
     <Icon name="image" size={18}/>{files.loading ? '读取中…' : '添加图片'}
   </Button>;

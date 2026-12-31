@@ -4,6 +4,7 @@ export type GeometryDrag = {
   object: DesignObject;
   start: Vec2;
   pointerId: number;
+  motifId?: string;
   node?: { ring: number; index: number };
 };
 

@@ -1,12 +1,20 @@
 import { objectBounds, pointInRings, type PathObject } from '@aemb/core';
+import { inverseMap, motifOf } from './Motif';
 
 function describe(path: PathObject) {
   const ref = path.sourceRef;
+  const placement = motifOf(path);
+  const unplace = placement && inverseMap(placement);
+  // Match in trace coordinates, even after a motif was moved or rotated.
+  const local = unplace ? { ...path, rings: path.rings.map(ring => ring.map(point => {
+    const {x,y} = unplace(point);
+    return {x:Math.round(x*1e7)/1e7,y:Math.round(y*1e7)/1e7};
+  })) } : path;
   return {
     path,
-    bounds: objectBounds(path),
+    local, bounds: objectBounds(local),
     color: (ref.kind === 'raster-trace' ? ref.clusterColor : path.fillColor).toLowerCase(),
-    shape: JSON.stringify([!!path.openContours,path.rings]),
+    shape: JSON.stringify([!!path.openContours,local.rings]),
   };
 }
 
@@ -27,8 +35,8 @@ function overlap(a: Region, b: Region): number {
   for (let i = 0; i < 12; i++) {
     for (let j = 0; j < 12; j++) {
       const point = { x: x + (i + 0.5) * dx, y: y + (j + 0.5) * dy };
-      const insideA = pointInRings(point, a.path.rings);
-      const insideB = pointInRings(point, b.path.rings);
+      const insideA = pointInRings(point, a.local.rings);
+      const insideB = pointInRings(point, b.local.rings);
       if (insideA || insideB) union++;
       if (insideA && insideB) intersection++;
     }

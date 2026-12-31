@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { canvasContents } from '../../state/pendingImports';
+import { StitchPlanService } from '../../application/StitchPlanService';
 import { hasSourceObjects } from '../../application/CreationHandoffService';
 import { RegionPairing } from './RegionPairing';
 import { previewArtworkCommit, type RegionLink } from '../../application/ArtworkCommitService';
@@ -61,6 +63,25 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
     });
   }, [candidate, mode, regionLinks, source.adopted?.objectIds, source.id, state.project]);
 
+  const trial = useMemo(()=>{
+    if (state.pendingAdoptSource!==source || (mode===defaultMode && !regionLinks?.length)) return;
+    const item=state.importDraft.items.find(o=>o.sourceId===source.id);
+    if (item && !preview?.lockedAffected) return {item,mode,regionLinks};
+  },[state.pendingAdoptSource,state.importDraft.items,source,mode,defaultMode,regionLinks,preview]);
+  const [checked,setChecked] = useState<{trial:typeof trial;needles?:number;error?:string}>();
+  const [attempt,retry]=useState(0);
+  const {previewImport}=state.actions;
+  useEffect(()=>{
+    if(!trial) return;
+    const abort=new AbortController();
+    const timer=setTimeout(()=>{
+      void previewImport(trial.item,abort.signal,false,trial).then(result=>{
+        if(!abort.signal.aborted) setChecked({trial,needles:result?.project.stitches.filter(s=>s.kind==='normal').length,
+          error:result?undefined:'试算中断'});
+      }).catch(e=>{if(!abort.signal.aborted) setChecked({trial,error:(e as Error).message});});
+    },120);
+    return ()=>{clearTimeout(timer);abort.abort();};
+  },[trial,previewImport,attempt]);
   if (!candidate || !preview) return null;
 
   const removedManual = preview.manualObjectIds.filter(id => preview.removedObjectIds.includes(id)).length;
@@ -76,12 +97,13 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
 
   const options: AdoptMode[] = [];
   if (adoptedBefore) options.push('update');
-  options.push('append');
+  else options.push('append');
   if (hasPattern) options.push('replace');
 
-  const confirmNeeded = preview.requiresManualConfirmation;
+  const manual = StitchPlanService.hasManualStitchEdits(state.project);
+  const confirmNeeded = preview.requiresManualConfirmation || mode==='replace' || manual;
   const confirmedManual = confirmedPreview === preview;
-  const commitDisabled = preview.lockedAffected > 0 || source.status === 'processing' || (confirmNeeded && !confirmedManual);
+  const commitDisabled = (!!trial && (checked?.trial!==trial || !checked.needles)) || preview.lockedAffected > 0 || source.status === 'processing' || (confirmNeeded && !confirmedManual);
   const onCommit = (): void => {
     const ok = state.actions.commitArtworkSource(source.id, mode, { confirmManual: confirmedManual, regionLinks });
     if (ok) onClose();
@@ -126,6 +148,8 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
             <img className="machine-conversion-preview" alt="平针路径预览" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(candidate.previewSvg)}`} />
           )}
 
+          {options.length>1 && <details className="adopt-options">
+          <summary>更多操作 · {modeLabel(mode,adoptedBefore,hasPattern)}</summary>
           <div className="studio-adopt-modes" role="radiogroup" aria-label="采用方式">
             {options.map((option) => {
               const active = option === mode;
@@ -158,6 +182,8 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
             })}
           </div>
 
+          </details>}
+          {mode==='replace' && <p role="alert">将移除全部画布图案 · {canvasContents(state.project).join('、')}</p>}
           <div className="studio-adopt-impact">
             <span className="studio-kicker">影响摘要</span>
             <div className="studio-impact-grid">
@@ -174,6 +200,9 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
               setChoices({ project: state.project, candidate, links });
             }} />}
 
+          {trial && <div role="status">{checked?.trial!==trial?'正在重新试算组合绣效…':
+            checked.error?<>{checked.error}<Button size="sm" onClick={()=>{setChecked(undefined);retry(n=>n+1);}}>重试</Button></>:
+            '调整后合计 · '+formatNumber(checked.needles??0)+' 针'}</div>}
           {preview.lockedAffected > 0 ? (
             <div className="studio-manual-warning" role="alert">
               <strong>无法更新 · 将改动 {preview.lockedAffected} 个锁定对象</strong>
@@ -183,12 +212,14 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
             <div className="studio-manual-warning">
               <div className="studio-warning-title">
                 <Icon name="alert" size={15} />
-                <strong>将影响 {formatNumber(preview.manualAffected)} 个已手动修改的刺绣对象</strong>
+                <strong>{preview.manualAffected ? '将影响 '+formatNumber(preview.manualAffected)+' 个已手动修改的刺绣对象'
+                  : mode==='replace'?'确认替换整张画布':'已检测到手工修针'}</strong>
               </div>
-              <p>
+              {manual && <p>当前手修会保留为待核对记录，返回画布后请核对并更新针迹。</p>}
+              {preview.manualAffected>0 && <p>
                 {manualNames.join('、')}{preview.manualAffected > manualNames.length ? ` 等 ${preview.manualAffected} 个` : ''}。
                 {removedManual > 0 ? `其中 ${removedManual} 个对象将被移除，手调线色和针法会一同移除。` : '更新轮廓后保留手调线色和针法。'}
-              </p>
+              </p>}
               <Toggle
                 checked={confirmedManual}
                 onChange={checked => setConfirmedPreview(checked ? preview : null)}
@@ -215,8 +246,8 @@ export function AdoptPanel({ source, onClose }: { source: ArtworkSource; onClose
                 : '提交后留在画布编辑，新对象自动选中并出现快捷工具栏。'}
           </span>
           <div className="button-row">
-            <Button variant="ghost" onClick={onClose}>取消</Button>
-            <Button variant="gold" onClick={onCommit} disabled={commitDisabled} data-autofocus={!commitDisabled ? true : undefined}>
+            <Button variant="ghost" data-autofocus={confirmNeeded || undefined} onClick={onClose}>取消</Button>
+            <Button variant="gold" onClick={onCommit} disabled={commitDisabled} data-autofocus={!confirmNeeded && !commitDisabled ? true : undefined}>
               <Icon name="check" /> {mode === 'update' ? '确认更新' : mode === 'replace' ? '确认替换' : '确认加入'}
             </Button>
           </div>

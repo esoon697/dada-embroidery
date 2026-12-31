@@ -1,6 +1,8 @@
 import type { SVGProps } from 'react';
 
 export type IconName =
+  | 'menu' | 'link' | 'palette'
+  | 'system' | 'light' | 'dark'
   | 'list' | 'spool' | 'hand' | 'help' | 'order'
   | 'settings' | 'arrowRight' | 'fabric'
   | 'home'
@@ -62,6 +64,12 @@ export type IconName =
   | 'stop';
 
 const paths: Record<IconName, string> = {
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  link: 'M10 13.5a4 4 0 0 0 5.7 0l4-4a4 4 0 0 0-5.7-5.7l-2 2M14 10.5a4 4 0 0 0-5.7 0l-4 4a4 4 0 0 0 5.7 5.7l2-2',
+  palette: 'M4 3h6v15a3 3 0 0 1-6 0zM10 10l5-5 4 4-9 10M14 15h7v6H7M7 17v.2',
+  system: 'M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM12 17v4M8 21h8',
+  light: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  dark: 'M20.8 14.2A9.1 9.1 0 0 1 9.8 3.2a9.1 9.1 0 1 0 11 11Z',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
   spool: 'M4 3h16v3H4zM4 18h16v3H4zM6 6v12M18 6v12M6 10l12-4M6 14l12-4M6 18l12-4',
   hand: 'M5 12V7q1.5-2 3 0v4-8q2-2 4 0v7-6q2-2 4 0v7-4q2-2 4 0v7q0 8-7 8-5 0-7-4l-4-5q-1-3 3-1Z',

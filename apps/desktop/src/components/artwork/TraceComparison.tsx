@@ -1,12 +1,15 @@
+import type { Placement } from '../../application/Motif';
 import { useId, useMemo, useState } from 'react';
-import { fitImageToCanvas, type ProjectSnapshot } from '@aemb/core';
+import type { ProjectSnapshot } from '@aemb/core';
+import { OriginalLayer } from './PreviewCanvas';
 import type { ImageSourcePayload, ImportImageResult } from '../../shared/contracts';
 import { createOverlayRenderer } from '../../lib/stitchOverlay';
 import { Fabric, ThreadLayer } from '../StitchSurface';
 
 // Both halves share the embroidery canvas in mm. Use the actual rounded crop
 // and working dimensions so even a scaled, off-centre crop stays registered.
-export function TraceComparison({ project, source, trace, linen }: {
+export function TraceComparison({ project, source, trace, linen, placement }: {
+  placement?:Placement;
   project: ProjectSnapshot;
   source: ImageSourcePayload;
   trace: ImportImageResult;
@@ -17,12 +20,6 @@ export function TraceComparison({ project, source, trace, linen }: {
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState({ x: 0.5, y: 0.5 });
   const { widthMm: width, heightMm: height } = project.design.canvas;
-  const { options, croppedWidthPx, croppedHeightPx } = trace;
-  const w = trace.analysis?.width ?? croppedWidthPx;
-  const h = trace.analysis?.height ?? croppedHeightPx;
-  const scale = fitImageToCanvas(w, h, width, height, options.marginMm).mmPerPixel * options.scalePercent / 100;
-  const cropX = Math.min(source.widthPx - 1, Math.round(options.crop.x * source.widthPx));
-  const cropY = Math.min(source.heightPx - 1, Math.round(options.crop.y * source.heightPx));
   const overlay = useMemo(() => createOverlayRenderer(project, 'thread')({points:false}), [project]);
   const start = (f: number) => Math.max(0, Math.min(1 - 1 / zoom, f - 0.5 / zoom));
   const x = width * start(focus.x), y = height * start(focus.y);
@@ -47,12 +44,7 @@ export function TraceComparison({ project, source, trace, linen }: {
         <ThreadLayer blocks={overlay.blocks} project={project}/>
         <g clipPath={'url(#' + clip + ')'}>
           <rect width={width} height={height} fill="var(--linen)"/>
-          <svg x={(width-w*scale)/2} y={(height-h*scale)/2} width={w*scale} height={h*scale}
-            viewBox={[cropX, cropY, croppedWidthPx, croppedHeightPx].join(' ')}
-            preserveAspectRatio="none" overflow="hidden">
-            <image width={source.widthPx} height={source.heightPx}
-              href={'data:' + source.mime + ';base64,' + source.dataBase64}/>
-          </svg>
+          <OriginalLayer canvas={project.design.canvas} source={source} trace={trace} placement={placement} alt="原图对照"/>
         </g>
         {split > 0 && split < 100 && <line x1={divider} x2={divider} y1={0} y2={height}
           vectorEffect="non-scaling-stroke" stroke="var(--gold-strong)" strokeWidth={2}/>}

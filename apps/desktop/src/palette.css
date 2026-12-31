@@ -1,4 +1,4 @@
-:root {
+:root, .order-page {
   color-scheme: light;
   --bg: #fbf7ef;
   --bg-raised: #faf4ea;
@@ -14,6 +14,7 @@
   --accent-rgb: 148, 59, 43;
   --gold: rgb(var(--accent-rgb));
   --gold-strong: #792d21;
+  --on-accent: white;
   --gold-soft: #f4e3d8;
   --flax: url('./assets/flax.webp');
   --work-surface: linear-gradient(#f5eee3bb,#f5eee3bb), var(--flax) 0 0/200px;
@@ -30,4 +31,32 @@
   --shadow: 0 4px 16px #473c2510;
   --font: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
   --mono: 'Cascadia Code', ui-monospace, monospace;
+}
+
+/* Preserve the actual fabric, thread colours and printable paper in both themes. */
+@media screen {
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --bg: #1d1b1a;
+    --bg-raised: #24211f;
+    --bg-panel: #292623;
+    --bg-panel-2: #36302c;
+    --bg-input: #211f1d;
+    --border: #48413c;
+    --border-strong: #685b52;
+    --text: #f5eee6;
+    --text-dim: #dccfc3;
+    --text-faint: #b6a79b;
+    --accent-rgb: 244, 169, 135;
+    --gold-strong: #ffc9ad;
+    --gold-soft: #51372d;
+    --on-accent: #351c14;
+    --work-surface: linear-gradient(#1b1918f5,#1b1918f5), var(--flax) 0 0/200px;
+    --blue: #94c6e7;
+    --green: #94d3a6;
+    --red: #ffa498;
+    --yellow: #eaba79;
+    --purple: #d3a9ed;
+    --shadow: 0 6px 20px #0003;
+  }
 }

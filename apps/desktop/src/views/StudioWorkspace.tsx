@@ -1,3 +1,6 @@
+import { motifMembers, motifOf } from '../application/Motif';
+import { MotifPlacement } from '../components/artwork/MotifPlacement';
+import { HoopControl } from '../components/StitchSurface';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +20,7 @@ import { extendSelection } from '../state/selectionSlice';
 import { useWorkspace } from '../state/workspace';
 import { pendingImports } from '../state/pendingImports';
 import { DesignCanvas, type CanvasTool } from '../components/DesignCanvas';
+import { IconAction } from '../components/IconAction';
 import { Badge, Button } from '../components/Controls';
 import { Fade, switchTab } from '../components/Motion';
 import { Select } from '../components/Select';
@@ -35,6 +39,7 @@ import {
 } from '../state/artworkTypes';
 import { AdoptPanel } from '../components/artwork/AdoptPanel';
 import { PatternInspector } from '../components/artwork/ArtworkInspector';
+import { PanelSection } from '../components/artwork/PanelSection';
 import { StitchParamsPanel, CraftPanel, IssuesPanel } from '../components/embroidery/EmbroideryPanels';
 import { StitchEditPanel } from '../components/embroidery/StitchEditPanel';
 import { LetteringDialog } from '../components/embroidery/LetteringDialog';
@@ -75,7 +80,9 @@ function sourceStatusText(source: ArtworkSource, rawDocumentId?: string | null):
   return source.candidate ? '候选就绪 · 待使用' : '尚无候选';
 }
 
+export type ViewMemory = {epoch:number; adoption?:string; zoom:number; mode:StudioView; full:boolean; linen:boolean};
 type StudioProps = {
+  viewMemory: React.MutableRefObject<ViewMemory|undefined>;
   viewSlot: HTMLDivElement | null;
   onNoticeSlot: (slot: HTMLDivElement | null) => void;
   workflow: WorkbenchWorkflow;
@@ -84,7 +91,7 @@ type StudioProps = {
   onArrive: (destination: null) => void;
 };
 
-export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination, onNavigate, onArrive }: StudioProps): JSX.Element {
+export function StudioWorkspace({ viewMemory, viewSlot, onNoticeSlot, workflow, destination, onNavigate, onArrive }: StudioProps): JSX.Element {
   const state = useWorkspace();
   const {
     project,
@@ -116,21 +123,36 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const planKey = planStatus.plan ? `${planStatus.plan.id}:${planStatus.plan.inputDigest}:${total}` : 'none';
   const panel: EmbroideryPanel = state.shell.embroideryPanel;
 
-  const [viewMode, setViewMode] = useState<StudioView>(workflow.source || project.embroidery.objects.length ? 'thread' : 'shape');
+  const memory = viewMemory.current?.epoch===state.projectEpoch ? viewMemory.current : undefined;
+  const [viewMode, setViewMode] = useState<StudioView>(memory && memory.adoption===state.lastAdoption?.at
+    ? memory.mode : workflow.source || project.embroidery.objects.length ? 'thread' : 'shape');
 
   const [pan, setPan] = useState(false);
   useEffect(() => { setPan(false); }, [viewMode]);
   const [canvasTool, setCanvasTool] = useState<StudioTool>('select');
-  const [objectZoom, setObjectZoom] = useState(1);
+  const [objectZoom, setObjectZoom] = useState(memory?.zoom ?? 1);
   const [centerRequest, setCenterRequest] = useState<{ x: number; y: number } | null>(null);
   const [showTravel, setShowTravel] = useState(false);
   const [showUnderlay, setShowUnderlay] = useState(true);
-  const zoomBy = (direction: 1 | -1) => setObjectZoom(value => {
+  const zoomBy = useCallback((direction: 1 | -1) => setObjectZoom(value => {
     const next = viewMode === 'shape' ? value + direction * 0.1 : value * (direction > 0 ? 1.4 : 1 / 1.4);
-    return Math.max(0.25, Math.min(viewMode === 'shape' ? 3 : 8, Number(next.toFixed(2))));
-  });
+    return Math.max(0.25, Math.min(8, Number(next.toFixed(2))));
+  }), [viewMode]);
+  useEffect(() => {
+    const zoom = (event: Event) => {
+      const direction = (event as CustomEvent<string>).detail;
+      if (direction === 'reset') setObjectZoom(1);
+      else if (direction === 'in' || direction === 'out') zoomBy(direction === 'in' ? 1 : -1);
+    };
+    window.addEventListener('aemb:zoom', zoom);
+    return () => window.removeEventListener('aemb:zoom', zoom);
+  }, [zoomBy]);
   const [showGrid, setShowGrid] = useState(false);
-  const [linen, setLinen] = useState(true);
+  const [linen, setLinen] = useState(memory?.linen ?? true);
+  const [fullView,setFullView] = useState(memory?.full ?? false);
+  useLayoutEffect(()=>{
+    viewMemory.current={epoch:state.projectEpoch,adoption:state.lastAdoption?.at,zoom:objectZoom,mode:viewMode,linen,full:fullView};
+  },[viewMemory,state.projectEpoch,state.lastAdoption?.at,objectZoom,viewMode,linen,fullView]);
   const [expanded, setExpanded] = useState(false);
   const [cursor, setCursor] = useState(() => total);
   const [status, setStatus] = useState<'idle' | 'playing' | 'paused' | 'stopped' | 'completed'>('idle');
@@ -163,6 +185,54 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const designById = useMemo(() => new Map(designObjects.map(item => [item.id, item])), [designObjects]);
   const embroideryByDesign = useMemo(() => new Map(project.embroidery.objects.map(item => [item.designObjectId, item])), [project.embroidery.objects]);
   const selectedDesign = selectedId ? designById.get(selectedId) ?? null : null;
+  const [localGroup,setLocalGroup] = useState<string>();
+  const first = designById.get(state.selectedIds[0] ?? '');
+  const groupId = first && motifOf(first)?.id;
+  const members = useMemo(()=>groupId ? motifMembers(designObjects,groupId) : [],[designObjects,groupId]);
+  const whole = groupId && groupId!==localGroup && members.length===selection.size && members.every(o=>selection.has(o.id));
+  const groupSource = groupId ? artworkSources.find(source => source.id === first?.sourceRef.artworkSourceId) : undefined;
+  const groupName = groupSource?.name ?? members[0]?.name;
+  const selectGroup = (id:string) => {
+    setLocalGroup(undefined);
+    actions.selectObjects(motifMembers(designObjects,id).map(o=>o.id));
+    actions.setEmbroideryPanel('properties');
+    setCanvasTool('select');
+  };
+  const editRegion = (id:string) => {
+    const object = designById.get(id);
+    setLocalGroup(object && motifOf(object)?.id);
+    actions.selectObjects([id]);
+    actions.setEmbroideryPanel('properties');
+    setCanvasTool('select');
+    setLeftTab('objects');
+    // Below the two-panel breakpoint the drawer hides the properties being edited.
+    setExpanded(!window.matchMedia('(max-width: 1090px)').matches);
+  };
+  useEffect(()=>{
+    if (canvasTool==='node' && whole && first) {
+      setLocalGroup(groupId);
+      actions.selectObjects([first.id]);
+    }
+  },[actions,canvasTool,first,groupId,whole]);
+  useEffect(()=>{
+    if (!groupId || viewMode==='stitch') return;
+    const leave = (event:KeyboardEvent)=>{
+      if(event.isComposing || state.shell.overlay || document.querySelector('[role=dialog]') ||
+        (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true]'))) return;
+      if(whole && (event.ctrlKey||event.metaKey) && event.key.toLowerCase()==='d') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        actions.duplicateMotif(groupId);
+        return;
+      }
+      if(event.key==='Escape' && localGroup===groupId) {
+        event.stopImmediatePropagation();
+        selectGroup(localGroup);
+      }
+    };
+    window.addEventListener('keydown',leave,true);
+    return ()=>window.removeEventListener('keydown',leave,true);
+  },[localGroup,groupId,state.shell.overlay,actions,designObjects,whole,viewMode]);
   const selectedPath = selectedDesign?.type === 'path' ? (selectedDesign as PathObject) : null;
   const selectedEmb = selectedId ? embroideryByDesign.get(selectedId) ?? null : null;
   useEffect(() => {
@@ -419,7 +489,6 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     if (focusedStitchIndex !== null) actions.focusStitch(null, 'properties');
     if (mode === 'shape') {
       if (panel === 'issues') actions.setEmbroideryPanel('properties');
-      if (objectZoom > 3) setObjectZoom(1);
       // Leaving a stitch-out for Shapes stops the player, like ZigZag's Shapes view.
       returnToShapeAfterPlayRef.current = false;
       if (status === 'playing') setStatus('paused');
@@ -460,12 +529,11 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     setStatus('idle');
     setCursorValue(total);
     setCanvasTool('select');
-    if (mode === 'shape' && objectZoom > 3) setObjectZoom(1);
     setViewMode(mode);
     if (destination === 'objects') setLeftTab('objects');
     if (destination === 'stitches') setLeftTab(rawMachinePlan ? 'threads' : 'sequence');
     onArrive(null);
-  }, [destination, actions, focusedStitchIndex, objectZoom, onArrive, rawMachinePlan, setCursorValue, total, viewMode, workflow.fresh]);
+  }, [destination, actions, focusedStitchIndex, onArrive, rawMachinePlan, setCursorValue, total, viewMode, workflow.fresh]);
 
   useEffect(() => {
     const viewHandler = (event: Event): void => {
@@ -588,6 +656,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
       order: inSequence ? sequenceRows.map(row => row.embroidery.designObjectId) : patternObjects.map(row => row.id),
     } : undefined;
     if (!range) anchor.current = id;
+    const target = designById.get(id);
+    setLocalGroup(target && !range && !event.ctrlKey && !event.metaKey ? motifOf(target)?.id : undefined);
     actions.selectObjects(extendSelection(state.selectedIds, id, event.ctrlKey || event.metaKey, range));
     if (viewMode === 'stitch') setViewMode('shape');
     setCanvasTool('select');
@@ -629,7 +699,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
   const drawing = viewMode === 'shape' && (canvasTool === 'rectangle' || canvasTool === 'ellipse' ||
     canvasTool === 'pen' || canvasTool === 'curve');
   const previews = useMemo(() => pendingImports(state), [state.importDraft, project]);
-  const pending = previews.find(item => item.id === state.importDraft.activeId) ?? previews.at(-1);
+  const pending = previews.find(item => item.id === state.importDraft.activeId) ?? previews[0];
   const resumeImport = () => {
     if (pending) actions.selectImportItem(pending.id);
     actions.openCreation('import');
@@ -642,7 +712,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
     <div className="studio-empty studio-empty--artwork" data-testid="empty-editor">
       <Icon name="needle" size={28} />
       <h2>{pending ? '预览尚未加入画布' : '从哪里开始？'}</h2>
-      <p>{pending ? '继续处理并采用绣版后，才能保存和导出图案。' : `画布 ${project.design.canvas.widthMm} × ${project.design.canvas.heightMm} mm，添加对象后自动生成针迹。`}</p>
+      <p>{pending ? '将预览加入画布后，即可保存和导出图案。' : `画布 ${project.design.canvas.widthMm} × ${project.design.canvas.heightMm} mm，添加对象后自动生成针迹。`}</p>
       <div className="studio-empty-actions">
         <button type="button" className={pending ? 'studio-start-card' : 'studio-start-card studio-start-card--gold'} onClick={() => actions.openCreation('ai')} data-testid="empty-ai-start">
           <Icon name="sparkles" size={22} />
@@ -651,8 +721,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         </button>
         <button type="button" className={pending ? 'studio-start-card studio-start-card--gold' : 'studio-start-card'} onClick={resumeImport} data-testid="empty-import-start">
           <Icon name="file" size={22} />
-          <strong>{pending ? '继续处理' : '导入文件'}</strong>
-          <span className="ellipsis" title={pending?.fileName}>{pending?.fileName ?? '图片、SVG 或机器针迹'}</span>
+          <strong>{pending ? '继续处理' : '添加图案'}</strong>
+          <span className="ellipsis" title={pending?.fileName}>{pending?.fileName ?? '可直接拖入图片、SVG 或机器文件'}</span>
         </button>
         <button type="button" className="studio-start-card" data-testid="empty-lettering-start"
           disabled={!!rawMachinePlan || !!activeSourceId} onClick={startLettering}>
@@ -719,15 +789,19 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
           <button type="button" className="studio-tool-btn" title="适合窗口 (Ctrl+0)" aria-label="适合窗口" onClick={() => setObjectZoom(1)}>
             <Icon name="fit" size={17} />
           </button>
-          <button type="button" className={'studio-tool-btn' + (linen ? ' is-active' : '')} title="棉麻 / 纯色布面" aria-label="棉麻布面" aria-pressed={linen} onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/></button>
+          <button type="button" className={'studio-tool-btn' + (linen ? ' is-active' : '')} title="切换棉麻或纯色。方形棉麻绣效中，针迹能放进圆框且网格和走线均关闭时显示金色圆框。" aria-label="棉麻布面" aria-pressed={linen} onClick={() => setLinen(v => !v)}><Icon name="fabric" size={15}/></button>
+          {viewMode==='thread' && <HoopControl project={canvasProject} linen={linen} full={fullView}
+            guides={showGrid||showTravel} toggle={()=>setFullView(v=>!v)}/>}
           <button type="button" className={showGrid ? 'studio-tool-btn is-active' : 'studio-tool-btn'} title="显示/隐藏网格" aria-label="切换网格" onClick={() => setShowGrid((value) => !value)}>
             <Icon name="grid" size={17} />
           </button>
           {viewMode !== 'shape' && (
-            <button type="button" className="studio-tool-btn studio-tool-btn--wide"
+            <button type="button" className="studio-tool-btn"
+              title={viewMode === 'thread' ? '显示或隐藏跳针路径' : '显示或隐藏打底线'}
+              aria-label={viewMode === 'thread' ? '跳针路径' : '打底线'}
               aria-pressed={viewMode === 'thread' ? showTravel : showUnderlay}
               onClick={() => viewMode === 'thread' ? setShowTravel(v => !v) : setShowUnderlay(v => !v)}>
-              {viewMode === 'thread' ? '跳针路径' : '打底线'}
+              <Icon name={viewMode === 'thread' ? 'nodes' : 'layers'} size={17}/>
             </button>
           )}
         </div>
@@ -744,6 +818,9 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
           selectOnly={viewMode !== 'shape'}
           showGrid={showGrid}
           linen={linen}
+          fullView={fullView}
+          groupDrag={o=>canvasTool==='select' && motifOf(o)?.id!==localGroup}
+          onEditRegion={id=>{switchView('shape');editRegion(id);}}
           colorMode={viewMode === 'shape' ? 'fill' : 'thread'}
           renderStyle={viewMode === 'shape' ? 'shape' : viewMode === 'thread' ? 'thread' : 'lines'}
           stitchLimit={viewMode === 'shape' || focusedStitchIndex !== null ? undefined : cursor}
@@ -776,9 +853,16 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             anchor.current = id;
             if (status === 'playing') pausePlayback();
             if (id) {
-              actions.selectObjects(extendSelection(state.selectedIds, id, !!additive));
+              const object=designById.get(id);
+              const motif=object && motifOf(object);
+              if(motif && !additive && canvasTool==='select' && localGroup!==motif.id) selectGroup(motif.id);
+              else {
+                if (!motif || localGroup!==motif.id) setLocalGroup(undefined);
+                actions.selectObjects(extendSelection(state.selectedIds, id, !!additive));
+              }
               actions.setEmbroideryPanel('properties');
             } else {
+              setLocalGroup(undefined);
               actions.selectObjects([]);
             }
           }}
@@ -881,7 +965,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
           <button type="button" className="studio-quick-icon" title="水平翻转" aria-label="水平翻转" onClick={() => actions.flipObject(selectedPath.id, 'horizontal')}>
             <Icon name="flipH" size={15} />
           </button>
-          <button type="button" className="studio-quick-icon" title="复制对象 (Ctrl+D)" aria-label="复制对象" onClick={() => actions.duplicateObject(selectedPath.id)}>
+          <button type="button" className="studio-quick-icon" title="复制对象 (Ctrl+D)" aria-label="复制对象" onClick={() => whole && groupId ? actions.duplicateMotif(groupId) : actions.duplicateObject(selectedPath.id)}>
             <Icon name="copy" size={15} />
           </button>
         </>
@@ -1070,7 +1154,8 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
         }} />}
       <nav className="studio-dock" aria-label="工具">
         <button onClick={() => actions.openCreation('ai')} data-testid="open-creation"><Icon name="sparkles"/>创作</button>
-        <button onClick={() => actions.openCreation('import')} data-testid="tool-import"><Icon name="image"/>导入</button>
+        <button onClick={() => actions.openCreation('import')} data-testid="tool-import"><Icon name="image"/>添加图案</button>
+
         <button onClick={() => { switchView('shape'); setCanvasTool('rectangle'); setExpanded(false); }} aria-pressed={drawing} data-testid="tool-draw"><Icon name="pen"/>绘制</button>
         <button data-testid="tool-lettering" disabled={!!rawMachinePlan || !!activeSourceId}
           title={rawMachinePlan ? '请先将机器针迹转换为图形' : activeSourceId ? '请先结束素材预览' : '添加单行绣字'}
@@ -1109,6 +1194,13 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
             </div>
           )}
           <div className="studio-object-list">
+            {[...new Set(patternObjects.map(o=>motifOf(o)?.id))].map(id=>{
+              if (!id) return null;
+              const group=motifMembers(patternObjects,id);
+              const name=artworkSources.find(s=>s.id===group[0].sourceRef.artworkSourceId)?.name ?? group[0].name;
+              return <button key={id} className="motif-row" aria-pressed={!!whole && groupId===id}
+                onClick={()=>selectGroup(id)}><span className="ellipsis">{name}</span><small>{group.length} 区</small></button>;
+            })}
             {patternObjects.length === 0 ? (
               <div className="studio-rail-empty">
                 <Icon name="layers" size={22} />
@@ -1296,12 +1388,42 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 {issues.length > 0 ? <span className={counts.fail > 0 ? 'studio-count is-fail' : 'studio-count'} title="检查明细数，含同类问题的多个位置">{issues.length}</span> : null}
               </button>
             </div>
-            <div className="studio-rail-scroll" key={panel + (viewMode === 'stitch' && panel === 'properties' ? '-precision' : '')}>
+            <div className="studio-rail-scroll" data-properties={panel==='properties' && viewMode!=='stitch' || undefined}
+              key={panel + (viewMode === 'stitch' && panel === 'properties' ? '-precision' : '')}>
+              {panel==='properties' && viewMode!=='stitch' && <>
+                {whole && groupId && <div className="motif-inspector" key={groupId}>
+                  <header className="panel-subject">
+                    <span className="subject-icon"><Icon name="layers" size={21}/></span>
+                    <div><strong className="ellipsis" title={groupName}>{groupName}</strong>
+                      <small>整个图案 · {members.length} 个分区</small></div>
+                  </header>
+                  <MotifPlacement members={members} others={designObjects.filter(o=>!selection.has(o.id))} canvas={project.design.canvas}
+                    onChange={patch=>actions.editMotif(groupId,patch)}
+                    onDensity={()=>inspectPanel('issues')}/>
+                  <div className="motif-actions">
+                    {viewMode!=='shape' && <Button size="sm" onClick={()=>switchView('shape')}><Icon name="move"/>拖动排版</Button>}
+                    <IconAction icon="copy" label="复制图案" data-testid="copy-motif" disabled={members.some(o=>o.locked)}
+                      onClick={()=>actions.duplicateMotif(groupId)}>复制图案</IconAction>
+                    <Button size="sm" data-testid="edit-region" onClick={()=>{switchView('shape');editRegion(members[0].id);}}><Icon name="nodes"/>编辑分区</Button>
+                    {artworkSources.some(s=>s.id===groupId && s.image) && <Button size="sm"
+                      onClick={()=>actions.continueSourceInCreation(groupId)}><Icon name="refresh"/>重新分区</Button>}
+                  </div>
+                </div>}
+                {selection.size>1 && state.selectedIds.every(id=>{
+                  const o=designById.get(id);
+                  return o?.type==='path' && !o.lettering && !o.sourceRef.motif && !o.sourceRef.artworkSourceId;
+                }) && <Button size="sm" onClick={actions.groupSelection}>组合为图案</Button>}
+              </>}
               {viewMode === 'stitch' && hasStitches && panel === 'properties' ? (
                 <StitchEditPanel enabled={stitchEditingEnabled} onInspect={inspectStitch} />
+              ) : whole && panel === 'properties' && viewMode!=='stitch' ? (
+                members.length > 1 && <PanelSection title="批量设置" icon="settings" summary="同时调整多个分区的绣线和针法">
+                  <BatchInspector key={groupId} types={engineTypes} labels={STITCH_LABELS}/>
+                </PanelSection>
               ) : selection.size > 1 && (panel === 'properties' || panel === 'stitch') ? (
                 <BatchInspector key={JSON.stringify(state.selectedIds)} types={engineTypes} labels={STITCH_LABELS} />
-              ) : panel === 'properties' ? <PatternInspector onBatch={target => {
+              ) : panel === 'properties' ? <PatternInspector parentName={groupName}
+                selectParent={groupId ? () => selectGroup(groupId) : undefined} onBatch={target => {
                 if (status === 'playing') pausePlayback();
                 setBatchTarget(target);
               }} onEditLettering={target => {
@@ -1335,11 +1457,13 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                 />
               ) : null}
             </div>
-            <div className="studio-rail-cta">
+            <div className="studio-rail-cta" data-auto={autoAllowed && !hasStitchHistory && hasPattern}>
+              {hasPattern && pending && <Button variant="secondary" size="sm" data-testid="continue-import" title={pending.fileName} onClick={resumeImport}>继续添加（{previews.length}）</Button>}
               {activeJobDigitize ? (
                 <>
-                  <div className="studio-cta-status"><span className="studio-spinner" /> 正在生成针迹</div>
-                  <Button variant="ghost" size="sm" onClick={() => void actions.cancelDigitize()}>取消任务</Button>
+                  <div className="studio-cta-status"><span className="studio-spinner" /> 正在生成针迹
+                    <Button variant="ghost" size="sm" onClick={() => void actions.cancelDigitize()}>取消任务</Button>
+                  </div>
                 </>
               ) : rawMachinePlan && !workflow.fresh ? (
                 <>
@@ -1349,7 +1473,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
                   </Button>
                 </>
               ) : !workflow.canDigitize && !rawMachinePlan && !workflow.fresh ? (
-                <p className="studio-cta-copy">{pending ? '采用预览后会自动制版。' : '导入或绘制图形后会自动制版。'}</p>
+                <p className="studio-cta-copy">{pending ? '加入画布后会自动制版。' : '导入或绘制图形后会自动制版。'}</p>
               ) : !workflow.fresh ? (
                 <>
                   {hasStitchHistory && <p className="studio-cta-copy">核对手修区域后再更新。无法全部保留时，原针迹保持不变。</p>}
@@ -1366,8 +1490,7 @@ export function StudioWorkspace({ viewSlot, onNoticeSlot, workflow, destination,
               ) : (
                 <>
                   {gate.ready ? (
-                    pending ? <Button variant="secondary" size="sm" onClick={resumeImport}>继续处理未采用的预览</Button>
-                      : <p className="studio-cta-copy">{gate.warnings.length ? '请核对质检警告，再从右上角导出。' : '质检通过，可从右上角导出。'}</p>
+                    pending ? null : <p className="studio-cta-copy">{gate.warnings.length ? '请核对质检警告，再从右上角导出。' : '质检通过，可从右上角导出。'}</p>
                   ) : gate.reason === 'blocking-checks' ? (
                     panel !== 'issues' ? (
                       <Button variant="secondary" size="sm" onClick={() => onNavigate('quality')}>

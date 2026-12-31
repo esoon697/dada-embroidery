@@ -210,6 +210,36 @@ async function main() {
   await waitFor(sessionId, `!!document.querySelector('[data-testid="launcher"]')`, 15000, 'home');
   await waitFor(sessionId, `document.querySelectorAll('[data-testid="home-start-ai"]').length === 1`, 8000, 'home ready');
   await shot(sessionId, '01-home');
+  const systemTheme = value => send('Emulation.setEmulatedMedia', {
+    features: value ? [{ name:'prefers-color-scheme', value }] : []
+  }, sessionId);
+  const theme = async value => {
+    await evalInPage(sessionId, `(() => {
+      const el = document.querySelector('[data-testid=theme-picker]');
+      el.value = '${value}';
+      el.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
+    await waitFor(sessionId, "document.documentElement.dataset.appearance === '"+value+"'");
+  };
+  await step('theme follows the system live, respects overrides and persists on reload', async () => {
+    const resolved = value => waitFor(sessionId, "getComputedStyle(document.documentElement).colorScheme === '"+value+"'");
+    try {
+      await systemTheme('dark');
+      await resolved('dark');
+      await shot(sessionId, 'dark-home');
+      await theme('light');
+      await resolved('light');
+      await theme('dark');
+      await systemTheme('light');
+      await resolved('dark');
+      await send('Page.reload', {}, sessionId);
+      await sleep(350);
+      await waitFor(sessionId, "document.querySelector('[data-testid=theme-picker]')?.value === 'dark'", 8000, 'saved theme');
+      await resolved('dark');
+      await theme('system');
+      await resolved('light');
+    } finally { await systemTheme(null); }
+  });
   await evalInPage(sessionId, `(() => {
     window.rasterRuns = [];
     window.sequenceRuns = [];
@@ -256,6 +286,27 @@ async function main() {
       id = 'view-stitch';
     }
     if (!await clickSelector(sessionId, '[data-testid="' + id + '"]')) throw Error('unavailable action ' + id);
+  };
+  const pointerOn = async (selector, click = true) => {
+    const point = await evalInPage(sessionId, `(() => {
+      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      if (!r.width || !r.height) throw Error('control not visible');
+      return {x:r.left+r.width/2, y:r.top+r.height/2};
+    })()`);
+    for (const type of click ? ['mouseMoved','mousePressed','mouseReleased'] : ['mouseMoved']) {
+      await send('Input.dispatchMouseEvent',{type, ...point, button:'left', clickCount:1},sessionId);
+    }
+  };
+  const checkOptionGutters = async () => {
+    await waitFor(sessionId,"!!document.querySelector('.select-popup [aria-selected=true]')",2000,'popup');
+    await settleMotion(sessionId);
+    const gutters = await evalInPage(sessionId,`(() => {
+      const popup=document.querySelector('.select-popup');
+      const list=popup.getBoundingClientRect();
+      const option=popup.querySelector('[aria-selected=true]').getBoundingClientRect();
+      return [option.left-list.left, list.right-option.right, list.left, innerWidth-list.right];
+    })()`);
+    if (Math.abs(gutters[0]-gutters[1])>1 || Math.min(...gutters)<0) throw Error('option gutters '+gutters);
   };
   const checkIconCenter = async selector => {
     const offset = await evalInPage(sessionId, `(() => {
@@ -317,9 +368,25 @@ async function main() {
       if (!gathered) throw Error('home sections did not converge');
     } finally { await motionPreference(null); }
   });
+  await step('home menu, appearance dropdown and image tooltip', async () => {
+    await pointerOn('[data-testid=ai-add-image]',false);
+    await waitFor(sessionId,"document.querySelector('.action-hint')?.innerText === '添加图片'",2500,'image tooltip');
+    await shot(sessionId,'home-image-tip');
+    await pointerOn('[data-testid=home-menu]');
+    await waitFor(sessionId,"document.querySelector('#home-options')?.offsetWidth > 0",2000,'opened menu');
+    await shot(sessionId,'home-options');
+    await pointerOn('[data-testid=theme-picker]');
+    await checkOptionGutters();
+    await shot(sessionId,'home-appearance');
+    await pointerOn('.select-popup [role=option]:first-child');
+    await settleMotion(sessionId);
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},sessionId);
+    await waitFor(sessionId,"document.activeElement?.matches('[data-testid=home-menu][aria-expanded=false]')",2000,'closed menu');
+  });
   await step('dialogs fade both ways and release focus immediately on dismissal', async () => {
     try {
       await motionPreference('no-preference');
+      await go('home-menu');
       await clickByText(sessionId, '帮助');
       await checkFade('.modal-backdrop');
       await clickSelector(sessionId, '[data-testid=help-dialog] [aria-label=关闭]');
@@ -529,7 +596,10 @@ async function main() {
     await waitFor(sessionId, `document.querySelector('[data-testid=ai-adjust]')?.disabled === false`, 8000, 'join primary');
     await go('ai-adjust');
     await waitFor(sessionId, `!!document.querySelector('[data-testid="sample-surface"]')`, 15000, 'AI trace preview');
-    await atStage('creation-tab-import');
+    await atStage('creation-tab-ai');
+    await shot(sessionId, 'adjustment-panel');
+    await clickSelector(sessionId,'.trace-sections > details:first-child > summary');
+    await waitFor(sessionId,"document.querySelector('[data-testid=trace-mode]')?.offsetWidth > 0",2000,'region settings');
     const alreadyCut = await evalInPage(sessionId, `(() => {
       const field = [...document.querySelectorAll('.creation-form .toggle')].find(t=>t.innerText.includes('忽略纯色背景'))?.querySelector('input');
       if (!field || field.checked) return false;
@@ -539,6 +609,7 @@ async function main() {
     if (!alreadyCut) throw Error('repeated automatic background removal');
     await waitFor(sessionId, `!!document.querySelector('.creation-form input[max="120"]')`, 2000, 'background options');
     await setValue(sessionId, '.creation-form input[max="120"]', '27');
+    await clickSelector(sessionId,'.preset-picker summary');
     await go('trace-preset-simple');
     if (!await evalInPage(sessionId, "document.querySelector('[data-testid=import-primary-action]').disabled && !document.querySelector('[data-testid=sample-surface]')")) throw Error('obsolete preview on preset change');
     await waitFor(sessionId, "document.querySelector('[data-testid=trace-colors]')?.value === '4' && !!document.querySelector('[data-testid=sample-surface]')", 12000, 'simple preset ready');
@@ -552,18 +623,62 @@ async function main() {
     return 'simple 4, fine 12 and balanced 8, preserved background tolerance';
   });
 
-  await step('photo methods, mask brush and cancellable Rust preview share a draft', async () => {
-    const changeMode = async mode => {
-      await evalInPage(sessionId, `(() => {
-        const select = document.querySelector('[data-testid=trace-mode]');
-        select.value = '${mode}';
-        select.dispatchEvent(new Event('change', {bubbles:true}));
-      })()`);
-      await waitFor(sessionId, `document.querySelector('[data-testid=trace-mode]')?.value==='${mode}' &&
-        document.querySelector('.sample-stats')?.innerText.includes('剪线') &&
-        !!document.querySelector('[data-testid=sample-surface]')`, 15000, mode+' stitches');
-    };
+  const changeMode = async mode => {
+    await evalInPage(sessionId, `(() => {
+      const select = document.querySelector('[data-testid=trace-mode]');
+      select.value = '${mode}';
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    })()`);
+    await waitFor(sessionId, `document.querySelector('[data-testid=trace-mode]')?.value==='${mode}' &&
+      document.querySelector('.sample-stats')?.innerText.includes('剪线') &&
+      !!document.querySelector('[data-testid=sample-surface]')`, 15000, mode+' stitches');
+  };
+
+  await step('thin line switch keeps the scrolled layout panel and viewport in place', async () => {
     await changeMode('portrait');
+    const details = '.creation-form .creation-advanced';
+    await clickSelector(sessionId, details + ' summary');
+    await waitFor(sessionId, `!!document.querySelector('${details}[open]:not([data-collapsing])')`, 3000, 'expanded trace settings');
+    await evalInPage(sessionId, "document.querySelector('.creation-panel-scroll').scrollTop = 10000");
+    const measure = () => evalInPage(sessionId, `(() => {
+      const row = [...document.querySelectorAll('${details} .toggle')].find(t => t.innerText.includes('保留更多细线'));
+      const field = row.querySelector('input');
+      const rect = row.getBoundingClientRect();
+      const panel = row.closest('.creation-panel-scroll');
+      const y = selector => document.querySelector(selector).getBoundingClientRect().top;
+      return {
+        checked: field.checked, focused: field === document.activeElement,
+        x: rect.left + 12, track: row.querySelector('.toggle-track').getBoundingClientRect().left + 12, y: rect.top + rect.height / 2,
+        scroll: panel.scrollTop, page: document.scrollingElement.scrollTop,
+        header: y('.studio-topbar'), preview: y('.creation-preview'), footer: y('[data-testid=import-primary-action]')
+      };
+    })()`);
+    const before = await measure();
+    if (!before.scroll || before.page) throw Error('expected only the settings panel to be scrolled');
+    const verify = async checked => {
+      const current = await measure();
+      if (current.checked !== checked || !current.focused ||
+          ['x','y','scroll','page','header','preview','footer'].some(key => Math.abs(current[key] - before[key]) > 1)) {
+        throw Error('switch moved or lost focus ' + JSON.stringify({before, current}));
+      }
+    };
+    // Only real pointer input exercises the browser's focus scrolling on label activation.
+    for (const target of ['track','x']) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await send('Input.dispatchMouseEvent', {type, x: before[target], y: before.y, button:'left', clickCount:1}, sessionId);
+      }
+      const checked = target === 'track' ? !before.checked : before.checked;
+      await verify(checked);
+      await waitFor(sessionId, "document.querySelector('[data-testid=import-primary-action]')?.disabled === false", 15000, 'updated thin lines');
+      await verify(checked);
+    }
+    await shot(sessionId, '16-thin-lines');
+    await clickSelector(sessionId, details + ' summary');
+    await evalInPage(sessionId, "document.querySelector('.creation-panel-scroll').scrollTop = 0");
+  });
+
+  await step('photo methods, mask brush and cancellable Rust preview share a draft', async () => {
+    await clickSelector(sessionId,'.trace-sections > details:has([data-testid=mask-protect]) > summary');
     await go('mask-protect');
     await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas')", 4000, 'brush overlay');
     await drag(sessionId, '.trace-brush-canvas', 35, 10);
@@ -576,7 +691,7 @@ async function main() {
       !!document.querySelector('[data-testid=sample-surface]')`, 15000, '16 colour photo shortcut');
     await shot(sessionId, '16a-tone');
     await clickByText(sessionId, '细节对照');
-    await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] image')", 3000, 'aligned source');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] img')", 3000, 'aligned source');
     await clickByText(sessionId, '4×');
     await setValue(sessionId, '[aria-label="原图显示比例"]', 35);
     await waitFor(sessionId, `(() => {
@@ -631,7 +746,7 @@ async function main() {
     await waitFor(sessionId, "document.querySelector('[data-testid=ai-adjust]')?.disabled === false", 5000, 'AI reopen');
     await go('ai-adjust');
     await waitFor(sessionId, `!!document.querySelector('[data-testid="sample-surface"]')`, 15000, 'AI retrace');
-    if (!await evalInPage(sessionId, `document.querySelector('[data-testid="trace-colors"]').value === '6' && document.querySelector('[data-testid="import-primary-action"]').innerText.includes('更新画布')`)) throw new Error('missing update or saved options');
+    if (!await evalInPage(sessionId, `document.querySelector('[data-testid="trace-colors"]').value === '6' && document.querySelector('[data-testid="import-primary-action"]').innerText.includes('更新此图案')`)) throw new Error('missing update or saved options');
     await clickSelector(sessionId, '[data-testid="import-primary-action"]');
     await waitFor(sessionId, `!document.querySelector('[data-testid="creation-workspace"]')`, 5000, 'AI updated');
     const after = await evalInPage(sessionId, `document.querySelectorAll('.studio-object-row').length`);
@@ -661,7 +776,9 @@ async function main() {
       })()`,
     );
     await clickSelector(sessionId, '[data-testid="import-pick"]');
-    await waitFor(sessionId, `!!document.querySelector('[data-testid="sample-surface"]')`, 15000, 'trace preview');
+    await waitFor(sessionId, `document.querySelector('.creation-import-item.is-active')?.innerText.includes('smoke-image.png') &&
+      !!document.querySelector('[data-testid="sample-surface"]')`, 15000, 'new bitmap trace preview');
+    await clickSelector(sessionId,'.trace-sections > details:first-child > summary');
     await waitFor(sessionId, `document.querySelector('[data-testid="import-primary-action"]') && !document.querySelector('[data-testid="import-primary-action"]').disabled`, 5000, 'import join enabled');
     if (await evalInPage(sessionId, `!!document.querySelector('[data-testid="image-trace-modal"]')`)) throw new Error('trace modal present');
     await setValue(sessionId, '[data-testid="trace-colors"]', '5');
@@ -680,6 +797,8 @@ async function main() {
     await waitFor(sessionId, "document.querySelector('[data-testid=workflow-quality]')?.disabled === false", 12000, 'plan ready');
     const before = await evalInPage(sessionId, "document.querySelectorAll('.studio-object-row').length");
     await go('creation-tab-import');
+    await go('restart-trace');
+    await waitFor(sessionId,"!!document.querySelector('[data-testid=sample-surface]')",12000,'reload adopted image for rework');
     await go('trace-preset-fine');
     for (const key of ['e', 'z', 'g']) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: 'Key' + key.toUpperCase(), modifiers: 2 }, sessionId);
@@ -1170,9 +1289,9 @@ async function main() {
     await checkCanvas(panned, 'reselect and inspect after pan');
     await clickSelector(sessionId, '[aria-label="适合窗口"]');
     if (await evalInPage(sessionId, "!!document.querySelector('.stitch-overlay-jumps')")) throw Error('travel initially visible');
-    await clickByText(sessionId, '跳针路径');
+    await clickSelector(sessionId, '[aria-label="跳针路径"]');
     await waitFor(sessionId, "!!document.querySelector('.stitch-overlay-jumps')", 2000, 'travel on');
-    await clickByText(sessionId, '跳针路径');
+    await clickSelector(sessionId, '[aria-label="跳针路径"]');
     await evalInPage(sessionId, "document.querySelector('.stitch-swatch').scrollIntoView({block:'center'})");
     await sleep(220);
     await shot(sessionId, '12-thread-swatch');
@@ -1391,7 +1510,7 @@ async function main() {
     await clickSelector(sessionId, '[data-testid="open-creation"]');
     await clickSelector(sessionId, '[data-testid="creation-tab-import"]');
     await clickSelector(sessionId, '[data-testid="import-pick"]');
-    await waitFor(sessionId, `document.querySelector('[data-testid="import-primary-action"]')?.innerText.includes('更新画布') && !!document.querySelector('[data-testid="sample-surface"]')`, 6000, 'local reimport');
+    await waitFor(sessionId, `document.querySelector('[data-testid="import-primary-action"]')?.innerText.includes('核对变化') && !!document.querySelector('[data-testid="sample-surface"]')`, 6000, 'local reimport');
     if (!await evalInPage(sessionId, `document.querySelectorAll('.creation-import-item.is-active').length === 1`)) throw new Error('duplicate local source');
     await setValue(sessionId, '[data-testid="trace-colors"]', '4');
     await waitFor(sessionId, `!!document.querySelector('[data-testid="sample-surface"]') && !document.querySelector('[data-testid="import-primary-action"]').disabled`, 8000, 'fresh retrace');
@@ -1483,7 +1602,8 @@ async function main() {
   await step('locked group is protected, canvas toggle and filtering work, stale proposal closes', async () => {
     await rail(1);
     await chooseRow('.studio-object-main', 0);
-    if (!await clickByText(sessionId, '未锁定')) throw new Error('lock control unavailable');
+    await pointerOn('.pattern-inspector [aria-label="锁定对象"]');
+    await waitFor(sessionId, "!!document.querySelector('.pattern-inspector [aria-label=解锁对象]')", 2000, 'region locked');
     const locked = await readIds('.studio-object-row.is-active');
     const addPath = `document.querySelector('path.design-object:not(.is-selected)').dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, ctrlKey:true, button:0 }))`;
     await evalInPage(sessionId, addPath);
@@ -1571,6 +1691,13 @@ async function main() {
       `(() => { const b = [...document.querySelectorAll('.project-menu button')].find(el => el.textContent.trim() === '保存'); if (!b) return false; b.click(); return true; })()`,
     );
     if (!clickedSave) throw new Error('save menu item missing');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=save-project-name]')", 3000, 'name first save');
+    await setValue(sessionId, '[data-testid=save-project-name]', '   ');
+    if (!await evalInPage(sessionId, "document.querySelector('[data-testid=confirm-save-name]').disabled")) throw Error('blank project name accepted');
+    await setValue(sessionId, '[data-testid=save-project-name]', '  山茶花刺绣  ');
+    await shot(sessionId, 'save-name');
+    await go('confirm-save-name');
+    await waitFor(sessionId, "document.querySelector('.project-switch-copy strong')?.innerText === '山茶花刺绣'", 3000, 'saved project name');
     await sleep(800);
     const saveError = await evalInPage(sessionId, `document.body.innerText.split('\\n').find(line => line.includes('保存失败'))`);
     if (saveError) throw new Error(saveError);
@@ -1597,6 +1724,7 @@ async function main() {
     );
     if (!await evalInPage(sessionId, "document.querySelector('.home-gallery article').offsetHeight < 160")) throw Error('recent card overflow');
     if (card.text.includes('mm') || card.text.includes('×')) throw new Error('recent card includes dimensions');
+    if (!card.text.includes('山茶花刺绣')) throw Error('recent project lost the chosen name');
     if (card.gold !== 1 || !card.emptyBlocked) throw new Error(`home gold primary after recent = ${card.gold}`);
     await shot(sessionId, '09-home-with-recent');
     await clickSelector(sessionId, '.gallery-mode [aria-label="列表视图"]');
@@ -1742,6 +1870,11 @@ async function main() {
       await clickSelector(sessionId, '[data-testid="import-primary-action"]');
     };
     await pick(2);
+    await waitFor(sessionId,"!!document.querySelector('.studio-manual-warning, [data-testid=batch-inspector]')",6000,'prior edits or new regions');
+    if (await evalInPage(sessionId,"!!document.querySelector('.studio-manual-warning')")) {
+      await clickSelector(sessionId,'.studio-manual-warning input[type=checkbox]');
+      await clickSelector(sessionId,'.studio-adopt-foot .btn-gold');
+    }
     await waitFor(sessionId, `!!document.querySelector('[data-testid="batch-inspector"]')`, 5000, 'two new regions');
     await rail(1);
     const old = await readIds('.studio-object-row.is-active');
@@ -1769,6 +1902,7 @@ async function main() {
       [...document.querySelectorAll('.studio-impact-cell strong')].map(e=>e.innerText).join() === '1,1,1,0'`)) throw new Error('pairing failed to refresh impact or clear confirmation');
     await clickSelector(sessionId, '.studio-manual-warning input[type=checkbox]');
     await evalInPage(sessionId, `document.querySelector('[data-testid="region-pairing"]').scrollIntoView({block:'center'})`);
+    await waitFor(sessionId,"document.querySelector('.studio-adopt-foot .btn-gold')?.disabled===false && document.body.innerText.includes('调整后合计')",8000,'paired stitch preview');
     await shot(sessionId, '11-region-link');
     await clickSelector(sessionId, '.studio-adopt-foot .btn-gold');
     await waitFor(sessionId, `!document.querySelector('[data-testid="creation-workspace"]')`, 5000, 'split committed');
@@ -2159,6 +2293,7 @@ async function main() {
   await step('help and model settings support keyboard focus and dismissal', async () => {
     await closeToHome();
     for (const [label, id] of [['帮助','help-dialog'],['AI 设置','model-setup-dialog']]) {
+      await go('home-menu');
       await evalInPage(sessionId, `(() => {
         const trigger = [...document.querySelectorAll('.home-links button')].find(el => el.innerText.trim() === '${label}');
         trigger.focus(); trigger.click(); return true;
@@ -2177,7 +2312,7 @@ async function main() {
       await evalInPage(sessionId, "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true,key:'Tab',shiftKey:true}))");
       if (!await evalInPage(sessionId, "document.activeElement.closest('[role=dialog]') != null && document.activeElement.getAttribute('aria-label') !== '关闭'")) throw Error('Shift Tab did not wrap');
       await evalInPage(sessionId, "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true,key:'Escape'}))");
-      await waitFor(sessionId, "!document.querySelector('[role=dialog]') && document.activeElement?.innerText.trim() === '" + label + "'", 3000, 'dialog returns focus');
+      await waitFor(sessionId, "!document.querySelector('[role=dialog]') && document.activeElement?.matches('[data-testid=home-menu][aria-expanded=false]')", 3000, 'dialog returns focus');
     }
   });
   await step('home reference image and keyboard submission reach a stitch preview', async () => {
@@ -2320,6 +2455,207 @@ async function main() {
     "document.querySelector('[data-testid=ai-picture]')?.innerText.includes('" + name + "')", 6000, 'attached ' + name);
   const checkCanvasReady = () => waitFor(sessionId, "document.querySelector('[data-testid=ai-join]')?.disabled === false", 12000, 'local stitch trial');
 
+  await step('blank canvas accepts a batch drop, switches drafts and appends only the chosen artwork', async () => {
+    await closeToHome();
+    await go('home-start-blank');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=empty-import-start]')");
+    await go('empty-import-start');
+    await waitFor(sessionId, "!!document.querySelector('.import-dropzone')");
+    await shot(sessionId, 'import-empty');
+    await evalInPage(sessionId, `(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 144;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#d43249';
+      ctx.fillRect(56,56,32,32);
+      const data = new DataTransfer();
+      data.items.add(new File([await new Promise(r=>canvas.toBlob(r))], '花.png', {type:'image/png'}));
+      data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path d="M20 20L40 20L40 40L20 40Z" fill="#40865e"/></svg>'], '叶.svg', {type:'image/svg+xml'}));
+      const target = document.querySelector('.import-dropzone');
+      for (const type of ['dragover','drop']) {
+        if (target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:data}))) throw Error(type + ' not handled');
+      }
+    })()`);
+    const ready = "document.querySelector('[data-testid=import-primary-action]')?.disabled === false";
+    await waitFor(sessionId, ready + " && document.querySelectorAll('.creation-import-item').length===2 && !!document.querySelector('[data-testid=open-craft]') && !document.querySelector('.home-drop')", 12000, 'two drafts, first bitmap active');
+    await clickByText(sessionId, '花.png');
+    await waitFor(sessionId, ready + " && !!document.querySelector('[data-testid=open-craft]')", 12000, 'bitmap trial');
+    const position = selector => evalInPage(sessionId, `(() => {
+      const {x,y,width,height} = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return [x,y,width,height].map(Math.round).join(',');
+    })()`);
+    const slider = '[data-testid=trace-scale]';
+    await theme('dark');
+    await shot(sessionId, 'dark-preview');
+    const point = await evalInPage(sessionId, `(() => {
+      const r = document.querySelector('.transform-actions [aria-label="左转 90°"]').getBoundingClientRect();
+      return { x:r.left + r.width/2, y:r.top + r.height/2 };
+    })()`);
+    await send('Input.dispatchMouseEvent', {type:'mouseMoved', ...point}, sessionId);
+    await waitFor(sessionId, "document.querySelector('.action-hint')?.innerText === '左转 90°' && getComputedStyle(document.querySelector('.action-hint')).opacity === '1'", 2500, 'rotation hover hint');
+    await shot(sessionId, 'rotation-tip');
+    await send('Input.dispatchMouseEvent', {type:'mouseMoved', x:30, y:30}, sessionId);
+    await evalInPage(sessionId, "document.querySelector('.transform-actions [aria-label=居中]').focus()");
+    await send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9}, sessionId);
+    await send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9}, sessionId);
+    await waitFor(sessionId, "document.activeElement?.ariaLabel === '左转 90°' && document.querySelector('.action-hint')?.innerText === '左转 90°'", 2500, 'keyboard hint');
+    await evalInPage(sessionId, "document.activeElement.blur()");
+    await clickSelector(sessionId,'.trace-sections > details:first-child > summary');
+    await waitFor(sessionId,"document.querySelector('[data-testid=trace-scale]')?.offsetWidth > 0",2000,'scale visible');
+    const before = await position(slider);
+    await setValue(sessionId,slider,'82');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=previous-surface]') && document.querySelector('[data-testid=import-primary-action]').disabled", 1500, 'pending trial');
+    if (await position(slider) !== before) throw Error('slider moved during trace');
+    await waitFor(sessionId, ready, 12000, 'updated trial');
+    if (await position(slider) !== before) throw Error('slider moved after trace');
+    const surface = '.creation-canvas .sample-surface';
+    const size = await position(surface);
+    for (const label of ['原图','分区','绣效']) {
+      await clickByText(sessionId,label);
+      await waitFor(sessionId, `document.querySelector('.creation-preview-toolbar .segmented .is-active')?.innerText === '${label}'`);
+      if (await position(surface) !== size) throw Error('preview bounds changed on '+label);
+    }
+    await go('open-craft');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=craft-studio]')");
+    await clickByText(sessionId, '收起试调');
+    await go('import-primary-action');
+    const planned = "document.querySelector('[data-testid=workflow-quality]')?.disabled === false";
+    await waitFor(sessionId, planned + " && document.querySelectorAll('.studio-object-row').length===1", 14000, 'only bitmap adopted');
+    await sleep(350);
+    const canvasBounds = await position('.design-canvas');
+    await shot(sessionId,'dark-editor');
+    await theme('system');
+    for (const mode of ['shape','stitch','thread']) {
+      await go('view-'+mode);
+      await sleep(350);
+      if (await position('.design-canvas') !== canvasBounds) throw Error('canvas bounds changed on '+mode);
+    }
+    for (let i=0;i<4;i++) await clickSelector(sessionId, '[aria-label="放大"]');
+    await sleep(200);
+    const zoomed = await position('.design-canvas');
+    if (zoomed === canvasBounds) throw Error('zoom did not apply');
+    await go('view-shape');
+    await sleep(350);
+    if (await position('.design-canvas') !== zoomed) throw Error('lost zoom or pan above 300%');
+    await evalInPage(sessionId, "window.dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,key:'0'}))");
+    await go('view-thread');
+    await sleep(350);
+    if (await position('.design-canvas') !== canvasBounds) throw Error('Ctrl+0 did not reset zoom');
+    await go('tool-import');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=edit-on-canvas]') && !document.querySelector('[data-testid=open-craft]')");
+    await go('creation-back');
+    await waitFor(sessionId,"!!document.querySelector('[data-testid=continue-import]')",5000,'pending list after return');
+    await go('continue-import');
+    await waitFor(sessionId, ready + " && document.querySelector('.sample-stats')?.innerText.includes('追加后合计') && document.querySelector('[data-testid=import-primary-action]').innerText.includes('追加到画布')", 12000, 'combined trial');
+    if (!await evalInPage(sessionId, "document.querySelector('.hoop-control').innerText.includes('圆框') && !!document.querySelector('.sample-hoop')")) throw Error('missing round hoop for centered stitches');
+    await clickSelector(sessionId, '.fabric-toggle');
+    await waitFor(sessionId, "document.querySelector('.hoop-control').innerText.includes('全幅') && !document.querySelector('.sample-hoop')", 3000, 'flat fabric');
+    await clickSelector(sessionId, '.fabric-toggle');
+    await go('hoop-control');
+    await waitFor(sessionId,"!document.querySelector('.sample-hoop') && document.querySelector('.hoop-control').innerText.includes('始终全幅')");
+    await go('hoop-control');
+    await clickByText(sessionId,'仅看此图');
+    await waitFor(sessionId,ready+" && document.querySelector('.sample-stats')?.innerText.includes('仅此图') && document.querySelector('[data-testid=import-primary-action]').innerText.includes('查看组合预览')",10000,'single trial');
+    await go('import-primary-action');
+    await waitFor(sessionId,ready+" && document.querySelector('.sample-stats')?.innerText.includes('追加后合计')",10000,'return to combined');
+    const xField='.motif-placement .field-inline:nth-child(3) input';
+    await evalInPage(sessionId,"document.querySelector('"+xField+"').focus()");
+    await setValue(sessionId,xField,'72');
+    await evalInPage(sessionId,"document.querySelector('"+xField+"').blur()");
+    await waitFor(sessionId,ready+" && document.querySelector('"+xField+"').value==='72'",10000,'moved candidate');
+    await shot(sessionId, 'import-append');
+    await go('import-primary-action');
+    await waitFor(sessionId, planned + " && document.querySelectorAll('.studio-object-row').length===2", 14000, 'two objects after append');
+    await clickSelector(sessionId, 'button[aria-label="撤销"]');
+    await waitFor(sessionId, "document.querySelectorAll('.studio-object-row').length===1", 5000, 'undo only the appended motif');
+    await clickSelector(sessionId,'button[aria-label="重做"]');
+    await waitFor(sessionId,planned+" && document.querySelectorAll('.studio-object-row').length===2");
+    await go('rail-objects');
+    await clickByText(sessionId,'叶.svg');
+    await waitFor(sessionId,"document.querySelector('"+xField+"')?.value==='72'",5000,'redo restores exact placement');
+    await go('copy-motif');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row').length===3 && document.querySelector('"+xField+"')?.value==='76'",5000,'independent copy');
+    await clickSelector(sessionId,'button[aria-label="撤销"]');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row').length===2",5000,'undo only the copy');
+  });
+
+  await step('drag directly to canvas, move a two-color motif, edit one region and undo the copy', async () => {
+    await closeToHome();
+    await go('home-start-blank');
+    await waitFor(sessionId,"!!document.querySelector('[data-testid=empty-editor]')");
+    if (await evalInPage(sessionId,"!!document.querySelector('[data-testid=canvas-pick]')")) throw Error('Standalone upload panel still present');
+    await shot(sessionId, 'blank-canvas');
+    await evalInPage(sessionId,`(() => {
+      const dt=new DataTransfer();
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path d="M25 35H45V55H25Z" fill="#287761"/><path d="M55 35H75V55H55Z" fill="#bd2929"/></svg>';
+      dt.items.add(new File([svg],'双叶.svg',{type:'image/svg+xml'}));
+      dt.items.add(new File(['broken'],'损坏.png',{type:'image/png'}));
+      dt.items.add(new File(['dst'],'单独打开.dst',{type:'application/octet-stream'}));
+      const canvas=document.querySelector('[data-testid=empty-editor]');
+      for (const type of ['dragover','drop']) {
+        const event=new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt});
+        canvas.dispatchEvent(event);
+        if (!event.defaultPrevented) throw Error('Canvas did not handle '+type);
+      }
+    })()`);
+    const ready="document.querySelector('[data-testid=import-primary-action]')?.disabled===false && !!document.querySelector('[data-testid=placement-handle]')";
+    await waitFor(sessionId,ready,10000,'direct drop preview');
+    await waitFor(sessionId,"document.querySelector('.import-failures')?.innerText.includes('损坏.png') && document.querySelector('.import-failures')?.innerText.includes('单独打开.dst')",3000,'each skipped file named');
+    const x="Number(document.querySelector('.motif-placement .field-inline:nth-child(3) input')?.value)";
+    const start=await evalInPage(sessionId,x);
+    await drag(sessionId,'[data-testid=placement-handle]',30,0,true);
+    if(await evalInPage(sessionId,x)!==start) throw Error('Escape changed preview');
+    await drag(sessionId,'[data-testid=placement-handle]',30,0);
+    await waitFor(sessionId,ready+' && '+x+'>'+start,10000,'preview moved');
+    const placed=await evalInPage(sessionId,x);
+    await go('import-primary-action');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row.is-active').length===2 && document.querySelector('[data-testid=workflow-quality]')?.disabled===false",14000,'joined two regions');
+    if(await evalInPage(sessionId,x)!==placed) throw Error('placed position differs from trial');
+    await go('view-shape');
+    await settleMotion(sessionId);
+    const points="Array.from(document.querySelectorAll('path.design-object'),o=>o.getBBox().x)";
+    const before=await evalInPage(sessionId,points);
+    await drag(sessionId,'path.design-object',-30,10);
+    const after=await evalInPage(sessionId,points);
+    if(after.length!==2 || !(after[0]<before[0]) || Math.abs((after[0]-before[0])-(after[1]-before[1]))>0.01) throw Error('group drag '+before+' -> '+after);
+    await go('edit-region');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row.is-active').length===1",3000,'one region');
+    await waitFor(sessionId,"document.querySelectorAll('.pattern-inspector .transform-actions button').length===6 && !document.querySelector('.motif-inspector')",3000,'single region controls');
+    await shot(sessionId,'region-properties');
+    await pointerOn('.panel-thread select');
+    await checkOptionGutters();
+    await shot(sessionId,'region-thread-list');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},sessionId);
+    await evalInPage(sessionId,"document.activeElement.blur()");
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},sessionId);
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row.is-active').length===2",3000,'back to group');
+    const viewport = (width, height) => send('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: 1, mobile: false,
+    }, sessionId);
+    try {
+      await viewport(1024, 700);
+      await settleMotion(sessionId);
+      await go('edit-region');
+      await waitFor(sessionId, "!!document.querySelector('.pattern-inspector')", 3000, 'narrow region');
+      await settleMotion(sessionId);
+      if (!await evalInPage(sessionId, `(() => {
+        const panel = document.querySelector('.pattern-inspector');
+        const rect = panel.getBoundingClientRect();
+        return getComputedStyle(panel).visibility === 'visible' && rect.right <= innerWidth && rect.width > 0;
+      })()`)) throw Error('Region inspector hidden behind the layer drawer');
+      await shot(sessionId, 'narrow-region');
+      await pointerOn('.pattern-inspector .panel-parent');
+      await waitFor(sessionId, "!!document.querySelector('[data-testid=copy-motif]')", 3000, 'return to whole motif');
+    } finally {
+      await viewport(1440, 940);
+    }
+    await go('copy-motif');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row').length===4 && document.querySelectorAll('.studio-object-row.is-active').length===2",5000,'copy selection');
+    await shot(sessionId,'combined-groups');
+    await undo();
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row').length===2",3000,'one undo');
+  });
+
   // Only for the locally started test server and an explicitly supplied PNG.
   // Never send a personal image to a user-provided site or a generation API.
   if (server && process.env.AEMB_SMOKE_PHOTO) await step('local photograph, detail comparison and editable tone layers', async () => {
@@ -2376,7 +2712,7 @@ async function main() {
       await go('craft-restore');
       await proofReady();
       if (await stats()!==original) throw Error('version restore changed initial stitches');
-      await clickByText(sessionId,'返回创作');
+      await clickByText(sessionId,'收起试调');
       await checkCanvasReady();
       await go('photo-tone');
       await waitFor(sessionId, "document.querySelector('[data-testid=trace-mode]')?.value==='tone'", 4000, 'photo shortcut');
@@ -2384,7 +2720,7 @@ async function main() {
       const trial = await stats();
       await shot(sessionId, 'photo-tone');
       await clickByText(sessionId, '细节对照');
-      await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] image')", 4000, 'comparison with original');
+      await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] img')", 4000, 'comparison with original');
       await shot(sessionId, 'photo-comparison');
       await go('ai-join');
       await waitFor(sessionId, "document.querySelector('[data-testid=workflow-quality]')?.disabled===false", 18000, 'photo quality');
@@ -2568,16 +2904,18 @@ async function main() {
     await ready();
     await setValue(sessionId, '.creation-color-strip input', '#143f62');
     await ready();
-    const width = '.creation-form .studio-geometry input';
+    await clickSelector(sessionId,'.canvas-size summary');
+    const width = '.canvas-size .studio-geometry input';
     await evalInPage(sessionId, "document.querySelector('" + width + "').focus()");
     await setValue(sessionId, width, '96');
     await evalInPage(sessionId, "document.querySelector('" + width + "').blur()");
     await ready();
     await waitFor(sessionId, "document.querySelector('[data-testid=sample-surface]')?.getAttribute('viewBox') === '0 0 96 120' && document.querySelector('.creation-color-strip input').value === '#143f62'",5000,'resized preview and original color mapping');
+    if (!await evalInPage(sessionId, "document.querySelector('.hoop-control').innerText.includes('全幅') && !document.querySelector('.sample-hoop')")) throw Error('rectangular preview must show full fabric');
     await go('import-primary-action');
     await waitFor(sessionId, "document.querySelector('.studio-summary')?.innerText.includes('96 × 120') && document.querySelector('[data-testid=workflow-quality]')?.disabled === false", 14000, 'adopt dimensions');
     await go('tool-import');
-    await waitFor(sessionId, "!!document.querySelector('[data-testid=sample-surface]') && document.querySelector('.sample-stats')?.innerText.includes('当前画布') && document.querySelector('[data-testid=import-primary-action]')?.disabled", 5000, 'adopted thread view, no duplicate adoption');
+    await waitFor(sessionId, "!!document.querySelector('[data-testid=sample-surface]') && document.querySelector('.sample-stats')?.innerText.includes('当前画布') && !!document.querySelector('[data-testid=edit-on-canvas]')", 5000, 'adopted thread view, no duplicate adoption');
     await go('creation-back');
     await waitFor(sessionId, "!!document.querySelector('[data-testid=empty-editor]') || !!document.querySelector('.studio-summary')", 5000, 'return from adoption');
     await clickSelector(sessionId, 'button[aria-label="撤销"]');
@@ -2608,6 +2946,11 @@ async function main() {
     await shot(sessionId, '21b-recovery');
     await clickByText(sessionId, '恢复草稿');
     await waitFor(sessionId, "document.querySelector('.project-switch-copy strong')?.innerText.includes('茶叶') && document.querySelectorAll('.studio-object-row').length === 1", 7000, 'restored SVG');
+    await rail(2);
+    await clickSelector(sessionId,'.studio-source-main');
+    await waitFor(sessionId,"!!document.querySelector('[data-testid=edit-on-canvas]')",6000,'saved SVG linked to canvas');
+    await go('import-primary-action');
+    await waitFor(sessionId,"document.querySelectorAll('.studio-object-row.is-active').length===1",5000,'original SVG selected');
     return 'SVG -> cancel -> retry -> adoption -> reload and restore';
   });
   await step('100k stitches in the live canvas support zoom, lookup and playback', async () => {
@@ -2744,6 +3087,7 @@ async function main() {
       };
     })()`);
     try {
+      await go('home-menu');
       await clickByText(sessionId, 'AI 设置');
       await waitFor(sessionId, "!!document.querySelector('#ai-model-name')", 4000, 'model form');
       await clickByText(sessionId, '获取模型');

@@ -15,7 +15,9 @@ describe('入门帮助', () => {
     const html = renderHelp('launcher', false);
     expect(html).toContain('新建示例项目');
     expect(html).toMatch(/空白画布.*添加绣字.*属性.*编辑绣字/);
-    expect(html).toMatch(/体验本地制版.*采用绣版.*AI.*加入画布/);
+    expect(html).toMatch(/体验本地制版.*高级试调.*加入画布.*AI.*加入画布/);
+    expect(html).toMatch(/拖入多张图片.*切换预览.*追加到画布.*更新此图案/);
+    expect(html).toMatch(/金色圆框.*正方形.*棉麻.*装饰不影响导出/);
     expect(html).toMatch(/Ctrl\+S.*\.aemb.*打开项目.*未采用的导入预览/);
     expect(html).toMatch(/质检.*导出 DST.*换线单.*回读.*试绣/);
   });

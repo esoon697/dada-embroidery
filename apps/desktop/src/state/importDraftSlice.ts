@@ -13,6 +13,7 @@ export type TraceRequest = {
 };
 
 export type DraftSettings = {
+  placement?: import('../application/Motif').Placement;
   traceOptions?: ImageTraceOptions;
   colorOverrides?: Record<string, string>;
   draftCanvas?: ProjectSnapshot['design']['canvas'];
@@ -171,8 +172,8 @@ export function recolorImportItem(state: ImportDraftState, from: string, to: str
 
 // Keep only settings in history. Images, vectors and needle arrays are never
 // copied into an undo step. Geometry keys intentionally reject changed shapes.
-export function draftSettings({traceOptions,colorOverrides,draftCanvas,regions}: ImportDraftItem): DraftSettings {
-  return { traceOptions, colorOverrides, draftCanvas, regions };
+export function draftSettings({traceOptions,colorOverrides,draftCanvas,regions,placement}: ImportDraftItem): DraftSettings {
+  return { traceOptions, colorOverrides, draftCanvas, regions, placement };
 }
 
 export function rememberDraft(item: ImportDraftItem) {
@@ -194,7 +195,7 @@ export function savedRegionEdits(project:ProjectSnapshot, sourceId:string) {
   for (const path of project.design.objects) {
     if (path.type!=='path' || path.sourceRef.artworkSourceId!==sourceId) continue;
     const edit = path.sourceRef.rasterRecipe?.edit;
-    if (edit) regions[regionKey(path)]=edit;
+    if (edit) regions[path.sourceRef.localRegionKey ?? regionKey(path)]=edit;
   }
   return Object.keys(regions).length ? regions : undefined;
 }
@@ -214,11 +215,16 @@ export function coloredTrace(item: ImportDraftItem) {
 }
 
 export type CraftOperation =
+  | { kind:'place'; itemId:string; placement:import('../application/Motif').Placement }
   | { kind:'edit'; itemId:string; pathId:string; patch:RegionEdit | null }
   | { kind:'undo' | 'redo' }
   | { kind:'restore'; settings:DraftSettings };
 
 export function changeDraft(item:ImportDraftItem, op:CraftOperation): Partial<ImportDraftItem> | undefined {
+  if(op.kind==='place') {
+    if(item.id!==op.itemId || !['ready','done'].includes(item.status) || op.placement.id!==(item.sourceId??item.id)) return;
+    return {...rememberDraft(item), status:'ready', placement:op.placement};
+  }
   if (op.kind==='edit') {
     const path = item.traceResult?.objects.find(o=>o.id===op.pathId);
     if (!path?.sourceRef.rasterRecipe || item.id!==op.itemId || item.status!=='ready') return;

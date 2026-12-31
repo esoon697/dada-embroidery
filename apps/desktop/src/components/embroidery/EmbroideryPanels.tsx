@@ -463,8 +463,8 @@ export function CraftPanel(): JSX.Element {
             <div className="studio-kv"><span>输入摘要</span><code>{planStatus.plan.inputDigest.slice(0, 12)}</code></div>
           </>}
           <div className="studio-kv"><span>DST 导出</span><strong>{DST_STATUS[exportReadiness.reason]}</strong></div>
-          {planStatus.fresh && !StitchPlanService.isRawMachinePlan(planStatus.plan) && (
-            <Button size="sm" variant="secondary" disabled={!!state.busy || !!state.activeJob} onClick={() => void actions.digitize()}>
+          {planStatus.plan && !StitchPlanService.isRawMachinePlan(planStatus.plan) && (
+            <Button size="sm" variant="secondary" disabled={!planStatus.fresh || !!state.busy || !!state.activeJob} onClick={() => void actions.digitize()}>
               <Icon name="refresh" size={13} /> 重新生成针迹
             </Button>
           )}

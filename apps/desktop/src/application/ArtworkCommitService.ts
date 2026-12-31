@@ -212,7 +212,7 @@ function summarizeRegions(
       updated: 0,
       unchanged: 0,
       removed: project.design.objects.length,
-      lockedAffected: 0,
+      lockedAffected: project.design.objects.filter(o=>o.locked).length,
       manualAffected: project.embroidery.objects.filter((item) => item.manuallyEdited).length,
       manualObjectIds: project.embroidery.objects.filter((item) => item.manuallyEdited).map((item) => item.designObjectId),
       addedKeys: candidate.map((object) => object.sourceRef.regionKey ?? object.id),

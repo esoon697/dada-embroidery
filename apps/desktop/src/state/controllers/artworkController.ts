@@ -1,7 +1,10 @@
+import { utf8ToBase64 } from '../../application/ai/base64';
 import { EmbroideryPreviewService } from '../../application/EmbroideryPreviewService';
+import { placedPaths, projectPlacement } from '../../application/Motif';
 import type { ArtworkReviewOptions } from '../../application/ArtworkCommitService';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
+  createAsset,
   createEmptyArtworkCatalog,
   decodeBase64ToBytes,
   upsertArtworkSourceRecord,
@@ -21,7 +24,7 @@ import { normalizeTraceOptions } from '../../application/DesignImportService';
 import { switchAiSession } from '../aiDraftSlice';
 import { buildStarterObjects } from '../../lib/starter';
 import {
-  changeDraft, rememberDraft, savedRegionEdits, type CraftOperation,
+  changeDraft, rememberDraft, savedRegionEdits, regionKey, type CraftOperation,
   coloredTrace,
   canJoinDraft,
   createImportDraftItem,
@@ -62,6 +65,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
   const previewJob = useRef<AbortController | null>(null);
   const importJobCounter = useRef(0);
   const importTimers = useRef(new Map<string, number>());
+  const reviewing=useRef<{source:ArtworkSource;project:WorkspaceInternalState['project'];item?:ImportDraftItem}>();
   const lastSubmission = useRef<ImportDraftItem | null>(null);
   const cancelImport = useCallback((id: string) => {
     window.clearTimeout(importTimers.current.get(id));
@@ -96,6 +100,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
   }, [state.importDraft.items, state.projectEpoch, widthMm, heightMm, hasArtwork, cancelImport, cancelImportTrace, stateRef]);
   useLayoutEffect(() => {
     const { artworkSources, pendingImageImport } = stateRef.current;
+    if (!stateRef.current.pendingAdoptSource) reviewing.current=undefined;
     if (!pendingImageImport) previewJob.current?.abort();
     for (const [id, job] of sourceJobsRef.current) {
       if (!artworkSources.some(source => source.id === id && source.status === 'processing')) job.abort();
@@ -525,10 +530,15 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
     [cancelImport, ports, setState, stateRef],
   );
 
-  const openImageDraft = useCallback((source: ArtworkSource, inAi = false) => {
+  const openImageDraft = useCallback((source: ArtworkSource, inAi = false, background = false) => {
     if (!source.image) return;
     const current = stateRef.current;
     const prior = current.importDraft.items.find(item => item.sourceId === source.id);
+    if (prior && prior.status!=='done' && traceFitsCanvas(prior,current.project)) {
+      if (!background) setState(prev=>({...prev, importDraft:{...prev.importDraft,activeId:prior.id},
+        shell:{...prev.shell,creationOpen:true,creationModule:inAi?'ai':'import',overlay:null}}));
+      return;
+    }
     const id = prior?.id ?? newArtworkSourceId();
     const options = prior?.traceOptions ?? source.traceOptions ?? DEFAULT_TRACE_OPTIONS;
     const item: ImportDraftItem = {
@@ -537,26 +547,32 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         sourceId: source.id, adopted: !!source.adopted,
       }),
       colorOverrides: prior?.colorOverrides,
+      placement: prior?.placement,
       regions:prior?.regions ?? savedRegionEdits(current.project,source.id),
       aiSource: source.kind === 'ai' ? source : undefined,
     };
     setState(prev => ({
       ...prev,
-      importDraft: { items: [...prev.importDraft.items.filter(entry => entry.id !== id), item], activeId: id },
+      importDraft: { items: [...prev.importDraft.items.filter(entry => entry.id !== id), item], activeId: background ? prev.importDraft.activeId ?? id : id },
       shell: { ...prev.shell, screen: 'workbench', creationOpen: true, creationModule: inAi ? 'ai' : 'import', overlay: null },
     }));
     // Opening a saved AI version for preview must not offer a fresh adoption.
     traceImportItem(id, source.image, options, 0, undefined, inAi && !!source.adopted, !prior && !source.adopted);
   }, [setState, stateRef, traceImportItem]);
 
-  const stageLocalBitmap = useCallback((image: NonNullable<ImportDraftItem['source']>, inAi = false) => {
+  const stageLocalBitmap = useCallback((image: NonNullable<ImportDraftItem['source']>, inAi = false, background = false) => {
     const current = stateRef.current;
     const same = (other?: ImportDraftItem['source']) =>
       other?.mime === image.mime && (!inAi || other.fileName === image.fileName) && other.dataBase64 === image.dataBase64;
     const prior = current.importDraft.items.find(entry => !entry.aiSource && same(entry.source));
     const saved = current.artworkSources.find(source => source.kind === 'image' && same(source.image));
+    if (prior && prior.status !== 'done' && traceFitsCanvas(prior, current.project)) {
+      if (!background) setState(prev => ({ ...prev, importDraft: {...prev.importDraft,activeId:prior.id},
+        shell:{...prev.shell,creationOpen:true,creationModule:inAi?'ai':'import',overlay:null} }));
+      return;
+    }
     if (saved) {
-      openImageDraft(saved, inAi);
+      openImageDraft(saved, inAi, background);
       return;
     }
     const now = new Date().toISOString();
@@ -565,8 +581,8 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
       id, name: image.fileName, kind: 'image', image, role: 'production', status: 'ready',
       traceOptions: prior?.traceOptions ?? DEFAULT_TRACE_OPTIONS, createdAt: now, updatedAt: now,
       candidate: null, adopted: null, sourceRevisionId: id + '_r0',
-    }, inAi);
-  }, [openImageDraft, stateRef]);
+    }, inAi, background);
+  }, [openImageDraft, setState, stateRef]);
 
   const importImageSource = useCallback(async () => {
     const projectId = stateRef.current.project.manifest.id;
@@ -574,21 +590,32 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
     if (picked && stateRef.current.project.manifest.id === projectId) stageLocalBitmap(picked);
   }, [ports, stageLocalBitmap, stateRef]);
 
-  const startImportPick = useCallback(async (provided?: PickedDesignFile) => {
+  const startImportPick = useCallback(async (provided?: PickedDesignFile, signal?: AbortSignal, background = false) => {
     try {
       const projectId = stateRef.current.project.manifest.id;
       const picked = provided ?? await ports.design.pickDesignFile();
-      if (!picked || stateRef.current.project.manifest.id !== projectId) return;
+      if (!picked || signal?.aborted || stateRef.current.project.manifest.id !== projectId) return;
       if (picked.kind === 'embroidery') {
+        const { project } = stateRef.current;
+        if ((project.design.objects.length || project.stitches.length) && !StitchPlanService.hasManualStitchEdits(project) &&
+          !window.confirm('将切换到机器文件的原始针迹，当前画布图案不会合并。可撤销此操作。继续打开？')) return;
         importEmbroideryPicked(picked);
         return;
       }
       if (picked.kind === 'image') {
-        stageLocalBitmap(picked);
-        return;
+        stageLocalBitmap(picked, false, background);
+        return true;
       }
-      const id = newArtworkSourceId();
-      // SVG: parse immediately and show preview before joining.
+      const prior = stateRef.current.importDraft.items.find(item => item.kind==='svg' && item.svgText===picked.text);
+      if (prior) {
+        if (!background) setState(prev=>({...prev, importDraft:{...prev.importDraft,activeId:prior.id},
+          shell:{...prev.shell,creationOpen:true,creationModule:'import',overlay:null}}));
+        return true;
+      }
+      const saved = stateRef.current.artworkSources.find(s=>s.kind==='svg' && s.candidate?.svgText===picked.text);
+      const id = saved?.id ?? newArtworkSourceId();
+      const linked = !!saved && stateRef.current.project.design.objects.some(o=>o.sourceRef.artworkSourceId===id);
+      // Parse raw SVG only. Saved candidate geometry can already include placement.
       const canvas = stateRef.current.project.design.canvas;
       const imported = await ports.design.importSvg({
         fileName: picked.fileName,
@@ -596,6 +623,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         canvasWidthMm: canvas.widthMm,
         canvasHeightMm: canvas.heightMm,
       });
+      if (signal?.aborted || stateRef.current.project.manifest.id !== projectId) return;
       const palette = [...new Set(imported.objects.map((object) => object.fillColor.toUpperCase()))];
       const candidate: ArtworkCandidate = {
         id: newArtworkCandidateId(),
@@ -605,24 +633,27 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         warnings: imported.warnings,
         digest: candidateDigestOf(imported.objects, picked.text.slice(0, 256)),
         createdAt: new Date().toISOString(),
+        asset:saved?.candidate?.asset ?? createAsset({kind:'import-svg',mime:'image/svg+xml',fileName:picked.fileName,
+          dataBase64:utf8ToBase64(picked.text),widthPx:0,heightPx:0}),
         svgText: picked.text,
         previewSvg: picked.text,
       };
-      if (stateRef.current.project.manifest.id !== projectId) return;
       const item: ImportDraftItem = {
         ...createImportDraftItem({ id, fileName: picked.fileName, kind: 'svg', svgText: picked.text }),
-        status: imported.objects.length > 0 ? 'ready' : 'error',
+        status: linked ? 'done' : imported.objects.length > 0 ? 'ready' : 'error',
         error: imported.objects.length > 0 ? undefined : 'SVG 中没有可加入画布的填充图形。',
         svgCandidate: candidate,
         svgWarnings: imported.warnings,
       };
       setState((prev) => ({
         ...prev,
-        importDraft: { items: [...prev.importDraft.items, item], activeId: id },
+        importDraft: { items: [...prev.importDraft.items, item], activeId: background ? prev.importDraft.activeId ?? id : id },
         shell: { ...prev.shell, creationOpen: true, creationModule: 'import', overlay: null },
       }));
+      return imported.objects.length > 0;
     } catch (error) {
-      notify('error', `导入失败：${errorText(error)}`);
+      if (provided && signal && !signal.aborted) throw error;
+      if (!signal?.aborted) notify('error', `导入失败：${errorText(error)}`);
     }
   }, [importEmbroideryPicked, notify, ports, setState, stageLocalBitmap, stateRef]);
 
@@ -644,12 +675,12 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
   const adjustCraft = useCallback((op:CraftOperation) => {
     const current=stateRef.current;
     const item=current.importDraft.items.find(o=>o.id===current.importDraft.activeId);
-    if (!item?.source || item.kind!=='image' || item.status==='processing') return;
+    if (!item || item.status==='processing') return;
     const patch=changeDraft(item,op);
     if (!patch) return;
     const next={...item,...patch};
     setState(prev=>({...prev,importDraft:patchImportItem(prev.importDraft,item.id,patch)}));
-    if (!item.traceResult || next.traceOptions!==item.traceOptions || next.draftCanvas!==item.draftCanvas) {
+    if (item.source && (!item.traceResult || next.traceOptions!==item.traceOptions || next.draftCanvas!==item.draftCanvas)) {
       traceImportItem(item.id,item.source,next.traceOptions??DEFAULT_TRACE_OPTIONS,0,next.draftCanvas??current.project.design.canvas);
     }
   },[stateRef,setState,traceImportItem]);
@@ -693,14 +724,16 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
       const item = current.importDraft.items.find(entry => entry.sourceId === source.id);
       setState(prev => ({
         ...prev,
+        ...normalizeSelection(prev.project.design.objects.filter(o=>o.sourceRef.artworkSourceId===source.id).map(o=>o.id)),
         importDraft: item ? patchImportItem(prev.importDraft, item.id, { status: 'done', adopted: true, draftCanvas: undefined }) : prev.importDraft,
         shell: { ...prev.shell, creationOpen: false, overlay: null },
       }));
       notify('info', '该版本已加入画布，已保留画布上的编辑。');
       return;
     }
-    if (plan.requiresConfirmation) {
+    if (plan.requiresConfirmation || StitchPlanService.hasManualStitchEdits(current.project)) {
       // Cancelling the review leaves the adopted source and the project untouched.
+      reviewing.current={source,project:current.project,item:current.importDraft.items.find(i=>i.sourceId===source.id)};
       setState(prev => ({ ...prev, pendingAdoptSource: source }));
       return;
     }
@@ -772,22 +805,35 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         updatedAt: now,
         sourceRevisionId: existing?.sourceRevisionId ?? `${sourceId}_r0`,
         candidate: item.svgCandidate,
+        candidateAssetId:item.svgCandidate.asset?.id,
+        candidateOutputType:'svg',
         adopted: existing?.adopted ?? null,
         fileName: item.fileName,
       };
     }
-    return source;
+    const candidate = source.candidate!;
+    const placement = item.placement ?? projectPlacement(current.project, sourceId);
+    const objects = placedPaths(candidate.objects, placement);
+    objects.forEach((path,index) => {
+      if(path.sourceRef.rasterRecipe?.edit) path.sourceRef.localRegionKey=regionKey(candidate.objects[index]);
+    });
+    // Both the speculative plan and the eventual commit use these exact coordinates.
+    return {...source,candidate:{...candidate,objects,
+      digest:candidateDigestOf(objects,candidate.digest)}};
   }, [stateRef, notify]);
 
-  const previewImport = useCallback(async (item: ImportDraftItem, signal: AbortSignal) => {
+  const previewImport = useCallback(async (item: ImportDraftItem, signal: AbortSignal, solo = false,
+    review?:import('../../application/EmbroideryPreviewService').ReviewTrial) => {
     const base = stateRef.current;
     const source = sourceForItem(item);
     if (!source || !canJoinDraft(item, base.project)) return null;
     const service = new EmbroideryPreviewService(ctx.coordinatorRef.current!, ports.engine);
-    return service.render(base.project, source, signal, () => {
+    const previewBase = solo ? {...base.project,design:{...base.project.design,objects:[]},
+      embroidery:{...base.project.embroidery,objects:[]},runtime:undefined,stitchEditing:undefined,stitches:[],colorBlocks:[]} : base.project;
+    return service.render(previewBase, source, signal, () => {
       const live = stateRef.current;
       return live.shell.creationOpen && live.project === base.project && live.importDraft.items.includes(item);
-    });
+    },review);
   }, [ctx.coordinatorRef, ports.engine, sourceForItem, stateRef]);
 
   const recolorDraft = useCallback((from: string, to: string) => {
@@ -797,10 +843,10 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
     });
   }, [setState]);
 
-  const joinImportDraft = useCallback(async () => {
+  const joinImportDraft = useCallback(async (expected:ImportDraftItem, project:WorkspaceInternalState['project']) => {
     const current = stateRef.current;
     const item = current.importDraft.items.find(entry => entry.id === current.importDraft.activeId);
-    if (!item || current.pendingAdoptSource || item === lastSubmission.current) return;
+    if (!item || item !== expected || current.project !== project || current.pendingAdoptSource || item === lastSubmission.current) return;
     if (importJobsRef.current.has(item.id) || !canJoinDraft(item, current.project)) {
       notify('warn', '请先完成当前画布的分区预览，确认有可加入的对象。');
       return;
@@ -849,7 +895,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
             adopted: Boolean(source.adopted),
           }),
           status: linked ? 'done' : 'ready',
-          svgCandidate: source.candidate,
+          svgCandidate: prior?.svgCandidate ?? source.candidate,
           svgWarnings: source.candidate.warnings,
         };
         setState((prev) => ({
@@ -989,6 +1035,11 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
       const source = sourceOverride ?? (pending?.id === sourceId ? pending : current.artworkSources.find(item => item.id === sourceId));
       const fromCreation = current.shell.creationOpen && (!!sourceOverride || pending?.id === sourceId);
       const item = current.importDraft.items.find(entry => entry.sourceId === sourceId);
+      const expected=reviewing.current;
+      if (pending && expected?.source===pending && (expected.project!==current.project || expected.item!==item)) {
+        notify('warn','画布或预览已变化，请关闭核对面板后重新试算。');
+        return false;
+      }
       const token = source?.candidate?.traceToken;
       if (fromCreation && ((token !== undefined && token !== item?.traceRequest?.token) ||
           (item && (!canJoinDraft(item, current.project) || importJobsRef.current.has(item.id))))) {
@@ -1106,7 +1157,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         focusedStitchIndex: null,
         importDraft: item && fromCreation
           ? patchImportItem(prev.importDraft, item.id, {
-              status: 'done', adopted: true, draftCanvas: undefined,
+              status: 'done', adopted: true, draftCanvas: undefined, placement:undefined, past:undefined, future:undefined,
               traceRequest: item.traceRequest && item.draftCanvas
                 ? { ...item.traceRequest, widthMm: project.design.canvas.widthMm, heightMm: project.design.canvas.heightMm }
                 : item.traceRequest,
@@ -1121,7 +1172,7 @@ export function useArtworkController(ctx: WorkspaceControllerContext, state: Wor
         },
         // plan digest now differs from the last digitize input; derived state handles stale
       }));
-      notify('success', mode === 'update' ? '已更新画布。' : '已加入画布。');
+      notify('success', (mode === 'update' ? '已更新 · ' : '已加入 · ') + source.name);
       return true;
     },
     [history, notify, setState, stateRef],

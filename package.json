@@ -1,6 +1,6 @@
 {
   "name": "dadastitch",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "DaDaStitch desktop embroidery design and digitizing application",
   "workspaces": [

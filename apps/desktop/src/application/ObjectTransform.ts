@@ -4,7 +4,7 @@ type PointTransform = (point: Vec2) => Vec2;
 
 /** Canvas coordinates, unlike stitch lengths and fill angles, follow the
  * object. Replace individual points so a shared origin is never moved twice. */
-function transformControls(row: EmbroideryObject, map: PointTransform) {
+export function transformControls(row: EmbroideryObject, map: PointTransform) {
   const center = row.parameters.directionCenterMm;
   if (!row.startPoint && !row.endPoint && !center) return;
   if (row.startPoint) row.startPoint = map(row.startPoint);

@@ -14,6 +14,8 @@ import {
 import { openRingsToPathD, ringsToPathD, cn } from '../lib/format';
 import { createOverlayRenderer, type StitchVisualStyle } from '../lib/stitchOverlay';
 import { stitchIndex, type StitchRect } from '../lib/stitchIndex';
+import { boundsOf, motifMembers, motifOf } from '../application/Motif';
+import { translateObject } from '@aemb/core';
 import { dragPreview, type GeometryDrag } from '../lib/designDrag';
 import { useWorkspace } from '../state/workspace';
 
@@ -113,6 +115,7 @@ export function DesignCanvas({
   nodeEdit = false,
   tool = 'select',
   onSelect,
+  groupDrag, onEditRegion, fullView,
   onZoom,
   onCreatePath,
   onInsertPoint,
@@ -143,6 +146,9 @@ export function DesignCanvas({
   pan?: boolean;
   nodeEdit?: boolean;
   tool?: CanvasTool;
+  groupDrag?: (object:DesignObject)=>boolean;
+  onEditRegion?: (id:string)=>void;
+  fullView?:boolean;
   onSelect: (id: string | null, additive?: boolean) => void;
   /** Ctrl/Cmd + wheel zoom direction (+1 in, -1 out). */
   onZoom?: (direction: 1 | -1) => void;
@@ -268,21 +274,32 @@ export function DesignCanvas({
   }, [selectedId]);
 
   const panStart = useRef<{ id: number; x: number; y: number } | null>(null);
-  const round = useRoundHoop(project, renderStyle === 'thread' && linen && !showGrid && !showTravel);
+  const round = useRoundHoop(project, !fullView && renderStyle === 'thread' && linen && !showGrid && !showTravel);
 
-  // The frame asset has a 598px opening in a 666 × 688px image.
+  // Keep the 598 × 598 opening of the 666 × 688 hoop in the same place in
+  // every mode, even when guides or the stitch positions hide the decoration.
+  const reserveHoop = canvas.widthMm === canvas.heightMm && !fullView;
   const fitScale = useMemo(() => {
     if (viewport.width <= 0 || viewport.height <= 0) return 4;
-    const availableWidth = Math.max(20, viewport.width - (round ? 94 : 20)) * (round ? 598 / 666 : 1);
-    const availableHeight = Math.max(20, viewport.height - 20) * (round ? 598 / 688 : 1);
+    const availableWidth = Math.max(20, viewport.width - (reserveHoop ? 94 : 20)) * (reserveHoop ? 598 / 666 : 1);
+    const availableHeight = Math.max(20, viewport.height - 20) * (reserveHoop ? 598 / 688 : 1);
     return Math.max(0.2, Math.min(availableWidth / canvas.widthMm, availableHeight / canvas.heightMm));
-  }, [viewport.width, viewport.height, canvas.widthMm, canvas.heightMm, round]);
+  }, [viewport.width, viewport.height, canvas.widthMm, canvas.heightMm, reserveHoop]);
   const displayWidth = canvas.widthMm * fitScale * zoom;
   const displayHeight = canvas.heightMm * fitScale * zoom;
   const ordered = useMemo(() => sortedObjects(project.design), [project.design]);
-  const objects = useMemo(() => previewObject
-    ? ordered.map(o => o.id === previewObject.id ? previewObject : o)
-    : ordered, [ordered, previewObject]);
+  const objects = useMemo(() => {
+    if (!previewObject) return ordered;
+    const drag = dragRef.current;
+    if (!drag?.motifId) return ordered.map(o => o.id === previewObject.id ? previewObject : o);
+    const from = boundsOf([drag.object]), to = boundsOf([previewObject]);
+    return ordered.map(o => {
+      if (motifOf(o)?.id!==drag.motifId) return o;
+      const moved = {...o};
+      translateObject(moved, to.x-from.x, to.y-from.y);
+      return moved;
+    });
+  }, [ordered, previewObject]);
   const threadFillByObject = useMemo(() => {
     const map = new Map<string, string>();
     if (colorMode !== 'thread') return map;
@@ -520,7 +537,9 @@ export function DesignCanvas({
     if (readOnly || selectOnly || object.locked) return;
     const point = toSvgPoint(event);
     if (!point) return;
-    dragRef.current = { object, pointerId: event.pointerId, start: point };
+    const motifId = groupDrag?.(object) ? motifOf(object)?.id : undefined;
+    if (motifId && motifMembers(project.design.objects,motifId).some(o=>o.locked)) return;
+    dragRef.current = { object, pointerId: event.pointerId, start: point, motifId };
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
   };
 
@@ -690,7 +709,12 @@ export function DesignCanvas({
     const finalPoint = toSvgPoint(event) ?? lastPointer.current;
     cancelDrag();
     const moved = finalPoint && dragPreview(drag, finalPoint);
-    if (moved) actions.commitGeometryDrag(drag.object, moved, drag.node ? '编辑节点' : '移动对象');
+    if (moved && drag.motifId && finalPoint) {
+      const members = motifMembers(project.design.objects,drag.motifId);
+      if (!members.includes(drag.object as PathObject)) return;
+      const b = boundsOf(members);
+      actions.editMotif(drag.motifId,{x:b.x+finalPoint.x-drag.start.x,y:b.y+finalPoint.y-drag.start.y});
+    } else if (moved) actions.commitGeometryDrag(drag.object, moved, drag.node ? '编辑节点' : '移动对象');
   };
 
   const handleSvgPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -848,7 +872,7 @@ export function DesignCanvas({
           onZoom(event.deltaY < 0 ? 1 : -1);
         }}
       >
-        <div className={cn('canvas-sheet', round && 'is-hooped')} style={round ? {
+        <div className={cn('canvas-sheet', round && 'is-hooped')} style={reserveHoop ? {
           padding: `${displayWidth * 65 / 598}px ${displayWidth * 34 / 598}px ${displayWidth * 25 / 598}px`,
         } : undefined}>
         {round && <div className="hoop-scale" aria-hidden="true">
@@ -938,6 +962,11 @@ export function DesignCanvas({
                   onPointerEnter={() => setHoverId(path.id)}
                   onPointerLeave={() => setHoverId((current) => (current === path.id ? null : current))}
                   onDoubleClick={(event) => {
+                    if (!effectiveNodeEdit && motifOf(path) && onEditRegion) {
+                      event.stopPropagation();
+                      onEditRegion(path.id);
+                      return;
+                    }
                     if (!effectiveNodeEdit || !onInsertPoint || path.lettering) return;
                     event.stopPropagation();
                     const point = toSvgPoint(event);

@@ -1,14 +1,16 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../state/workspace';
 import { pendingImports } from '../state/pendingImports';
 import { Button } from '../components/Controls';
 import { Fade } from '../components/Motion';
 import { Icon } from '../components/Icons';
+import { ThemePicker } from '../components/ThemePicker';
 import type { RecentEntry, ImageSourcePayload } from '../shared/contracts';
 import { ModelSetupDialog } from '../components/ModelSetupDialog';
 import { BadgeArt, examples, withExample } from '../components/artwork/PromptExamples';
 import { badgeArtwork } from '../lib/localFile';
-import { AiComposer, useAiImageInput } from '../components/AiComposer';
+import { AiComposer } from '../components/AiComposer';
+import { useArtworkInput } from '../state/useArtworkInput';
 import { imageProvider } from '../state/aiDraftSlice';
 
 const brandLogo = new URL('../assets/dadastitch-logo.svg', import.meta.url).href;
@@ -128,7 +130,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
             </div>
             <div>
               <strong>用图片做图案</strong>
-              <span>首页点「体验本地制版」或「导入文件」，确认图片预览后点「采用绣版」。也可输入描述让 AI 生成图片，点「加入画布」或先「调整绣版」再采用。</span>
+              <span>首页点「体验本地制版」或「导入文件」，可先在「高级试调」对照针法，再点「加入画布」。AI 生成图片后可「调整分区」或直接「加入画布」。</span>
             </div>
             <div>
               <strong>保存项目，下次接着改</strong>
@@ -139,6 +141,14 @@ export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
               <span>画布自动生成针迹后，点「播放绣程」看顺序。用「质检」定位问题，修复阻断项后重新质检。核对警告，再点右上角「导出 DST」。</span>
               <span>DST 不保存实际线色，请保留换线单。导出后查看回读结果，量产前用实际面料试绣。</span>
             </div>
+            <details>
+              <summary className="link-btn">怎样把多张图片组合成一幅绣版？</summary>
+              <span>在「导入」页拖入多张图片，点选只切换预览。先加入第一张，再点「继续添加」选下一张，检查组合绣效后点「追加到画布」。同一素材重新试调后可「更新此图案」。图案可能重叠，请检查位置、绣序和局部针密度。</span>
+            </details>
+            <details>
+              <summary className="link-btn">为什么有时看不到金色圆框？</summary>
+              <span>正方形画布使用棉麻绣效，且针迹能完整放进圆内时才显示圆框。打开网格或走线也会隐藏圆框。装饰不影响导出，上机前请单独核对实际绣框。</span>
+            </details>
             <details>
               <summary className="link-btn">导入机器文件后，怎么加字？</summary>
               <span>先保留原文件，再点「预览转换为对象」。确认转换并采用后即可加字。转换会重新生成针迹，请重新质检并试绣。</span>
@@ -167,6 +177,45 @@ export function HelpDialog({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
+function HomeMenu({ onSetup, installer }: { onSetup: () => void; installer?: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      const target = event.target;
+      // The appearance list is portalled to the document body.
+      if (target instanceof Element && !root.current?.contains(target) && !target.closest('.select-popup')) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open]);
+  return <div ref={root} className="home-menu" onKeyDown={event => {
+    if (open && event.key === 'Escape') { event.preventDefault(); dismiss(); }
+  }}>
+    <button ref={trigger} type="button" className="icon-btn" data-testid="home-menu" aria-label="更多选项"
+      aria-controls="home-options" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <Icon name="menu" size={20}/>
+    </button>
+    <div id="home-options" className="home-options" hidden={!open}>
+      <ThemePicker expanded/>
+      <button type="button" onClick={() => { dismiss(); onSetup(); }}><Icon name="settings"/>AI 设置</button>
+      <button type="button" onClick={() => { dismiss(); window.dispatchEvent(new Event('aemb:help')); }}><Icon name="help"/>帮助</button>
+      {installer && <a href={installer} download title="下载 Windows x64 安装包" aria-label="下载桌面版（Windows x64）"
+        data-testid="desktop-download" onClick={dismiss}><Icon name="download"/>下载桌面版</a>}
+    </div>
+  </div>;
+}
+
 export function LauncherView(): JSX.Element {
   const state = useWorkspace();
   const { recent, busy, project, dirty, actions, aiProviderStatus, hasOpenProject, filePath, aiBusy } = state;
@@ -189,7 +238,7 @@ export function LauncherView(): JSX.Element {
   const provider = imageProvider(aiProviderStatus);
   const example = examples.find(e => e.prompt === prompt.trim());
   const options = (name: string) => ({ name: name.trim().slice(0, 40) || '未命名设计', widthMm: 120, heightMm: 120 });
-  const files = useAiImageInput({
+  const files = useArtworkInput({
     enabled: !busy && !loading && !modelDialogOpen && !recentOpen,
     onImage: image => { setReference(image); input.current?.focus(); },
     onProject: file => void actions.openProject(file),
@@ -230,14 +279,7 @@ export function LauncherView(): JSX.Element {
       )}
       <div className="home-links">
         <Button variant="ghost" disabled={disabled} onClick={() => void actions.openProject()}><Icon name="folder"/>打开项目</Button>
-        <Button variant="ghost" onClick={() => setModelDialogOpen(true)}><Icon name="settings"/>{state.appInfo?.platform === 'browser' ? 'AI 设置' : '设置'}</Button>
-        <Button variant="ghost" onClick={() => window.dispatchEvent(new Event('aemb:help'))}><Icon name="help"/>帮助</Button>
-        {state.appInfo?.desktopInstaller && (
-          <a className="home-download" href={state.appInfo.desktopInstaller} download
-            title="下载 Windows x64 安装包" aria-label="下载桌面版（Windows x64）" data-testid="desktop-download">
-            <Icon name="download"/>下载桌面版
-          </a>
-        )}
+        <HomeMenu installer={state.appInfo?.desktopInstaller} onSetup={() => setModelDialogOpen(true)}/>
       </div>
     </header>
     <main className="home-content">

@@ -1,4 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { projectPlacement } from '../../application/Motif';
+import { Icon } from '../Icons';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { objectBounds, type ImageTraceOptions, type PathObject, type ProjectSnapshot, type RegionEdit, type ThreadView } from '@aemb/core';
 import type { ImportImageResult } from '../../shared/contracts';
 import { useWorkspace } from '../../state/workspace';
@@ -13,10 +15,11 @@ import { ThreadProof } from './ThreadProof';
 import { CraftCommand } from './CraftCommand';
 
 type Tab='proof'|'edit'|'source'|'versions';
-type Version={project:ProjectSnapshot;settings:DraftSettings};
+export type Version={project:ProjectSnapshot;settings:DraftSettings};
 type Props={
   item:ImportDraftItem; trace?:ImportImageResult; sample?:ProjectSnapshot;
-  ready:boolean; joining:boolean; linked:boolean; close:()=>void; join:()=>void;
+  ready:boolean; joining:boolean; joinLabel:string; linked:boolean; close:()=>void; join:()=>void;
+  pinned?:Version; pin:(version:Version)=>void;
   placeholder:ReactNode; stats:ReactNode; endpoint?:string;
 };
 
@@ -85,10 +88,10 @@ function MapView({objects,canvas,selected,select}:{
   </section>;
 }
 
-export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,placeholder,stats,endpoint}:Props) {
+export function CraftStudio({item,trace,sample,ready,joining,joinLabel,linked,close,join,placeholder,stats,endpoint,pinned,pin}:Props) {
   const {actions,project}=useWorkspace();
   const [tab,setTab]=useState<Tab>('proof');
-  const [pinned,pin]=useState<Version>();
+
   const [selection,select]=useState('');
   const [view,setView]=useState<ThreadView>({fabric:'#eee6d6',diameterMm:0.38,lightDeg:225});
   const options=item.traceOptions!;
@@ -109,7 +112,10 @@ export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,p
     autoMark();
     actions.adjustCraft({kind:'edit',itemId:item.id,pathId:selected.id,patch});
   };
-  const advice=useMemo(()=>trace && sample && recommendation(trace,sample),[trace,sample]);
+  const suggestion=useMemo(()=>trace && sample && recommendation(trace,sample),[trace,sample]);
+  const lastSuggestion=useRef<typeof suggestion>();
+  useLayoutEffect(()=>{ if(suggestion) lastSuggestion.current=suggestion; },[suggestion]);
+  const advice=suggestion ?? lastSuggestion.current;
   const qualified=!!trace?.objects.length && trace.objects.every(o=>o.sourceRef.rasterRecipe);
   const absent=Math.max(0,Object.keys(item.regions??{}).length-(trace?.objects.filter(o=>o.sourceRef.rasterRecipe?.edit).length??0));
   const labels=useMemo(()=>({a:pinned && totals(pinned.project),b:sample && totals(sample)}),[sample,pinned]);
@@ -147,14 +153,14 @@ export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,p
   return <div className="craft-studio" data-testid="craft-studio">
     <section className="craft-canvas">
       <div className="craft-top">
-        <Button size="sm" onClick={close}>返回创作</Button>
+        <Button size="sm" onClick={close}>收起试调</Button>
         <Segmented<Tab> value={tab} options={[
           {value:'proof',label:'绣线仿真'}, {value:'edit',label:'区域编辑'},
           {value:'source',label:'原图对照'}, {value:'versions',label:'版本对照'},
         ]} onChange={setTab} ariaLabel="制版视图"/>
         <div className="craft-row">
-          <Button size="sm" disabled={frozen||!item.past?.length} data-testid="craft-undo" onClick={()=>actions.adjustCraft({kind:'undo'})}>撤销</Button>
-          <Button size="sm" disabled={frozen||!item.future?.length} data-testid="craft-redo" onClick={()=>actions.adjustCraft({kind:'redo'})}>重做</Button>
+          <button type="button" className="icon-btn" title="撤销试调 (Ctrl+Z)" aria-label="撤销试调" disabled={frozen||!item.past?.length} data-testid="craft-undo" onClick={()=>actions.adjustCraft({kind:'undo'})}><Icon name="undo"/></button>
+          <button type="button" className="icon-btn" title="重做试调 (Ctrl+Shift+Z)" aria-label="重做试调" disabled={frozen||!item.future?.length} data-testid="craft-redo" onClick={()=>actions.adjustCraft({kind:'redo'})}><Icon name="redo"/></button>
         </div>
       </div>
       <div className="craft-stage">
@@ -164,7 +170,7 @@ export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,p
             <ThreadProof project={pinned.project} view={view} title={'A · '+labels.a}/>
             <ThreadProof project={sample} view={view} title={'B · '+labels.b}/>
           </> : tab==='source' && trace && item.source && sample ?
-            <TraceComparison source={item.source} trace={trace} project={sample} linen/> :
+            <TraceComparison source={item.source} trace={trace} project={sample} placement={projectPlacement(sample,item.sourceId??item.id)} linen/> :
             tab==='edit' && trace ? <span>此模式没有可编辑分区，请选择结构照片或平面图稿。</span> :
             sample ? <ThreadProof project={sample} view={view} title={tab==='versions'?'先固定当前版，再调整参数进行对照':'当前试算'}/> : placeholder}
       </div>
@@ -178,19 +184,21 @@ export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,p
       <div className="craft-bottom">{stats}</div>
     </section>
     <aside className="creation-panel">
-      <div className="creation-rail-head"><strong>制版工作台</strong><small className="ellipsis">{item.fileName}</small></div>
+      <div className="creation-rail-head"><strong>高级试调</strong><small className="ellipsis">{item.fileName}</small></div>
       <div className="creation-panel-scroll">
+        <p className="import-intent">在这里试调针法并比较绣效。确认后回到画布排版、调整绣序和修针。</p>
         <section className="craft-section">
           <strong>智能试算</strong>
           <TraceModeSelect options={options} result={trace} onChange={choose}/>
-          {advice && <><small>{advice.message}</small><Button size="sm" onClick={()=>choose(advice.patch)}
+          {advice && <><small>{advice.message}</small><Button size="sm" disabled={!suggestion || frozen} onClick={()=>choose(advice.patch)}
             data-testid="craft-suggest">{advice.label}</Button></>}
           <div className="craft-row">
             <Button size="sm" data-testid="craft-pin" disabled={!canPin} onClick={mark}>{pinned?'替换 A 版':'固定为 A 版'}</Button>
+
             {pinned && <Button size="sm" disabled={frozen} data-testid="craft-restore"
               onClick={()=>{actions.adjustCraft({kind:'restore',settings:pinned.settings});select('');setTab('proof');}}>恢复 A 版</Button>}
           </div>
-          <small>{!canPin && sample?'超过 25 万条记录，请缩小设计后再固定版本。':'首次调整前自动保留 A 版，退出本工作台后清除对照。'}</small>
+          <small>{!canPin && sample?'超过 25 万条记录，请缩小设计后再固定版本。':'收起试调保留 A 版，切换素材或离开预览后清除。'}</small>
         </section>
         {qualified && <section className="craft-section">
           <strong>局部工艺</strong>
@@ -215,8 +223,7 @@ export function CraftStudio({item,trace,sample,ready,joining,linked,close,join,p
         }}/>
       </div>
       <div className="creation-panel-actions">
-        <Button variant="gold" disabled={joining||!ready} data-testid="craft-join" onClick={join}>
-          {joining?'正在加入…':linked?'更新画布':'采用绣版'}</Button>
+        <Button variant="gold" disabled={joining||!ready} data-testid="craft-join" onClick={join}>{joinLabel}</Button>
       </div>
     </aside>
   </div>;

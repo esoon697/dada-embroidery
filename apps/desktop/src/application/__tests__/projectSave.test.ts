@@ -28,7 +28,7 @@ vi.mock('react', async importOriginal => ({
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-function setup() {
+function setup(requestName?: (name: string, saveAs: boolean) => Promise<string | null>) {
   hooks.saving.current = null;
   hooks.savedForClose = null;
   const project = createBlankProject('山茶花');
@@ -61,7 +61,7 @@ function setup() {
     notify, clearRecovery,
     history: { ensureInitialVersion: () => project },
   } as unknown as WorkspaceControllerContext;
-  const render = () => useProjectController(ctx, stateRef.current);
+  const render = () => useProjectController(ctx, stateRef.current, requestName);
   const actions = render();
   return {
     actions, render, stateRef, save, closeWindow, clearRecovery, notify, runExclusive,
@@ -119,6 +119,12 @@ describe('unadopted import previews', () => {
     item.colorOverrides = { '#FFFFFF': '#AAAAAA' };
     expect(pendingImports(stateRef.current)).toEqual([item]);
     item.colorOverrides = {};
+    item.regions = { petal: {angleDeg:30} };
+    expect(pendingImports(stateRef.current)).toEqual([item]);
+    item.regions = {};
+    item.placement = {id:item.id,angle:0,dx:1,dy:2,scale:1};
+    expect(pendingImports(stateRef.current)).toEqual([item]);
+    item.placement = undefined;
     item.draftCanvas = { ...project.design.canvas, widthMm: 240 };
     expect(pendingImports(stateRef.current)).toEqual([item]);
     item.draftCanvas = undefined;
@@ -220,6 +226,55 @@ describe('unadopted import previews', () => {
 });
 
 describe('project save and window close', () => {
+  it('only publishes a new project name after the user accepts both dialogs and the write succeeds', async () => {
+    const request = vi.fn(async (): Promise<string | null> => '  牡丹  ');
+    const app = setup(request);
+    app.stateRef.current.filePath = null;
+    request.mockResolvedValueOnce(null);
+    expect(await app.actions.saveProject()).toBe(false);
+    expect(app.save).not.toHaveBeenCalled();
+    const cancelled = app.actions.saveProject();
+    await vi.waitFor(() => expect(app.save).toHaveBeenCalledTimes(1));
+    expect(app.save.mock.calls[0]![0].manifest.name).toBe('牡丹');
+    app.finish(false);
+    expect(await cancelled).toBe(false);
+    expect(app.stateRef.current.project.design.metadata.name).toBe('山茶花');
+    const first = app.actions.saveProject();
+    await vi.waitFor(() => expect(app.save).toHaveBeenCalledTimes(2));
+    app.finish();
+    expect(await first).toBe(true);
+    expect(app.stateRef.current.project.design.metadata.name).toBe('牡丹');
+    expect(app.stateRef.current.project.manifest.name).toBe('牡丹');
+    request.mockClear();
+    const quick = app.actions.saveProject();
+    app.finish();
+    expect(await quick).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce('牡丹副本');
+    const copy = app.actions.saveProject(true);
+    await vi.waitFor(() => expect(app.save).toHaveBeenCalledTimes(4));
+    expect(request).toHaveBeenCalledWith('牡丹', true);
+    app.finish();
+    expect(await copy).toBe(true);
+    expect(app.stateRef.current.project.manifest.name).toBe('牡丹副本');
+  });
+
+  it('keeps edits made during a named save without reverting the name on the next save', async () => {
+    const app = setup(async () => '新项目');
+    const writing = app.actions.saveProject(true);
+    await vi.waitFor(() => expect(app.save).toHaveBeenCalledTimes(1));
+    const original = app.stateRef.current.project;
+    app.stateRef.current = { ...app.stateRef.current, project: { ...original,
+      design: { ...original.design, canvas: { ...original.design.canvas, widthMm: 180 } } } };
+    app.finish();
+    expect(await writing).toBe(false);
+    expect(app.stateRef.current.dirty).toBe(true);
+    const next = app.actions.saveProject();
+    expect(app.save.mock.calls[1]![0].design).toMatchObject({ metadata: { name: '新项目' }, canvas: { widthMm: 180 } });
+    app.finish();
+    expect(await next).toBe(true);
+  });
+
   it('stores the same live source metadata in recovery and manual saves without copying preview images', () => {
     const project = ensureProjectVersion(createBlankProject('山茶花'), '初始画布');
     const source: ArtworkSource = {

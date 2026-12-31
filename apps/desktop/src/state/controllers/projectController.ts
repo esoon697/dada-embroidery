@@ -61,7 +61,8 @@ export function projectForStorage(current: Pick<WorkspaceInternalState, 'project
  * version rollback and clear-canvas. All project mutations go through the
  * unified history entry; host file/dialog access goes through ctx.ports.
  */
-export function useProjectController(ctx: WorkspaceControllerContext, state: WorkspaceInternalState) {
+export function useProjectController(ctx: WorkspaceControllerContext, state: WorkspaceInternalState,
+  requestSaveName?: (name: string, saveAs: boolean) => Promise<string | null>) {
   const { stateRef, setState, ports, notify, coordinatorRef, lifecycleRef, clearRecovery, confirmDiscardIfDirty, history } = ctx;
   const { commit, ensureInitialVersion } = history;
   // Menu, keyboard and window events can arrive before React renders the busy flag.
@@ -331,7 +332,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         if (closeAfterSave) saving.current.closeAfterSave = true;
         return false;
       }
-      const current = stateRef.current;
+      let current = stateRef.current;
       if (current.shell.overlay === 'simplify') {
         notify('warn', '请先应用或取消简化预览，再保存项目。');
         return false;
@@ -339,12 +340,25 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
       if (!current.hasOpenProject || current.busy || lifecycleRef.current?.pendingCount) return false;
       const previews = pendingImports(current);
       if (previews.length && !closeAfterSave && !window.confirm(
-        `${canvasSaveWarning(current.project, previews.length)}\n\n确定仅保存当前画布吗？选择“取消”可返回处理预览。`,
+        `${canvasSaveWarning(current.project, previews)}\n\n确定仅保存当前画布吗？选择“取消”可返回处理预览。`,
       )) return false;
       saving.current = { closeAfterSave };
-      setState((prev) => ({ ...prev, busy: 'save' }));
       try {
+        let name: string | undefined;
+        if (requestSaveName && (saveAs || !current.filePath)) {
+          name = (await requestSaveName(current.project.design.metadata.name || current.project.manifest.name, saveAs))?.trim().slice(0, 80);
+          if (!name || stateRef.current.projectEpoch !== current.projectEpoch) return false;
+          // A background plan can finish while the name field has focus.
+          current = stateRef.current;
+        }
+        setState((prev) => ({ ...prev, busy: 'save' }));
         const projectToSave = projectForStorage(current);
+        // The native file picker may still be cancelled. Only publish the
+        // requested name to the live project after a successful write.
+        if (name) {
+          projectToSave.design.metadata.name = name;
+          projectToSave.manifest.name = name;
+        }
         const result = await ports.project.save(projectToSave, saveAs, current.filePath);
         if (stateRef.current.projectEpoch !== current.projectEpoch) return false;
         if (!result.saved) {
@@ -359,9 +373,16 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         const clean = unchanged(stateRef.current);
         setState(prev => {
           if (prev.projectEpoch !== current.projectEpoch) return prev;
+          let project = prev.project;
+          if (unchanged(prev)) project = projectToSave;
+          else if (name && project.design.metadata.name === current.project.design.metadata.name) {
+            // Keep concurrent edits without reverting the name on the next Ctrl+S.
+            project = { ...project, manifest: { ...project.manifest, name },
+              design: { ...project.design, metadata: { ...project.design.metadata, name } } };
+          }
           return {
             ...prev, busy: null, filePath: result.filePath, dirty: !unchanged(prev),
-            project: unchanged(prev) ? projectToSave : prev.project,
+            project,
           };
         });
         // Only the explicit save-and-close button authorizes discarding previews.
@@ -383,7 +404,7 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
         saving.current = null;
       }
     },
-    [clearRecovery, lifecycleRef, notify, ports, refreshRecent, setState, stateRef],
+    [clearRecovery, lifecycleRef, notify, ports, refreshRecent, requestSaveName, setState, stateRef],
   );
 
   const closeProject = useCallback(async () => {
@@ -616,7 +637,8 @@ export function useProjectController(ctx: WorkspaceControllerContext, state: Wor
       if (approved === item) return false;
       // Completing the same trace is not a new edit. A retrace or recolor is.
       return approved?.status !== 'processing' || !approved.traceRequest ||
-        approved.traceRequest !== item.traceRequest || approved.colorOverrides !== item.colorOverrides;
+        approved.traceRequest !== item.traceRequest || approved.colorOverrides !== item.colorOverrides ||
+        approved.regions!==item.regions || approved.placement!==item.placement;
     });
     if (state.dirty || newPreview) {
       setState(prev => ({ ...prev, closePromptOpen: true }));

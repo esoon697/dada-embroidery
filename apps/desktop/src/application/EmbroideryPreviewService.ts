@@ -2,10 +2,11 @@ import type { ProjectSnapshot } from '@aemb/core';
 import type { ArtworkSource } from '../state/artworkTypes';
 import type { WorkspaceHostPorts } from '../state/workspacePorts';
 import type { DigitizeJobCoordinator } from './DigitizeJobCoordinator';
-import { applyArtworkCommit } from './ArtworkCommitService';
+import { applyArtworkCommit, type RegionLink } from './ArtworkCommitService';
 import { planCreationHandoff } from './CreationHandoffService';
 import { StitchPlanService } from './StitchPlanService';
 
+export type ReviewTrial = { mode:import('./CreationHandoffService').CreationHandoffMode; regionLinks?:readonly RegionLink[] };
 export type PreviewSession = {
   sourceId: string;
   inputDigest: string;
@@ -18,15 +19,15 @@ export class EmbroideryPreviewService {
     private readonly engine: Pick<WorkspaceHostPorts['engine'], 'digitize'>) {}
 
   async render(base: ProjectSnapshot, source: ArtworkSource, signal: AbortSignal,
-    current: () => boolean): Promise<PreviewSession | null> {
+    current: () => boolean, review?:ReviewTrial): Promise<PreviewSession | null> {
     const valid = () => !signal.aborted && current();
     // A speculative request must never supersede a user-initiated engine task.
     while (this.jobs.isBusy && valid()) await this.jobs.waitForIdle();
     if (!valid()) return null;
-    const handoff = planCreationHandoff(base, source);
+    const handoff = planCreationHandoff(base, source,review?.mode);
     if (!handoff || !source.candidate) throw new Error('没有可制版的图形。');
     const { project } = applyArtworkCommit(base, {
-      mode: handoff.mode, sourceId: source.id, sourceName: source.name,
+      mode: handoff.mode, regionLinks:review?.regionLinks, sourceId: source.id, sourceName: source.name,
       candidateRevisionId: source.sourceRevisionId, objects: source.candidate.objects,
       adoptedIdsFallback: source.adopted?.objectIds, asset: source.candidate.asset,
       draftCanvas: source.candidate.draftCanvas,

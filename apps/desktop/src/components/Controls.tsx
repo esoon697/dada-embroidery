@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn, threadLabel } from '../lib/format';
 import { switchTab } from './Motion';
 import { Select } from './Select';
@@ -82,6 +82,7 @@ export function NumberField({
   min,
   max,
   step = 0.05,
+  displayDecimals,
   unit,
   onChange,
   disabled,
@@ -91,6 +92,7 @@ export function NumberField({
   min: number;
   max: number;
   step?: number;
+  displayDecimals?: number;
   unit?: string;
   onChange: (value: number) => void;
   disabled?: boolean;
@@ -98,10 +100,10 @@ export function NumberField({
   const format = (input: number): string => (Number.isFinite(input) ? String(Number(input.toFixed(3))) : '0');
   const [draft, setDraft] = useState(() => format(value));
   const [error, setError] = useState<string | null>(null);
-  const focused = useRef(false);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    if (!focused.current) {
+    if (!focused) {
       setDraft(format(value));
       setError(null);
     }
@@ -139,22 +141,21 @@ export function NumberField({
           className={cn('input', error && 'input--error')}
           type="text"
           inputMode="decimal"
-          value={draft}
+          value={!focused && !error && displayDecimals !== undefined && draft === format(value)
+            ? String(Number(value.toFixed(displayDecimals))) : draft}
           min={min}
           max={max}
           step={step}
           disabled={disabled}
           aria-invalid={Boolean(error)}
-          onFocus={() => {
-            focused.current = true;
-          }}
+          onFocus={() => setFocused(true)}
           onChange={(event) => {
             // Only update the local draft. A transaction/version is created once on blur/Enter.
             setDraft(event.target.value);
             setError(null);
           }}
           onBlur={() => {
-            focused.current = false;
+            setFocused(false);
             commit();
           }}
           onKeyDown={(event) => {
@@ -165,7 +166,6 @@ export function NumberField({
               event.preventDefault();
               setError(null);
               setDraft(format(value));
-              focused.current = false;
             }
           }}
         />
@@ -348,8 +348,10 @@ export function SwatchRow({
   onChange,
   paletteNames,
   selectedColorId,
+  disabled,
 }: {
   selectedColorId?: string;
+  disabled?: boolean;
   colors: Array<{ id: string; hex: string; name?: string }>;
   value: string;
   onChange: (hex: string, id: string) => void;
@@ -364,6 +366,7 @@ export function SwatchRow({
             key={color.id}
             type="button"
             className={cn('swatch', selected && 'is-active')}
+            disabled={disabled}
             style={{ backgroundColor: color.hex }}
             aria-pressed={selected}
             title={paletteNames ? threadLabel(color) : color.hex}

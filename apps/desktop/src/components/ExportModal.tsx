@@ -8,7 +8,7 @@ import { formatNumber } from '../lib/format';
 import { DST_STATUS, type WorkbenchWorkflow } from '../application/WorkbenchWorkflow';
 import { StitchPlanService } from '../application/StitchPlanService';
 import { buildThreadSheet } from '../application/ThreadSheet';
-import { pendingImports } from '../state/pendingImports';
+import { canvasContents, pendingImports } from '../state/pendingImports';
 import { ThreadSheetPanel } from './ThreadSheetPanel';
 import { ThreadMatching, readInventory } from './ThreadMatching';
 import { SewOutDialog } from './SewOutDialog';
@@ -140,8 +140,9 @@ export function ExportModal({ onClose, workflow, onFix }: {
         </header>
 
         <div className="export-modal-status">
+          {!rawMachinePlan && <div className="export-motifs">本次图案 · {canvasContents(project,true).join('、') || '暂无可绣图案'}</div>}
           {preview && <div className="inline-warning">
-            <span>有 {previews.length} 个预览未采用，导出仅包含当前画布的针迹。</span>
+            <span>导出仅包含当前画布的针迹。未包含 {previews.length} 份预览 · {previews.map(item=>item.fileName).join("、")}</span>
             {workflow.fixStage !== 'import' && <Button size="sm" variant="secondary" disabled={exportingBlocked} onClick={resumeImport}>继续处理</Button>}
           </div>}
           <div className="button-row">

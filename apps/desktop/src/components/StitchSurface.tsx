@@ -1,18 +1,35 @@
-import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import type { Arrangement } from '../application/Motif';
+import { memo, useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ProjectSnapshot } from '@aemb/core';
 import { createOverlayRenderer, type StitchOverlayBlock } from '../lib/stitchOverlay';
 
 /** Only decorate the preview when the complete stitch-out fits inside the ring. */
-export function useRoundHoop(project: ProjectSnapshot, enabled: boolean) {
-  const { widthMm, heightMm } = project.design.canvas;
-  const { stitches } = project;
-  return useMemo(() => {
-    if (!enabled || widthMm !== heightMm || !stitches.length) return false;
-    const r = widthMm / 2;
-    return stitches.every(({ x, y, kind }, i) =>
-      (kind !== 'normal' && stitches[i + 1]?.kind !== 'normal') ||
-      (x - r) ** 2 + (y - r) ** 2 <= (r - 0.4) ** 2);
-  }, [enabled, widthMm, heightMm, stitches]);
+export function hoopReason(project: ProjectSnapshot | undefined, linen: boolean, full=false, guides=false) {
+  if (full) return '始终全幅';
+  if (!linen) return '纯色布面';
+  if (guides) return '显示网格或走线';
+  if (!project?.stitches.length) return '等待针迹';
+  const {widthMm,heightMm} = project.design.canvas;
+  if (!widthMm || widthMm!==heightMm) return '长方形画布';
+  const r = widthMm/2;
+  const fits = project.stitches.every(({x,y,kind},i) =>
+    (kind!=='normal' && project.stitches[i+1]?.kind!=='normal') ||
+    (x-r)**2+(y-r)**2 <= (r-0.4)**2);
+  return fits ? '' : '保留边角针迹';
+}
+
+export function useRoundHoop(project:ProjectSnapshot|undefined, enabled:boolean) {
+  return useMemo(()=>!hoopReason(project,enabled),[project,enabled]);
+}
+
+export function HoopControl({project,linen,full,toggle,guides=false}:{
+  project?:ProjectSnapshot; linen:boolean; full:boolean; toggle:()=>void; guides?:boolean;
+}) {
+  const reason=useMemo(()=>hoopReason(project,linen,full,guides),[project,linen,full,guides]);
+  return <button type="button" className="hoop-control" aria-pressed={full} data-testid="hoop-control"
+    title="切换自动圆框或始终全幅。装饰不改变针迹和导出范围。" onClick={toggle}>
+    {full?'始终全幅':reason?'全幅 · '+reason:'自动圆框'}
+  </button>;
 }
 
 /** Repeating over-under warp and weft in millimetres. Kept out of artwork and export data. */
@@ -135,14 +152,58 @@ export function ThreadLayer({blocks, project}: {
   </>;
 }
 
-export function SampleSurface({project, linen}: {project: ProjectSnapshot; linen: boolean}) {
+type DraftHandle = {
+  bounds: {x:number;y:number;width:number;height:number};
+  move:(patch:Arrangement)=>void;
+};
+
+// Show only the candidate outline while dragging. The stitched preview is recalculated on release.
+function PlacementHandle({bounds,move}:DraftHandle) {
+  const drag=useRef<{id:number;start:DOMPoint;inverse:DOMMatrix}>();
+  const [offset,setOffset]=useState<{x:number;y:number}>();
+  const reset=()=>{drag.current=undefined;setOffset(undefined);};
+  useEffect(()=>{
+    const cancel=(e:KeyboardEvent)=>{if(e.key==='Escape') reset();};
+    window.addEventListener('keydown',cancel);
+    window.addEventListener('blur',reset);
+    return ()=>{window.removeEventListener('keydown',cancel);window.removeEventListener('blur',reset);};
+  },[]);
+  const delta=(e:React.PointerEvent)=>{
+    const start=drag.current;
+    if(!start || e.pointerId!==start.id) return;
+    const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(start.inverse);
+    return {x:point.x-start.start.x,y:point.y-start.start.y};
+  };
+  return <rect data-testid="placement-handle" className={'placement-handle'+(offset?' is-moving':'')}
+    x={bounds.x+(offset?.x??0)} y={bounds.y+(offset?.y??0)}
+    width={Math.max(1,bounds.width)} height={Math.max(1,bounds.height)} vectorEffect="non-scaling-stroke"
+    onPointerDown={e=>{
+      const matrix=e.currentTarget.ownerSVGElement?.getScreenCTM();
+      if(!matrix || e.button!==0 || drag.current) return;
+      const inverse=matrix.inverse();
+      drag.current={id:e.pointerId,inverse,start:new DOMPoint(e.clientX,e.clientY).matrixTransform(inverse)};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }}
+    onPointerMove={e=>{const d=delta(e);if(d) setOffset(d);}}
+    onLostPointerCapture={reset} onPointerCancel={reset}
+    onPointerUp={e=>{
+      const d=delta(e);
+      if(!d) return;
+      reset();
+      if(Math.hypot(d.x,d.y)>0.01) move({x:bounds.x+d.x,y:bounds.y+d.y});
+    }}><title>拖动此图案，松开后重新试算</title></rect>;
+}
+
+export function SampleSurface({project, linen, round = false, handle, updating = false}: {
+  project: ProjectSnapshot; linen: boolean; round?: boolean; handle?:DraftHandle; updating?: boolean;
+}) {
   const { widthMm, heightMm } = project.design.canvas;
   const overlay = useMemo(() => createOverlayRenderer(project, 'thread')({points:false}), [project]);
-  const round = useRoundHoop(project, linen);
-  const surface = <svg className="sample-surface" role="img" aria-label="试算绣效" data-testid="sample-surface"
+  return <svg className="sample-surface" role="img" aria-label={updating ? '上次试算绣效' : '试算绣效'}
+    data-testid={updating ? 'previous-surface' : 'sample-surface'}
     viewBox={'0 0 ' + widthMm + ' ' + heightMm}>
     <Fabric width={widthMm} height={heightMm} linen={linen} round={round}/>
     <ThreadLayer blocks={overlay.blocks} project={project}/>
+    {handle && <PlacementHandle {...handle}/>}
   </svg>;
-  return round ? <div className="sample-hoop">{surface}</div> : surface;
 }

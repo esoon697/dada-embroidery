@@ -3,9 +3,14 @@ import { objectBounds, type PathObject } from '@aemb/core';
 import { useWorkspace } from '../../state/workspace';
 import { Button, NumberField, SwatchRow } from '../Controls';
 import { Icon } from '../Icons';
-import { formatNumber, STITCH_LABELS } from '../../lib/format';
+import { IconAction } from '../IconAction';
+import { GeometrySection, PanelSection, TransformActions } from './PanelSection';
+import { Select } from '../Select';
+import { formatNumber, STITCH_LABELS, threadLabel } from '../../lib/format';
 
-export function PatternInspector({ onEditLettering, onBatch }: {
+export function PatternInspector({ onEditLettering, onBatch, parentName, selectParent }: {
+  parentName?: string;
+  selectParent?: () => void;
   onEditLettering: (target: PathObject) => void;
   onBatch: (target: PathObject) => void;
 }): JSX.Element {
@@ -26,13 +31,33 @@ export function PatternInspector({ onEditLettering, onBatch }: {
   const bounds = selected ? objectBounds(selected) : null;
   const swatches = project.embroidery.threadPalette;
 
+  const current = swatches.find(color => selectedEmb ? color.id === selectedEmb.threadColorId
+    : color.hex.toLowerCase() === pathObject?.fillColor.toLowerCase());
+  const quickColors = swatches.slice(0,8);
+  if (current && !quickColors.includes(current)) quickColors[7] = current;
+  const setColor = (hex: string, id: string) => {
+    if (!pathObject) return;
+    if (selectedEmb) actions.setObjectsThreadColor([pathObject.id], id);
+    else actions.setFillColor(pathObject.id, hex);
+  };
+
   return (
-    <div className="studio-inspector">
-      <header className="studio-inspector-head">
+    <div className={selected ? 'pattern-inspector' : 'studio-inspector'}>
+      {selected ? <header className="panel-subject">
+        <span className="subject-icon" style={{ backgroundColor: pathObject?.fillColor }}>
+          {!pathObject && <Icon name="image"/>}
+        </span>
         <div>
-          <h3 className="ellipsis" title={selected?.name}>{selected?.name || '画布概览'}</h3>
+          <strong className="ellipsis" title={selected.name}>{selected.name}</strong>
+          {selectParent ? <button className="panel-parent ellipsis" type="button" aria-label="选中整个图案"
+            title="选中整个图案" onClick={selectParent}>← {parentName || '整个图案'}</button>
+            : <small>{pathObject?.lettering ? '绣字' : pathObject ? '矢量路径' : '参考图'}</small>}
         </div>
-      </header>
+        <IconAction icon={selected.visible ? 'eye' : 'eyeOff'} label={selected.visible ? '隐藏对象' : '显示对象'}
+          onClick={() => actions.toggleVisible(selected.id)}/>
+        <IconAction icon={selected.locked ? 'lock' : 'unlock'} label={selected.locked ? '解锁对象' : '锁定对象'}
+          onClick={() => actions.toggleLocked(selected.id)}/>
+      </header> : <header className="studio-inspector-head"><h3>画布概览</h3></header>}
 
       {!selected ? (
         <section className="studio-inspector-section">
@@ -75,8 +100,50 @@ export function PatternInspector({ onEditLettering, onBatch }: {
                   onClick={() => setConfirmOutline(selected.id)}>转为普通图形</Button>
               </div>}
           </section>}
-          <section className="studio-inspector-section">
-            <h4>对象属性</h4>
+          {bounds && <GeometrySection>
+            <div className="studio-geometry" key={selected.id}>
+              {([
+                ['width', '宽', bounds.maxX - bounds.minX], ['height', '高', bounds.maxY - bounds.minY],
+                ['x', 'X', bounds.minX], ['y', 'Y', bounds.minY]
+              ] as const).map(([field, label, value]) => {
+                const size = field === 'width' || field === 'height';
+                return <NumberField key={field} label={label} displayDecimals={2} value={+value.toFixed(3)}
+                  disabled={selected.locked || (size && value < 0.1)} min={size ? 0.1 : -5000} max={5000}
+                  onChange={next => actions.setObjectBounds(selected.id, { [field]: next })}/>;
+              })}
+            </div>
+            {pathObject && <TransformActions disabled={selected.locked}
+              onCenter={() => actions.centerObject(pathObject.id, 'both')}
+              onRotate={angle => actions.rotateObject(pathObject.id, angle)}
+              path={{
+                flip: axis => actions.flipObject(pathObject.id, axis),
+                fit: () => actions.fitObjectToCanvas(pathObject.id)
+              }}/>}
+          </GeometrySection>}
+          {pathObject && <PanelSection title={selectedEmb ? '绣线' : '对象颜色'} icon="spool" expanded
+            summary={selectedEmb && '绣序 '+(selectedEmb.sequence+1)}>
+            <label className="panel-thread">
+              <span>当前线色</span>
+              <i style={{ backgroundColor: current?.hex ?? pathObject.fillColor }}/>
+              <Select className="input" aria-label="当前线色" value={current?.id ?? ''} disabled={selected.locked}
+                onChange={event => {
+                  const color = swatches.find(item => item.id === event.target.value);
+                  if (color) setColor(color.hex, color.id);
+                }}>
+                {!current && <option value="" disabled>{pathObject.fillColor}</option>}
+                {swatches.map(color => <option value={color.id} key={color.id}>{threadLabel(color)}</option>)}
+              </Select>
+            </label>
+            <SwatchRow colors={quickColors} value={pathObject.fillColor} selectedColorId={selectedEmb?.threadColorId}
+              paletteNames disabled={selected.locked} onChange={setColor}/>
+          </PanelSection>}
+          {selected.type === 'image' && <div className="studio-range-row">
+            <span className="field-label">参考图透明度</span>
+            <input type="range" min={5} max={95} step={5} value={Math.round(selected.opacity * 100)} onChange={(event) => actions.setObjectOpacity(selected.id, Number(event.target.value) / 100)} />
+            <span className="muted small">{Math.round(selected.opacity * 100)}%</span>
+          </div>}
+          <PanelSection title="对象信息" icon="nodes"
+            summary={pathObject ? '矢量路径 · '+pathObject.rings.reduce((sum, ring) => sum + ring.length, 0)+' 个节点' : '参考图（不制版）'}>
             <label className="field">
               <span className="field-label">{pathObject?.lettering ? '图层名称' : '名称'}</span>
               <input
@@ -92,71 +159,15 @@ export function PatternInspector({ onEditLettering, onBatch }: {
                 }}
               />
             </label>
-            <div className="studio-kv"><span>类型</span><strong>{selected.type === 'path' ? `矢量路径 · ${pathObject?.rings.reduce((sum, ring) => sum + ring.length, 0) ?? 0} 节点` : '参考图（不制版）'}</strong></div>
-            {selectedEmb ? <div className="studio-kv"><span>制版</span><strong>{STITCH_LABELS[selectedEmb.stitchType]} · 绣序 #{selectedEmb.sequence + 1}{selectedEmb.manuallyEdited ? ' · 手工设置' : ''}</strong></div> : null}
-            {pathObject ? (
-              <div className="studio-field-block">
-                <span className="field-label">对象颜色</span>
-                <SwatchRow colors={swatches} value={pathObject.fillColor} selectedColorId={selectedEmb?.threadColorId} paletteNames
-                  onChange={(hex, id) => selectedEmb ? actions.setObjectsThreadColor([pathObject.id], id) : actions.setFillColor(pathObject.id, hex)} />
-                <code>{pathObject.fillColor}</code>
-              </div>
-            ) : null}
-            <div className="button-row studio-chip-actions">
-              <Button size="sm" variant="ghost" onClick={() => actions.toggleVisible(selected.id)}>
-                <Icon name={selected.visible ? 'eye' : 'eyeOff'} size={14} /> {selected.visible ? '显示中' : '已隐藏'}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => actions.toggleLocked(selected.id)}>
-                <Icon name={selected.locked ? 'lock' : 'unlock'} size={14} /> {selected.locked ? '已锁定' : '未锁定'}
-              </Button>
-            </div>
-            {selected.type === 'image' ? (
-              <div className="studio-range-row">
-                <span className="field-label">参考图透明度</span>
-                <input type="range" min={5} max={95} step={5} value={Math.round(selected.opacity * 100)} onChange={(event) => actions.setObjectOpacity(selected.id, Number(event.target.value) / 100)} />
-                <span className="muted small">{Math.round(selected.opacity * 100)}%</span>
-              </div>
-            ) : null}
-          </section>
-
-          {bounds && <section className="studio-inspector-section">
-            <h4>位置与尺寸 · mm</h4>
-            <div className="studio-geometry" key={selected.id}>
-              {([
-                ['x', 'X', bounds.minX], ['y', 'Y', bounds.minY],
-                ['width', '宽', bounds.maxX - bounds.minX], ['height', '高', bounds.maxY - bounds.minY]
-              ] as const).map(([field, label, value]) => {
-                const size = field === 'width' || field === 'height';
-                return <NumberField key={field} label={label} value={+value.toFixed(3)}
-                  disabled={selected.locked || (size && value < 0.1)} min={size ? 0.1 : -5000} max={5000}
-                  onChange={next => actions.setObjectBounds(selected.id, { [field]: next })}/>;
-              })}
-            </div>
-            <small className="muted">修改宽或高时保持原比例</small>
-          </section>}
-          {pathObject ? (
-            <>
-              <section className="studio-inspector-section">
-                <h4>变换</h4>
-                <div className="button-row studio-wrap-row">
-                  <Button size="sm" variant="secondary" onClick={() => actions.rotateObject(pathObject.id, -90)}><Icon name="rotateCcw" size={14} /> -90°</Button>
-                  <Button size="sm" variant="secondary" onClick={() => actions.rotateObject(pathObject.id, 90)}><Icon name="rotateCw" size={14} /> +90°</Button>
-                  <Button size="sm" variant="ghost" onClick={() => actions.flipObject(pathObject.id, 'horizontal')}><Icon name="flipH" size={14} /> 水平翻转</Button>
-                  <Button size="sm" variant="ghost" onClick={() => actions.flipObject(pathObject.id, 'vertical')}><Icon name="flipV" size={14} /> 垂直翻转</Button>
-                  <Button size="sm" variant="ghost" onClick={() => actions.centerObject(pathObject.id, 'both')}>居中</Button>
-                  <Button size="sm" variant="ghost" onClick={() => actions.fitObjectToCanvas(pathObject.id)}>适合画布</Button>
-                </div>
-              </section>
-              <section className="studio-inspector-section">
-                <h4>整理</h4>
+            {selectedEmb && <div className="studio-kv"><span>制版</span><strong>{STITCH_LABELS[selectedEmb.stitchType]} · 绣序 #{selectedEmb.sequence + 1}{selectedEmb.manuallyEdited ? ' · 手工设置' : ''}</strong></div>}
+            {pathObject && (
                 <div className="button-row studio-wrap-row">
                   <Button size="sm" variant="secondary" onClick={() => actions.duplicateObject(pathObject.id)}><Icon name="copy" size={14} /> 复制对象</Button>
                   <Button size="sm" variant="ghost" onClick={() => actions.openOverlay('simplify')}><Icon name="refresh" size={14} /> 简化设计…</Button>
                   <Button size="sm" variant="danger" onClick={() => actions.deleteObject(pathObject.id)}><Icon name="trash" size={14} /> 删除</Button>
                 </div>
-              </section>
-            </>
-          ) : null}
+            )}
+          </PanelSection>
         </>
       )}
     </div>

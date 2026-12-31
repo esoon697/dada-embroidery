@@ -218,14 +218,14 @@ export type WorkspaceActions = {
   closePendingAdopt(): void;
   // Unified file import + image preprocessing + artwork source adoption chain.
   importDesignFile(): Promise<void>;
-  startImportPick(provided?: import('../shared/contracts').PickedDesignFile): Promise<void>;
+  startImportPick(provided?: import('../shared/contracts').PickedDesignFile, signal?: AbortSignal, background?:boolean): Promise<boolean | undefined>;
   updateImportOptions(patch: Partial<ImageTraceOptions>, canvas?: import('@aemb/core').CanvasSettings): void;
   selectImportItem(itemId: string): void;
   retryImportTrace(): void;
   cancelImportTrace(itemId: string): void;
   removeImportItem(itemId: string): void;
-  joinImportDraft(): Promise<void>;
-  previewImport(item: import('./importDraftSlice').ImportDraftItem, signal: AbortSignal): Promise<import('../application/EmbroideryPreviewService').PreviewSession | null>;
+  joinImportDraft(item:import('./importDraftSlice').ImportDraftItem, project:ProjectSnapshot): Promise<void>;
+  previewImport(item: import('./importDraftSlice').ImportDraftItem, signal: AbortSignal, solo?:boolean, review?:import('../application/EmbroideryPreviewService').ReviewTrial): Promise<import('../application/EmbroideryPreviewService').PreviewSession | null>;
   adjustCraft(op:import('./importDraftSlice').CraftOperation):void;
   recolorDraft(from: string, to: string): void;
   continueSourceInCreation(sourceId: string): void;
@@ -252,6 +252,9 @@ export type WorkspaceActions = {
   dismissAdoption(): void;
   setSelected(id: string | null): void;
   selectObjects(ids: string[]): void;
+  editMotif(id:string, patch:import('../application/Motif').Arrangement):void;
+  duplicateMotif(id:string):void;
+  groupSelection():void;
   selectStitches(ids: string[]): void;
   clearStitchSelection(): void;
   moveStitches(targets: Array<{ stitchId: string; x: number; y: number }>): boolean;
@@ -395,8 +398,10 @@ let noticeCounter = 0;
 export function WorkspaceProvider({
   children,
   ports: injectedPorts,
+  requestSaveName,
 }: {
   children: ReactNode;
+  requestSaveName?: (name: string, saveAs: boolean) => Promise<string | null>;
   /** Host ports injection point; defaults to the installed window.aemb bridge. */
   ports?: WorkspaceHostPorts;
 }): JSX.Element {
@@ -569,7 +574,7 @@ export function WorkspaceProvider({
   const design = useDesignController(controllerContext);
   const {
     setSelected,
-    selectObjects,
+    selectObjects, editMotif, duplicateMotif, groupSelection,
     previewSimplify,
     beginSimplifySession,
     updateSimplifyPreview,
@@ -629,7 +634,7 @@ export function WorkspaceProvider({
     setSelectedHoop,
     setMachineName,
   } = embroidery;
-  const projectController = useProjectController(controllerContext, state);
+  const projectController = useProjectController(controllerContext, state, requestSaveName);
   const {
     applyOpenedProject,
     createProject,
@@ -854,7 +859,7 @@ export function WorkspaceProvider({
       commitArtworkSource,
       dismissAdoption,
       setSelected,
-      selectObjects,
+      selectObjects, editMotif, duplicateMotif, groupSelection,
       selectStitches,
       clearStitchSelection,
       moveStitches,
@@ -1008,7 +1013,7 @@ export function WorkspaceProvider({
       commitArtworkSource,
       dismissAdoption,
       setSelected,
-      selectObjects,
+      selectObjects, editMotif, duplicateMotif, groupSelection,
       selectStitches,
       clearStitchSelection,
       moveStitches,

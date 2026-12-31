@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WorkspaceProvider, useWorkspace } from './state/workspace';
 import { canvasSaveWarning, pendingImports } from './state/pendingImports';
@@ -245,7 +245,7 @@ function AppShell(): JSX.Element {
             <header className="modal-head">
               <div>
                 <h3>{preview ? '还有预览未加入画布' : '项目有未保存修改'}</h3>
-                <p>{preview ? canvasSaveWarning(project, pending.length) : '关闭应用前要保存当前项目吗？'}</p>
+                <p>{preview ? canvasSaveWarning(project, pending) : '关闭应用前要保存当前项目吗？'}</p>
               </div>
             </header>
             <div className="modal-body">
@@ -277,11 +277,52 @@ function AppShell(): JSX.Element {
   );
 }
 
+type SaveRequest = { name: string; saveAs: boolean; finish: (value: string | null) => void };
+
+function SaveNameDialog({ request }: { request: SaveRequest }) {
+  const [name, setName] = useState(request.name);
+  const title = request.saveAs ? '项目另存为' : '保存项目';
+  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+        event.stopPropagation();
+        request.finish(null);
+      }
+    }}>
+    <form className="modal modal--compact" onSubmit={event => {
+      event.preventDefault();
+      if (name.trim()) request.finish(name.trim());
+    }}>
+      <header className="modal-head"><h3>{title}</h3></header>
+      <div className="modal-body">
+        <label className="save-name-field">项目名称
+          <input className="input" data-autofocus data-testid="save-project-name" value={name}
+            placeholder="输入项目名称" maxLength={80} required onFocus={event=>event.target.select()}
+            onChange={event=>setName(event.target.value)} />
+        </label>
+      </div>
+      <footer className="modal-foot">
+        <Button variant="ghost" onClick={()=>request.finish(null)}>取消</Button>
+        <Button type="submit" variant="gold" disabled={!name.trim()} data-testid="confirm-save-name">
+          {request.saveAs ? '另存为' : '保存'}
+        </Button>
+      </footer>
+    </form>
+  </div>;
+}
+
 export function App(): JSX.Element {
+  const [request, setRequest] = useState<SaveRequest>();
+  const requestSaveName = useCallback((name: string, saveAs: boolean) =>
+    new Promise<string | null>(resolve => setRequest({name, saveAs, finish: value => {
+      setRequest(undefined);
+      resolve(value);
+    }})), []);
   return (
     <ErrorBoundary>
-      <WorkspaceProvider>
+      <WorkspaceProvider requestSaveName={requestSaveName}>
         <AppShell />
+        {request && <SaveNameDialog request={request}/>}
       </WorkspaceProvider>
     </ErrorBoundary>
   );

@@ -57,7 +57,7 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
     const aiAsset = record.candidateAssetId ? project.design.assets[record.candidateAssetId] : undefined;
     let aiCandidate: ArtworkSource['candidate'] = null;
     let aiImage: ArtworkSource['image'];
-    if ((record.kind === 'ai' || record.kind === 'image') && aiAsset?.dataBase64) {
+    if ((record.kind === 'ai' || record.kind === 'image' || record.kind === 'svg') && aiAsset?.dataBase64) {
       if (record.candidateOutputType === 'raster' || !record.candidateOutputType) {
         if (!aiAsset.mime.includes('svg')) {
           aiImage = {
@@ -80,11 +80,13 @@ export function hydrateSourcesFromCatalog(project: ProjectSnapshot): ArtworkSour
           });
           aiCandidate = {
             id: newArtworkCandidateId(),
-            kind: 'ai-svg',
+            kind: record.kind==='svg'?'svg':'ai-svg',
+            svgText,
             objects: imported.objects,
             palette: [...new Set(imported.objects.map((object) => object.fillColor.toUpperCase()))],
             warnings: imported.warnings,
-            digest: candidateDigestOf(imported.objects, record.aiCandidateId ?? record.id),
+            digest: record.kind==='svg' && record.candidateDigest ? record.candidateDigest :
+              candidateDigestOf(imported.objects, record.aiCandidateId ?? record.id),
             createdAt: record.updatedAt,
             asset: aiAsset,
             previewSvg: svgText,

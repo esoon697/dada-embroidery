@@ -4,7 +4,7 @@ import type { ImageSourcePayload, ImageTraceOptions, ImportImageResult } from '.
 import { PHOTO_DETAIL_PRESET } from '../../application/DesignImportService';
 import { Select } from '../Select';
 
-const modes = {
+export const traceModeLabels = {
   auto: '自动识别', portrait: '结构照片', tone: '连续色调 · 实验', flat: '平面图稿', legacy: '旧版描摹',
 };
 type OptionsProps = {
@@ -28,8 +28,8 @@ export function TraceModeSelect({options, result, onChange}: OptionsProps) {
       <span>制版方式</span>
       <Select value={options.mode ?? 'auto'} className="input select" data-testid="trace-mode"
         onChange={event => onChange({mode:event.target.value as TraceMode})}>
-        {(Object.keys(modes) as TraceMode[]).map(mode => <option key={mode} value={mode}>
-          {mode==='auto' && resolved && options.mode==='auto' ? '自动 · '+modes[resolved] : modes[mode]}
+        {(Object.keys(traceModeLabels) as TraceMode[]).map(mode => <option key={mode} value={mode}>
+          {mode==='auto' && resolved && options.mode==='auto' ? '自动 · '+traceModeLabels[resolved] : traceModeLabels[mode]}
         </option>)}
       </Select>
     </label>

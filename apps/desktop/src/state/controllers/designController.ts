@@ -33,6 +33,7 @@ import type {
 } from '../../shared/contracts';
 import { reconcileSourcesWithProject } from '../artworkState';
 import { applyOrder, sewingRows } from '../../application/SequenceService';
+import { arrangeMotif, copyMotif, identity, motifMembers, type Arrangement } from '../../application/Motif';
 import { normalizeSelection, pruneSelection } from '../selectionSlice';
 import {
   markStaleFor,
@@ -50,6 +51,8 @@ function addObjectCopy(draft: ProjectSnapshot, source: DesignObject, embroidery:
   // User-made copies are independent of future source reprocessing.
   delete copy.sourceRef.artworkSourceId;
   delete copy.sourceRef.regionKey;
+  delete copy.sourceRef.localRegionKey;
+  delete copy.sourceRef.motif;
   copy.id = copyId;
   copy.name = `${source.name} 副本`;
   copy.zOrder = nextZOrder(draft.design);
@@ -126,6 +129,31 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
     const selection = normalizeSelection(ids.filter((id) => existing.has(id)));
     setState((prev) => ({ ...prev, ...selection, selectedStitchIds: [] }));
   }, []);
+
+  const editMotif = useCallback((id:string, patch:Arrangement) => {
+    const members = motifMembers(stateRef.current.project.design.objects, id);
+    if (!members.length || !ensureEditable(members.map(o=>o.id), '调整图案')) return;
+    commit(draft => arrangeMotif(draft, id, patch), {label:'调整图案'});
+  }, [commit, ensureEditable, stateRef]);
+
+  const duplicateMotif = useCallback((id:string) => {
+    const members = motifMembers(stateRef.current.project.design.objects, id);
+    if (!members.length || !ensureEditable(members.map(o=>o.id), '复制图案')) return;
+    const copyId = newId('obj');
+    commit(draft => { copyMotif(draft, id, copyId); }, {label:'复制图案'});
+    setState(prev => ({...prev, ...normalizeSelection(motifMembers(prev.project.design.objects, copyId).map(o=>o.id))}));
+  }, [commit, ensureEditable, setState, stateRef]);
+
+  const groupSelection = useCallback(() => {
+    const {selectedIds, project} = stateRef.current;
+    const members = project.design.objects.filter(o=>selectedIds.includes(o.id));
+    if (members.length<2 || members.some(o=>o.type!=='path' || o.sourceRef.motif || o.sourceRef.artworkSourceId || o.lettering) ||
+        !ensureEditable(selectedIds,'组合图案')) return;
+    const id = newId('obj');
+    commit(draft => {
+      for (const o of draft.design.objects) if(selectedIds.includes(o.id)) o.sourceRef.motif=identity(id);
+    }, {label:'组合图案'});
+  }, [commit, ensureEditable, stateRef]);
 
   const previewSimplify = useCallback(async (payload: SimplifyPreviewPayload): Promise<SimplifyPreviewResult> => {
     return ports.engine.simplifyPreview(payload);
@@ -1116,7 +1144,7 @@ export function useDesignController(ctx: WorkspaceControllerContext) {
 
   return {
     setSelected,
-    selectObjects,
+    selectObjects, editMotif, duplicateMotif, groupSelection,
     previewSimplify,
     beginSimplifySession,
     updateSimplifyPreview,

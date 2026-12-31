@@ -39,7 +39,7 @@
   padding: 10px;
 }
 .batch-rows button:hover { background: var(--bg-raised); }
-.batch-rows button[aria-pressed=true] { background: #f4e3d8; color: var(--gold-strong); }
+.batch-rows button[aria-pressed=true] { background: var(--gold-soft); color: var(--gold-strong); }
 .batch-rows span { font-size: 12px; color: var(--text-dim); }
 .batch-rows .has-error span:last-child, .batch-body p.batch-caution { color: var(--gold-strong); }
 .batch-art {

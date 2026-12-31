@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useArtworkInput } from '../state/useArtworkInput';
+import { lazy, useRef, Suspense, useEffect, useMemo, useState } from 'react';
 import { workbenchWorkflow, type StudioStage, type WorkflowStage } from '../application/WorkbenchWorkflow';
 import { useWorkspace } from '../state/workspace';
 import { pendingImports } from '../state/pendingImports';
 import { Button, EmptyState } from '../components/Controls';
 import { Fade, switchTab } from '../components/Motion';
 import { Icon } from '../components/Icons';
+import { ThemePicker } from '../components/ThemePicker';
 import { ExportModal } from '../components/ExportModal';
 import { ThreadMatching } from '../components/ThreadMatching';
 import { SimplifyDrawer } from '../components/SimplifyDrawer';
@@ -13,6 +15,7 @@ import { ModelSetupDialog } from '../components/ModelSetupDialog';
 import { CreationWorkspace } from './CreationWorkspace';
 import '../studio.css';
 import '../creation.css';
+import '../panels.css';
 
 const StudioWorkspace = lazy(() => import('./StudioWorkspace').then(module => ({ default: module.StudioWorkspace })));
 
@@ -71,8 +74,15 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewSlot, setViewSlot] = useState<HTMLDivElement | null>(null);
   const creationOpen = shell.creationOpen;
+  const draft = creationOpen ? state.importDraft.items.find(o=>o.id===state.importDraft.activeId) : undefined;
+  const draftBusy = !draft || draft.status==='processing' || !!state.pendingAdoptSource ||
+    (shell.creationModule==='ai' && (!state.aiPreviewAssetId || (draft.aiSource
+      ? draft.aiSource.aiCandidateId!==state.aiActiveCandidateId
+      : draft.source?.dataBase64!==project.design.assets[state.aiPreviewAssetId]?.dataBase64)));
   const pendingAdoptSource = state.pendingAdoptSource;
-  const hasPreview = useMemo(() => pendingImports(state).length > 0, [state.importDraft, project]);
+  const files = useArtworkInput({mode:'import',enabled:!creationOpen || shell.creationModule==='import'});
+  const viewMemory = useRef<import('./StudioWorkspace').ViewMemory>();
+  const previewCount = useMemo(() => pendingImports(state).length, [state.importDraft, project]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -110,9 +120,9 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
         <div className="project-menu-wrap">
           <button type="button" className="project-switch" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} aria-haspopup="menu" data-testid="project-menu-button">
             <span className="brand-mark brand-mark--small"><Icon name="needle" size={15} /></span>
-            <span className="project-switch-copy">
+            <span className="project-switch-copy" title={project.design.metadata.name || project.manifest.name}>
               <strong>{project.design.metadata.name || project.manifest.name}</strong>
-              <small>{busy === 'save' ? '保存中…' : state.dirty || !state.filePath ? '未保存' : hasPreview ? '预览未保存' : '已保存'}</small>
+              <small>{busy === 'save' ? '保存中…' : state.dirty || !state.filePath ? '未保存' : '画布已保存'}{previewCount ? ' · '+previewCount+' 份临时预览' : ''}</small>
             </span>
             <Icon name="chevronDown" size={14} />
           </button>
@@ -121,6 +131,7 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
               <label className="project-name-field">项目名称
                 <input className="input" defaultValue={project.design.metadata.name || project.manifest.name}
                   maxLength={80} data-testid="project-name" onKeyDown={event => {
+                    if (event.nativeEvent.isComposing) return;
                     if (event.key === 'Enter') event.currentTarget.blur();
                     if (event.key === 'Escape') event.currentTarget.value = project.design.metadata.name;
                   }} onBlur={event => {
@@ -175,10 +186,11 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
           {creationOpen && shell.creationModule === 'ai' && <Button size="sm" variant="ghost"
             data-testid="ai-open-model-setup" onClick={() => setShowAiSettings(true)}><Icon name="settings" size={16}/>AI 设置</Button>}
           <div className="studio-history-actions">
-            <button type="button" className="icon-btn" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={creationOpen || state.past.length === 0} onClick={() => actions.undo()}>
+            <ThemePicker/>
+            <button type="button" className="icon-btn" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled={creationOpen ? draftBusy || !draft?.past?.length : state.past.length===0} onClick={() => creationOpen ? actions.adjustCraft({kind:"undo"}) : actions.undo()}>
               <Icon name="undo" size={16} />
             </button>
-            <button type="button" className="icon-btn" title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled={creationOpen || state.future.length === 0} onClick={() => actions.redo()}>
+            <button type="button" className="icon-btn" title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled={creationOpen ? draftBusy || !draft?.future?.length : state.future.length===0} onClick={() => creationOpen ? actions.adjustCraft({kind:"redo"}) : actions.redo()}>
               <Icon name="redo" size={16} />
             </button>
             <button type="button" className="icon-btn" title="保存项目 (Ctrl+S)" aria-label="保存项目" disabled={busy !== null} onClick={() => void actions.saveProject(false)}>
@@ -205,9 +217,10 @@ export function Workbench({ onNoticeSlot }: { onNoticeSlot: (slot: HTMLDivElemen
       </header>
 
       <main className="studio-main">
-        {creationOpen ? <CreationWorkspace onSetup={() => setShowAiSettings(true)} /> : (
+        {!creationOpen && (files.dragging || files.loading) && <div className="home-drop">{files.dragging?'松开以预览图案':'正在读取文件…'}</div>}
+        {creationOpen ? <CreationWorkspace importFiles={files} onSetup={() => setShowAiSettings(true)} /> : (
           <Suspense fallback={<div className="studio-loading" role="status"><span className="studio-spinner" /> 正在准备画布…</div>}>
-            <StudioWorkspace viewSlot={viewSlot} onNoticeSlot={onNoticeSlot} workflow={workflow} destination={destination} onNavigate={navigate}
+            <StudioWorkspace viewMemory={viewMemory} viewSlot={viewSlot} onNoticeSlot={onNoticeSlot} workflow={workflow} destination={destination} onNavigate={navigate}
               onArrive={setDestination} />
           </Suspense>
         )}

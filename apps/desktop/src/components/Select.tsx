@@ -35,9 +35,10 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>): JSX.Elem
     const list = popup.current!;
     const rect = node.getBoundingClientRect();
     const below = window.innerHeight - rect.bottom;
+    list.style.minWidth = Math.min(rect.width, innerWidth - 16) + 'px';
     const above = below < Math.min(300, list.scrollHeight + 14) && rect.top > below;
-    list.style.minWidth = rect.width + 'px';
     list.style.maxHeight = Math.min(300, (above ? rect.top : below) - 14) + 'px';
+    list.classList.toggle('is-scrollable', list.scrollHeight > list.clientHeight);
     list.style.left = Math.max(8, Math.min(rect.left, innerWidth - list.offsetWidth - 8)) + 'px';
     list.style.top = (above ? rect.top - list.offsetHeight - 5 : rect.bottom + 5) + 'px';
     list.style.transformOrigin = above ? 'bottom center' : 'top center';

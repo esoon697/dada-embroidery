@@ -52,6 +52,10 @@ export type RasterRecipe = {
 };
 
 export type SourceRef = {
+  /** Optional placement of one imported motif. Legacy objects remain ungrouped. */
+  motif?: { id: string; scale: number; dx: number; dy: number; angle: number };
+  /** Trace-space identity of a locally edited region, independent of placement. */
+  localRegionKey?: string;
   /** Artwork source that produced this object (stable across re-adoption). */
   artworkSourceId?: string;
   /** Stable region key inside that source, used for re-conversion diffs. */
