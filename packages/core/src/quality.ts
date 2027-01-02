@@ -461,7 +461,8 @@ export function runQualityChecks(input: QualityInput): QualityReport {
   let assessed = 0;
   for (const object of embroidery.objects) {
     const source = designById.get(object.designObjectId);
-    if (source?.type === 'path' && source.openContours && source.sourceRef.rasterRecipe?.mode === 'tone') {
+    const mode = source?.sourceRef.rasterRecipe?.mode;
+    if (source?.type === 'path' && source.openContours && (mode === 'tone' || mode === 'fur')) {
       toneLayers++;
       continue;
     }
@@ -489,7 +490,7 @@ export function runQualityChecks(input: QualityInput): QualityReport {
     label: '覆盖充分性检查',
     status: toneOnly ? 'info' : coverageIssues.length === 0 ? 'pass' : 'warn',
     detail: toneLayers ? areaReport + (areaReport ? '。' : '') +
-      `${toneLayers} 个连续色调层使用开放针路，未估算面积覆盖。请局部试绣检查露底。` : areaReport,
+      `${toneLayers} 个照片色层使用开放针路，未估算面积覆盖。请局部试绣检查露底。` : areaReport,
     ...(coverageIssues.length > 0 ? { locations: coverageIssues.slice(0, 8) } : {}),
   });
 

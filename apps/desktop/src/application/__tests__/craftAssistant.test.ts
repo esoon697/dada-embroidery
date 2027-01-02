@@ -11,6 +11,11 @@ describe('craft instructions',()=>{
     expect(parseCraftCommand('选区改成榻榻米，针向 35 度，弯曲 -20 度','face')).toEqual({
       scope:'selected',patch:{technique:'tatami',angleDeg:35,flowBendDeg:-20}});
     expect(parseCraftCommand('全图 8 色，细节 80','none')).toEqual({scope:'image',patch:{maxColors:8,detail:80}});
+    expect(parseCraftCommand('全图卷毛，毛束密度 95%，10 色','none')).toEqual({
+      scope:'image',patch:{mode:'fur',furStyle:'curly',furDensity:95,maxColors:10}});
+    for (const text of ['全图长毛，针向 15 度','结构照片，短毛','绒毛，毛束密度 130%','选区卷毛']) {
+      expect(()=>parseCraftCommand(text,'face')).toThrow();
+    }
     expect(parseCraftCommand('这里改为三重针，针距1.2毫米','line').patch).toEqual({technique:'bean',spacingMm:1.2});
     for (const text of ['鼻子改成红色','全图 18 色','不要去掉背景','全图 6 色再导出','8 色，针距 1','弯曲 40 度','缎面，弯曲10度']) {
       expect(()=>parseCraftCommand(text,'face')).toThrow();

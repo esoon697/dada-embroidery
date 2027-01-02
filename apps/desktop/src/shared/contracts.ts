@@ -17,6 +17,7 @@ import type {
   ExportReadiness,
   ExportRecord,
   FinalStitchDocument,
+  FurAnalysis,
   HoopProfile,
   ImageTraceOptions,
   PathObject,
@@ -140,7 +141,8 @@ export type ImportImageResult = {
   croppedHeightPx: number;
   analysis?: {
     photoPreset?: boolean;
-    mode: 'portrait' | 'tone' | 'flat' | 'legacy';
+    fur?: FurAnalysis;
+    mode: 'portrait' | 'tone' | 'fur' | 'flat' | 'legacy';
     width: number;
     height: number;
     merged: number;

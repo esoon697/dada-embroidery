@@ -5,8 +5,9 @@ import { imageServiceId } from '../../application/ai/openAiEndpoints';
 import { useWorkspace } from '../../state/workspace';
 import { Button } from '../Controls';
 
-export function CraftCommand({path, apply, revision, endpoint}:{
+export function CraftCommand({path, apply, revision, endpoint, fur}:{
   path?:PathObject; apply:(proposal:CraftProposal)=>void; revision:object; endpoint?:string;
+  fur?:boolean;
 }) {
   const {actions}=useWorkspace();
   const [text,setText]=useState('');
@@ -29,6 +30,9 @@ export function CraftCommand({path, apply, revision, endpoint}:{
         instruction:text,selection,model:model.trim(),serviceId:imageServiceId(endpoint),
       }),selection) : parseCraftCommand(text,selection);
       if (id!==serial.current) return;
+      if (fur && plan.scope==='image' && !plan.patch.mode && plan.patch.angleDeg!==undefined) {
+        throw new Error('动物毛发使用局部毛向。指定全图针向请同时选择连续色调或结构照片。');
+      }
       const type=path?.sourceRef.rasterRecipe?.technique;
       if (plan.scope==='selected' && !path?.openContours && (type==='running'||type==='bean') &&
         !plan.patch.technique && Object.keys(plan.patch).some(k=>k!=='color')) {
@@ -44,7 +48,8 @@ export function CraftCommand({path, apply, revision, endpoint}:{
   };
   return <section className="craft-section">
     <strong>制版指令</strong>
-    <small>本地可用「全图 8 色，细节 80」「选区改成红色」「针向 45 度，弯曲 20 度」。</small>
+    <small>{fur ? '本地可用「全图卷毛，毛束密度 95%」「全图长毛，10 色」「选区改成白色」。'
+      : '本地可用「全图 8 色，细节 80」「选区改成红色」「针向 45 度，弯曲 20 度」。'}</small>
     {endpoint && <label><input type="checkbox" checked={remote}
       onChange={e=>{invalidate();setRemote(e.target.checked);}}/> 使用 AI 理解指令</label>}
     {remote && endpoint && <>

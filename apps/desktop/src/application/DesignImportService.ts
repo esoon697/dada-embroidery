@@ -62,12 +62,18 @@ export function validateImageSource(source: Pick<ImageSourcePayload, 'mime' | 'd
 export function normalizeTraceOptions(raw: Partial<ImageTraceOptions> | undefined): ImageTraceOptions {
   const source = raw ?? {};
   const crop = (source.crop ?? { x: 0, y: 0, width: 1, height: 1 }) as Partial<ImageCrop>;
+  const fur = source.mode === 'fur';
   return {
-    mode: source.mode === 'portrait' || source.mode === 'tone' || source.mode === 'flat' || source.mode === 'legacy'
+    mode: source.mode === 'portrait' || source.mode === 'tone' || fur || source.mode === 'flat' || source.mode === 'legacy'
       ? source.mode : 'auto',
-    ...(source.angleDeg !== undefined ? { angleDeg: clampNumber(source.angleDeg, 0, 0, 179) } : {}),
+    ...(fur ? {
+      furStyle: source.furStyle === 'short' || source.furStyle === 'curly' || source.furStyle === 'plush'
+        ? source.furStyle : 'long',
+      furDensity: Math.round(clampNumber(source.furDensity, 100, 75, 115)),
+    } : source.angleDeg !== undefined ? { angleDeg: clampNumber(source.angleDeg, 0, 0, 179) }
+      : source.followTexture === true ? { followTexture: true } : {}),
     ...(Array.isArray(source.strokes) && source.strokes.length ? {
-      strokes: source.strokes.slice(-128).filter(s => s && ['protect','restore','erase'].includes(s.tool) && Array.isArray(s.points))
+      strokes: source.strokes.slice(-128).filter(s => s && ['protect','restore','erase','texture','guide','growth','eye','nose','whisker'].includes(s.tool) && Array.isArray(s.points))
         .map(s => ({ tool: s.tool, radius: clampNumber(s.radius, 0.02, 0.001, 0.3),
           points: s.points.slice(0, 1024).filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))
             .map(p => ({x: clampNumber(p.x, 0, 0, 1), y: clampNumber(p.y, 0, 0, 1)})) })),
@@ -190,14 +196,16 @@ export function traceRasterImage(input: {
   const frame = traceFrame(payload,widthPx,heightPx);
   const work = input.workingCrop ? raster : sampleCrop(raster,frame);
   if (work.width !== frame.workWidth || work.height !== frame.workHeight) throw new Error('工作图尺寸与裁剪设置不匹配。');
+  const hasBrush=options.strokes?.some(s=>['protect','restore','erase'].includes(s.tool) ||
+    (options.followTexture && (s.tool==='texture' || s.tool==='guide')));
   let mode = !options.mode || options.mode==='auto'
-    ? (options.strokes?.length || looksPhotographic(work) ? 'portrait' : 'flat') : options.mode;
+    ? (hasBrush || looksPhotographic(work) ? 'portrait' : 'flat') : options.mode;
   const croppedWidthPx=frame.width, croppedHeightPx=frame.height;
   const physicalSpan=fitImageToCanvas(work.width,work.height,payload.canvasWidthMm,payload.canvasHeightMm,
     options.marginMm).mmPerPixel*Math.max(work.width,work.height)*options.scalePercent/100;
   const photoPreset=payload.autoSetup===true && options.mode==='auto' && mode==='portrait' &&
     options.maxColors===8 && options.detail===80 && options.ignoreSpecksMm===1 && !options.thinLinesToStitches &&
-    !options.strokes?.length && options.angleDeg===undefined && physicalSpan>=85 && physicalSpan<=200 && richContinuousPhoto(work);
+    !hasBrush && options.angleDeg===undefined && physicalSpan>=85 && physicalSpan<=200 && richContinuousPhoto(work);
   if (photoPreset) {
     mode='tone';
     Object.assign(options,PHOTO_DETAIL_PRESET);
@@ -209,7 +217,7 @@ export function traceRasterImage(input: {
   });
   const canvasWidthMm=Math.max(20, Number(payload.canvasWidthMm)||120);
   const canvasHeightMm=Math.max(20, Number(payload.canvasHeightMm)||120);
-  if (mode==='portrait' || mode==='tone') {
+  if (mode==='portrait' || mode==='tone' || mode==='fur') {
     const input = {frame, source:work, options, assetId:asset.id, canvasWidthMm, canvasHeightMm};
     let photo;
     try {
@@ -226,7 +234,8 @@ export function traceRasterImage(input: {
     if (photoPreset) warnings.unshift('识别到丰富明暗，首次试算使用 16 色连续色调。需要逐区编辑或减少剪线，可切换结构照片。');
     if (options.useBrotherColors) for (const o of objects) o.fillColor=nearestPecThreadHex(o.fillColor);
     return {objects,warnings,assetId:asset.id,widthPx,heightPx,asset,options,croppedWidthPx,croppedHeightPx,
-      palette:[...new Set(objects.map(o=>o.fillColor))], analysis:report(photo.timings,photo.merged)};
+      palette:[...new Set(objects.map(o=>o.fillColor))], analysis:{...report(photo.timings,photo.merged),
+        ...('furAnalysis' in photo && photo.furAnalysis ? {fur:photo.furAnalysis} : {})}};
   }
   const ignoreSpecks = options.ignoreSpecksMm ?? 1;
   let filteredSpecks = 0;

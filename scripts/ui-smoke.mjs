@@ -690,6 +690,54 @@ async function main() {
       document.querySelector('[data-testid=trace-colors]')?.value==='16' &&
       !!document.querySelector('[data-testid=sample-surface]')`, 15000, '16 colour photo shortcut');
     await shot(sessionId, '16a-tone');
+    const texture='[data-testid=photo-texture]';
+    const checkTexture=async enabled=>waitFor(sessionId,
+      `document.querySelector('${texture} input')?.checked===${enabled} &&
+       !!document.querySelector('[data-testid=mask-texture]')===${enabled} &&
+       !!document.querySelector('[data-testid=sample-surface]')`,15000,'texture switch '+enabled);
+    await checkTexture(false);
+    await clickSelector(sessionId,texture+' label');
+    await checkTexture(true);
+    await go('mask-texture');
+    await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas')", 4000, 'texture selection');
+    await drag(sessionId, '.trace-brush-canvas', 45, 15);
+    await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas polyline')", 4000, 'texture stroke');
+    await go('mask-guide');
+    await drag(sessionId,'.trace-brush-canvas',40,-15);
+    await waitFor(sessionId,"document.querySelectorAll('.trace-brush-canvas polyline').length===3",4000,'draw guide');
+    await shot(sessionId,'16a-texture');
+    await clickByText(sessionId,'撤销一笔');
+    await waitFor(sessionId,"document.querySelectorAll('.trace-brush-canvas polyline').length===1",4000,'undo guide');
+    await clickByText(sessionId,'撤销一笔');
+    await waitFor(sessionId,"!document.querySelector('.trace-brush-canvas polyline')",4000,'undo texture stroke');
+    await clickSelector(sessionId,texture+' label');
+    await checkTexture(false);
+    await changeMode('fur');
+    await evalInPage(sessionId, `(() => {
+      const style=document.querySelector('[data-testid=fur-style]');
+      style.value='curly';
+      style.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await setValue(sessionId,'[data-testid=fur-density]','90');
+    await waitFor(sessionId,`document.querySelector('[data-testid=fur-style]')?.value==='curly' &&
+      document.querySelector('[data-testid=fur-density]')?.value==='90' &&
+      !!document.querySelector('[data-testid=sample-surface]')`,15000,'curly fur preview');
+    for (const tool of ['eye','nose','growth']) {
+      await go('mask-'+tool);
+      await waitFor(sessionId, "!!document.querySelector('.trace-brush-canvas')", 4000, 'fur marking');
+      await drag(sessionId,'.trace-brush-canvas',tool==='growth'?45:18,10);
+      const mark=tool==='growth' ? 'path' : '[data-feature='+tool+']';
+      await waitFor(sessionId,"!!document.querySelector('.trace-brush-canvas "+mark+"')",4000,tool+' stroke');
+      await clickByText(sessionId,'撤销一笔');
+      await waitFor(sessionId,"!document.querySelector('.trace-brush-canvas "+mark+"')",4000,tool+' undo');
+    }
+    await go('mask-whisker');
+    await drag(sessionId,'.trace-brush-canvas',55,-10);
+    await waitFor(sessionId,"!!document.querySelector('.trace-brush-canvas polyline')",4000,'whisker stroke');
+    await shot(sessionId,'16a-fur');
+    await clickByText(sessionId,'撤销一笔');
+    await changeMode('tone');
+    if (await evalInPage(sessionId,"!!document.querySelector('[data-testid=mask-whisker],[data-testid=mask-eye],[data-testid=mask-nose],[data-testid=mask-growth]')")) throw Error('fur tool leaked into tone');
     await clickByText(sessionId, '细节对照');
     await waitFor(sessionId, "!!document.querySelector('[data-testid=trace-comparison] img')", 3000, 'aligned source');
     await clickByText(sessionId, '4×');

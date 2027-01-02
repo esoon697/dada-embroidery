@@ -5,7 +5,7 @@ import { CraftStudio, type Version } from '../components/artwork/CraftStudio';
 import { TraceComparison } from '../components/artwork/TraceComparison';
 import { OriginalLayer, placementTransform, PreviewCanvas } from '../components/artwork/PreviewCanvas';
 import { PanelSection } from '../components/artwork/PanelSection';
-import { traceModeLabels, TraceModeSelect, TraceBrushCanvas, BrushTools, type Brush } from '../components/artwork/TraceTools';
+import { furLabels, traceModeLabels, TraceModeSelect, TraceBrushCanvas, BrushTools, type Brush } from '../components/artwork/TraceTools';
 import { usePreviewSession } from '../state/usePreviewSession';
 import { SampleSurface, useRoundHoop, HoopControl } from '../components/StitchSurface';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -159,6 +159,11 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
     : aiPreviewAssetId && previewAsset ? importDraft.items.find(item => !item.aiSource && item.source &&
       item.source.fileName === previewAsset.fileName && item.source.mime === previewAsset.mime && item.source.dataBase64 === previewAsset.dataBase64) : undefined;
   const activeImport = module === 'ai' ? aiItem : importDraft.items.find(item => item.id === importDraft.activeId);
+  useEffect(()=>{
+    if (activeImport?.traceOptions?.mode==='fur') return;
+    if (brush==='whisker' || brush==='growth' || brush==='eye' || brush==='nose' ||
+        ((brush==='texture' || brush==='guide') && !activeImport?.traceOptions?.followTexture)) setBrush(undefined);
+  },[brush,activeImport?.traceOptions?.mode,activeImport?.traceOptions?.followTexture]);
   // The trace item is created asynchronously. Its arrival must not reset a tab the user has chosen.
   const previewKey = module === 'ai' ? candidateId ?? aiPreviewAssetId : activeImport?.id;
   const generated = module === 'ai' && !!selectedCandidate && selectedCandidate.execution !== 'local' &&
@@ -355,7 +360,7 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
   };
 
   const traceMode = activeImport?.traceOptions?.mode ?? 'auto';
-  const photoMode = traceMode==='portrait' || traceMode==='tone' ||
+  const photoMode = traceMode==='portrait' || traceMode==='tone' || traceMode==='fur' ||
     (traceMode==='auto' && (trace?.analysis?.mode==='portrait' || trace?.analysis?.mode==='tone' || brush || activeImport?.traceOptions?.strokes?.length));
   const comparison = importView==='compare' && trace && activeImport?.source && sampleProject
     ? <TraceComparison key={activeImport.id} source={activeImport.source} trace={trace} project={sampleProject} placement={projectPlacement(sampleProject,activeImport.sourceId??activeImport.id)} linen={linen}/>
@@ -791,7 +796,8 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
                   </div> : activeImport.kind === 'image' && activeImport.traceOptions ? (
                     <div className="creation-form trace-sections">
                       <PanelSection title="分区设置" icon="layers"
-                        summary={traceModeLabels[traceMode]+' · 最多 '+activeImport.traceOptions.maxColors+' 色'}>
+                        summary={(traceMode==='fur' ? '动物毛发 · '+furLabels[activeImport.traceOptions.furStyle??'long'] : traceModeLabels[traceMode])+' · 最多 '+activeImport.traceOptions.maxColors+' 色'+
+                          (photoMode && activeImport.traceOptions.followTexture?' · 顺毛':'')}>
                         {modeSelect}
                         <label className="studio-field">
                           <span>分区范围 {activeImport.traceOptions.scalePercent ?? 100}%</span>
@@ -799,7 +805,7 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
                             onChange={event => updateImport({scalePercent:Number(event.target.value)})}/>
                         </label>
                         {!photoMode && !!activeImport.traceOptions.strokes?.length && <small className="trace-detail">
-                          当前方式不应用照片标记。切回结构照片或连续色调即可恢复。
+                          当前方式不应用照片标记。切回照片或毛发模式即可恢复。
                         </small>}
                         <Toggle checked={activeImport.traceOptions.removeBackground}
                           onChange={value=>updateImport({removeBackground:value})} label="忽略纯色背景"/>
@@ -819,9 +825,9 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
                           />
                         </label>
                         <Disclosure className="creation-advanced"><summary>高级设置 <small>细节 {activeImport.traceOptions.detail ?? 80}</small></summary>
-                          {traceMode!=='legacy' && <>
+                          {traceMode!=='legacy' && traceMode!=='fur' && <>
                             <Toggle label="指定针向" checked={activeImport.traceOptions.angleDeg!==undefined}
-                              onChange={enabled=>updateImport({angleDeg:enabled?45:undefined})}/>
+                              onChange={enabled=>updateImport(enabled?{angleDeg:45,followTexture:undefined}:{angleDeg:undefined})}/>
                             {activeImport.traceOptions.angleDeg!==undefined && <label className="studio-field">
                               <span>针向 {activeImport.traceOptions.angleDeg}°</span>
                               <input type="range" min={0} max={179} value={activeImport.traceOptions.angleDeg}
@@ -875,7 +881,9 @@ export function CreationWorkspace({ onSetup, importFiles }: { onSetup: () => voi
                         </Disclosure>
                       </PanelSection>
                       {!!photoMode && <PanelSection title="局部修整" icon="pen"
-                        summary={activeImport.traceOptions.strokes?.length ? '已标记 '+activeImport.traceOptions.strokes.length+' 笔' : '保护细节、擦除或恢复'}
+                        summary={activeImport.traceOptions.strokes?.length ? '已标记 '+activeImport.traceOptions.strokes.length+' 笔'
+                          : traceMode==='fur' ? '标注眼鼻、毛根到毛尖与胡须'
+                          : activeImport.traceOptions.followTexture ? '顺毛范围、毛向引导与细节保护' : '保护细节、擦除或恢复'}
                         onToggle={open => { if (!open && brush) { setBrush(undefined); setImportView('thread'); } }}>
                         <BrushTools options={activeImport.traceOptions} onChange={updateImport}
                           brush={brush} radius={radius} onRadius={setRadius}

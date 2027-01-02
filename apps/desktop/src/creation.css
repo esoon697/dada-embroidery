@@ -609,6 +609,7 @@
 .trace-mode .input { min-width:118px; flex:1; }
 .trace-detail { color:var(--text-dim); font-size:12px; line-height:1.55; }
 .trace-presets .brush-size { grid-column:1/-1; }
+.trace-presets .brush-texture { grid-column:1/-1; }
 .trace-brush-canvas { width:100%; height:100%; cursor:crosshair; touch-action:none; }
 .sample-stats { flex-wrap:wrap; justify-content:center; }
 .trace-risk { color:var(--gold-strong); }
@@ -622,6 +623,9 @@
 .trace-comparison > .creation-preview { container-type:size; }
 .trace-method { display:grid; gap:8px; min-width:0; }
 .trace-shortcuts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.trace-texture { grid-column:1/-1; display:grid; gap:4px; }
+.trace-texture-field { grid-column:1/-1; }
+.creation-preview-toolbar .trace-texture-field { grid-column:auto; }
 .creation-preview-toolbar .trace-method { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px; }
 .creation-preview-toolbar .trace-shortcuts small { display:none; }
 .creation-preview-toolbar .trace-shortcuts button { padding:6px 9px; }
@@ -696,6 +700,7 @@
 .craft-section { display:flex; flex-direction:column; gap:10px; padding:16px 0; border-bottom:1px solid var(--border); }
 .craft-section .trace-method { display:flex; flex-direction:column; gap:10px; }
 .craft-section .trace-shortcuts small { display:none; }
+.craft-section .trace-texture small { display:block; }
 .craft-section strong { font-size:14px; }
 .craft-studio small, .proof-caption { font-size:12px; color:var(--text-dim); line-height:1.55; }
 .craft-studio [role=alert] { color:var(--red); }

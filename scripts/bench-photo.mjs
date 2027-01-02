@@ -1,5 +1,5 @@
 // Build both targets first, then run
-// node scripts/bench-photo.mjs [file.png [new-output-folder [variants.json [old-output-folder]]]] [--stress] [--large]
+// node scripts/bench-photo.mjs [file.png [new-output-folder [variants.json [old-output-folder]]]] [--stress] [--large] [--variants-only]
 // Example variant file: {"detail":{"mode":"tone","maxColors":16,"detail":95}}
 // No network. Without an image the synthetic hole checks also run on Linux.
 import { api, appVersion, native, wasm } from './production-api.mjs';
@@ -12,12 +12,14 @@ import assert from 'node:assert/strict';
 const args = process.argv.slice(2);
 const stress = args.includes('--stress');
 const large = args.includes('--large');
-const [file, out, variations, baseline] = args.filter(arg=>!['--stress','--large'].includes(arg));
+const variantsOnly = args.includes('--variants-only');
+const [file, out, variations, baseline] = args.filter(arg=>!['--stress','--large','--variants-only'].includes(arg));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const variants = variations ? JSON.parse(readFileSync(variations,'utf8').replace(/^\uFEFF/,'')) : {};
+if (variantsOnly) assert.ok(file && Object.keys(variants).length,'--variants-only requires a photo and variants.json');
 for (const [label, opts] of Object.entries(variants)) {
   assert.match(label, /^[a-z0-9_-]+$/i);
-  assert.ok(['auto','portrait','tone','flat','legacy'].includes(opts.mode));
+  assert.ok(['auto','portrait','tone','fur','flat','legacy'].includes(opts.mode));
 }
 function decode(file) {
   const script = `
@@ -76,13 +78,24 @@ async function measure(raster,mode,side,patch={},label=mode) {
   const requested=api.normalizeTraceOptions({mode,thinLinesToStitches:!patch.autoSetup,...patch});
   const trace=api.traceRasterImage({payload:{source,options:requested,autoSetup:patch.autoSetup,canvasWidthMm:120,canvasHeightMm:120},raster,widthPx:raster.width,heightPx:raster.height});
   const options=trace.options;
+  // Controlled comparison only. Preserve open skeletons; closing them would
+  // invent areas that were already reduced to lines during photo tracing.
+  if (patch.tatamiFaces===true) for (const o of trace.objects) {
+    const recipe=o.sourceRef.rasterRecipe;
+    if (o.openContours || !recipe) continue;
+    recipe.technique='tatami';
+    recipe.edit={technique:'tatami'};
+    delete recipe.column;
+    delete recipe.spacingMm;
+    o.name=o.name.replace(/^缎面柱 /,'明暗面 ');
+  }
   if (patch.bend !== undefined) for (const o of trace.objects) {
     if (o.openContours || !o.sourceRef.rasterRecipe) continue;
     Object.assign(o.sourceRef.rasterRecipe,{technique:'tatami',version:2,angleDeg:37,flowBendDeg:patch.bend,
       edit:{technique:'tatami',angleDeg:37,flowBendDeg:patch.bend}});
   }
-  if(label==='grid') assert.equal(trace.objects.length,10000);
-  if(label==='texture') {
+  if(control && label==='grid') assert.equal(trace.objects.length,10000);
+  if(control && label==='texture') {
     assert.equal(trace.analysis.mode,'tone');
     assert.ok(trace.warnings.some(w=>w.includes('自动改用')));
     assert.ok(trace.objects.length > 0 && trace.objects.length <= options.maxColors);
@@ -91,7 +104,7 @@ async function measure(raster,mode,side,patch={},label=mode) {
   const base=api.createEmptyProject({id:'photo',name:'照片试样 · '+label,appVersion,widthMm:120,heightMm:120});
   const {project}=api.applyArtworkCommit(base,{sourceId:'src_photo',sourceName:'照片试样',candidateRevisionId:'photo_v1',
     objects:trace.objects,asset:trace.asset,sampledColors:trace.palette,mode:'replace'});
-  if(label==='column') assert.equal(project.embroidery.objects[0].stitchType,'satin');
+  if(control && label==='column') assert.equal(project.embroidery.objects[0].stitchType,'satin');
   const request=api.normalizeSidecarGeneratePayload(project);
   const started=performance.now();
   const {plan,run}=await native.generate(request);
@@ -113,17 +126,41 @@ async function measure(raster,mode,side,patch={},label=mode) {
     assert.equal(api.buildThreadSheet(prior).reference,api.buildThreadSheet({...project,stitches:plan.stitches,colorBlocks:plan.colorBlocks}).reference,label+' design colors or unrounded positions changed');
   }
   const metrics=api.computeStitchMetrics(plan.stitches,plan.colorBlocks);
+  if (control && (label==='strands'||label==='straight'||mode==='fur')) {
+    // Measure real needle segments against the known tangent of each stripe.
+    // Short end turns are included in the cost but not in directional fidelity.
+    verifyHole(plan.stitches,80);
+    let length=0, matched=0, along=0;
+    for(let i=1;i<plan.stitches.length;i++) {
+      const a=plan.stitches[i-1], b=plan.stitches[i];
+      if (b.kind!=='normal') continue;
+      const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+      if (mode==='fur') assert.ok(d>=0.3 && d<=3.86,'out-of-range fur stitch '+d);
+      if (d<0.7) continue;
+      const x=((a.x+b.x)*0.5-5)*4-0.5;
+      const slope=0.8*Math.cos(x/35);
+      length+=d;
+      along++;
+      if (Math.abs(dx+slope*dy)>d*Math.hypot(1,slope)*Math.cos(Math.PI/12)) matched+=d;
+    }
+    assert.ok(length>8500 && length<23000,'insufficient or excessive strand length');
+    trace.analysis.alignedPercent=Math.round(matched/length*1000)/10;
+    trace.analysis.meanStrandMm=Math.round(length/along*100)/100;
+    if (label==='strands') assert.ok(matched/length>0.9,'poor strand alignment');
+  }
   if (!sample && !control && (mode==='flat' || mode==='tone')) {
     assert.ok(metrics.trimCount<10, 'too many trims '+metrics.trimCount);
     if(side) verifyHole(plan.stitches,side);
   }
   const meta=api.StitchPlanService.createPlan({project, ...result});
   const quality=api.runQualityChecks({...project,...result,engine:plan.engine,planId:meta.id,inputDigest:meta.inputDigest});
-  if (label==='texture') assert.ok(quality.checks.some(c=>c.id==='trim-coverage' && c.status==='warn'));
-  if (trace.analysis.mode==='tone') assert.ok(quality.checks.some(c=>c.id==='coverage' && c.status==='info'));
+  if (control && label==='texture') assert.ok(quality.checks.some(c=>c.id==='trim-coverage' && c.status==='warn'));
+  if (trace.analysis.mode==='tone' || trace.analysis.mode==='fur') assert.ok(quality.checks.some(c=>c.id==='coverage' && c.status==='info'));
   const record={label,mode:trace.analysis.mode,satin:project.embroidery.objects.filter(o=>o.stitchType==='satin').length,sideMm:side==null?undefined:side/4,objects:trace.objects.length,lines:trace.objects.filter(o=>o.openContours).length,
     holes:trace.objects.reduce((n,o)=>n+(o.openContours?0:o.rings.length-1),0),
     normal:metrics.normal,trims:metrics.trimCount,changes:metrics.colorChanges,
+    colors:trace.palette.length,jumps:metrics.jumpCount,jumpTravelMm:metrics.jumpTravelMm,threadM:quality.metrics.estimatedThreadM,
+    maxStitchMm:quality.metrics.maxStitchMm,traceWarnings:trace.warnings,
     // One ordinary landing between non-sewing commands is a review item.
     // It may still have travelled from a different jump position.
     singleLandingRuns:plan.stitches.filter((pt,i,list)=>pt.kind==='normal' &&
@@ -166,11 +203,30 @@ async function measure(raster,mode,side,patch={},label=mode) {
 }
 
 try {
-  for(const side of [0,80,160]) for(const mode of ['legacy','flat']) await measure(hole(side),mode,side);
+  if (!variantsOnly) for(const side of [0,80,160]) for(const mode of ['legacy','flat']) await measure(hole(side),mode,side);
   if (stress) {
     // Both horizontal and oblique photo runs must leave the entire hole clear.
     for (const angleDeg of [0,37]) await measure(hole(80),'tone',80,{angleDeg},'hole-'+angleDeg);
     for(const bend of [-35,20]) await measure(hole(80),'flat',80,{bend},'field-'+bend);
+    const strands=hole(80);
+    for(let p=0;p<440*440;p++) {
+      const v=113+33*Math.cos((Math.floor(p/440)-28*Math.sin((p%440)/35))*0.88);
+      strands.data.set([v+10,v,v-20],p*4);
+    }
+    const settings={removeBackground:false,maxColors:4,detail:95,ignoreSpecksMm:0.5};
+    const straight=await measure(strands,'tone',null,settings,'straight');
+    const guided=await measure(strands,'tone',null,{...settings,followTexture:true},'strands');
+    assert.ok(guided.analysis.alignedPercent>straight.analysis.alignedPercent+30);
+    assert.ok(guided.trims<straight.trims*1.5,'excessive strand fragmentation');
+    const coats={};
+    for (const furStyle of ['short','long','curly','plush']) {
+      const sample=await measure(strands,'fur',null,{...settings,furStyle},'fur-'+furStyle);
+      assert.ok(sample.passed && sample.tiny===0,'fur quality check failed');
+      coats[furStyle]=sample.analysis;
+    }
+    assert.ok(coats.short.alignedPercent>90 && coats.long.alignedPercent>90);
+    assert.ok(coats.curly.alignedPercent>straight.analysis.alignedPercent+20);
+    assert.ok(coats.long.meanStrandMm>coats.short.meanStrandMm && coats.short.meanStrandMm>coats.plush.meanStrandMm);
     const column={width:440,height:440,data:new Uint8ClampedArray(440*440*4)};
     for(let y=210;y<222;y++) for(let x=45;x<395;x++) column.data[4*(y*440+x)+3]=255;
     await measure(column,'portrait',null,{removeBackground:false},'column');
@@ -214,7 +270,7 @@ try {
   if(file) {
     const raster=decode(file);
     if(out) mkdirSync(out);
-    for(const mode of ['legacy','portrait','tone']) await measure(raster,mode);
+    if (!variantsOnly) for(const mode of ['legacy','portrait','tone']) await measure(raster,mode);
     for(const [label,options] of Object.entries(variants)) await measure(raster,options.mode,undefined,options,label);
     if(stress) {
       // Hold the exact alpha mask fixed in memory. Do not write a project

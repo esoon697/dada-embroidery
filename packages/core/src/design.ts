@@ -41,8 +41,9 @@ export type RegionEdit = {
 
 export type RasterRecipe = {
   edit?: RegionEdit;
-  mode: 'flat' | 'portrait' | 'tone';
-  version: 1 | 2;
+  mode: 'flat' | 'portrait' | 'tone' | 'fur';
+  version: 1 | 2 | 3;
+  furPass?: 'body' | 'shadow' | 'tip' | 'feature' | 'whisker';
   angleDeg: number;
   topology?: { face: number; neighbors: number[] };
   technique?: 'tatami' | 'satin' | 'running' | 'bean';

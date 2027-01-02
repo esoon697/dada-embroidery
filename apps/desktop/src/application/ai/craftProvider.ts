@@ -4,7 +4,8 @@ import type { AiProviderCredentials } from './providerFactory';
 
 const instruction = [
   '你是刺绣制版参数翻译器。只输出一个 JSON 对象，必须包含 scope 和 patch，禁止其他字段或 Markdown。',
-  '全图 scope=image，patch 可含 maxColors 整数 2..16、detail 0..100、scalePercent 10..100、angleDeg 0..179、removeBackground 布尔、mode 为 auto/portrait/tone/flat。',
+  '全图 scope=image，patch 可含 maxColors 整数 2..16、detail 0..100、scalePercent 10..100、angleDeg 0..179、removeBackground 布尔、mode 为 auto/portrait/tone/flat/fur。',
+  '动物毛发用 mode=fur，可含 furStyle 短毛 short、长毛 long、卷毛 curly 或绒毛 plush，furDensity 为整数 75..115。此模式不能指定 angleDeg。',
   '仅当前已选对象 scope=selected，patch 可含 color 为 #RRGGBB。面 face 可设 technique 为 tatami 或 satin，angleDeg 0..179，spacingMm 0.25..1.2，只有 tatami 可设 flowBendDeg -35..35。',
   '线 line 可设 technique 为 running 或 bean，spacingMm 0.8..6。无选区 none 禁止局部操作。',
   '不要补全无关参数。多目标、需要识别图像内容、无法确定或无法执行时返回 {}。',

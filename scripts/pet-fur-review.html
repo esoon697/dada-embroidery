@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--ARCHIVE--><title>宠物毛发 · 参考与现版针路</title><!--/ARCHIVE-->
+<!--PACK--><title>宠物毛发刺绣 · 三张照片的逐色复核</title><!--/PACK-->
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1390px;padding:32px 4vw 55px;background:#f7f5ef;color:#252621;font:15px/1.65 "Microsoft YaHei",sans-serif}
+header,nav,.tools,.links{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header{justify-content:space-between;margin-bottom:12px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.03em}
+h2{font-size:20px;margin-top:24px}
+h3{font-size:16px;margin-bottom:8px}
+small,p,.hint{color:#626358}
+small{font-size:13px;font-weight:500;letter-spacing:.05em}
+button{color:inherit;background:transparent;font:inherit;cursor:pointer;padding:6px 13px;border:1px solid #c8c8bc;border-radius:6px}
+button[aria-pressed=true]{color:white;background:#235948;border-color:#235948}
+button:hover,a:hover{border-color:#235948}
+:focus-visible{outline:3px solid #c35629;outline-offset:3px}
+a{color:#235948;text-underline-offset:4px}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:20px 0}
+figure{min-width:0}
+.panel{display:block;position:relative;background:#eae5da;aspect-ratio:1;border-radius:8px;overflow:hidden}
+.panel img,canvas{width:100%;height:100%;display:block;object-fit:contain}
+.panel img{background:#eae5da}
+figcaption{padding:9px 0 0;font-size:14px}
+.tools{gap:7px 10px;margin:14px 0}
+.tools button{font-size:14px;padding:4px 10px}
+input{accent-color:#235948;min-width:120px;max-width:220px;flex:1}
+#pass{font-variant-numeric:tabular-nums;min-width:95px}
+#key{display:inline-block;width:15px;height:15px;border:1px solid #928e83;vertical-align:-2px;border-radius:50%}
+#stats{font-size:15px;color:#75412b;font-weight:bold}
+hr{border:none;border-top:1px solid #d5d3c8;margin:18px 0}
+.links{gap:8px 18px;font-size:14px;margin:8px 0}
+.hint{font-size:13px}
+#sequence{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}
+#sequence button{width:33px;padding:3px 0;font:600 13px/1.6 sans-serif}
+#sequence button[aria-pressed=true]{outline:2px solid #235948;outline-offset:2px}
+#sequence button:focus-visible{outline:3px solid #c35629;outline-offset:2px}
+#progress{color:#235948;font-weight:bold;font-variant-numeric:tabular-nums}
+#plan[role=button],a.panel{cursor:zoom-in}
+dialog{max-width:96vw;max-height:96vh;padding:12px;border:0;border-radius:10px;background:#f7f5ef}
+dialog::backdrop{background:#152a24bd}
+dialog img{display:block;max-width:90vw;max-height:80vh;background:#eee6d6}
+dialog form{text-align:right;margin-bottom:8px}
+@media(max-width:850px){.row{grid-template-columns:repeat(2,minmax(0,1fr))}.row figure:last-child{grid-column:span 2;width:72%;justify-self:center}}
+@media(max-width:570px){body{padding:18px 5vw}.row{display:block}.row figure,.row figure:last-child{width:100%;margin-bottom:20px}button{font-size:14px}}
+</style>
+<header>
+<div><small>DaDaStitch　/　<!--ARCHIVE-->制版研究　·　2027.01.01<!--/ARCHIVE--><!--PACK-->宠物刺绣　·　离线针路复核<!--/PACK--></small><h1>毛束怎样塑造一张脸</h1></div>
+<nav id="pets" aria-label="试样"><button>巴哥犬</button><button>缅因猫</button><button>白贵宾</button></nav>
+</header>
+<p id="lead"></p>
+<div class="row">
+<figure><h3>01　原照裁剪 · 已去背景</h3><a class="panel" id="photoLink"><canvas id="photo" width="960" height="960" aria-label="本次试样的照片裁剪"></canvas></a><figcaption id="photoText"></figcaption></figure>
+<figure><h3>02　现版仿真 · 未试绣</h3><a class="panel" id="simLink"><img id="sim" alt="按机器针路渲染的现版仿真"></a><figcaption id="simText"></figcaption></figure>
+<figure><h3>03　针路分解 · 120 mm 画布</h3><div class="panel"><canvas id="plan" width="1440" height="1440" aria-label="从试样逐针计划绘制的分色图"></canvas></div><figcaption id="legend"></figcaption></figure>
+</div>
+<div class="tools" id="modes" role="group" aria-label="针路显示">
+<button>分色叠加</button><button>仅看这一色序</button><button>1–3 针短段</button>
+<!--ARCHIVE--><button>保护区横针</button><!--/ARCHIVE-->
+<!--PACK--><button>标记区横针</button><button>眼鼻与毛向</button><button>落点热图</button><!--/PACK-->
+<label for="stage">绣序</label><input id="stage" type="range" min="1" value="1"><span><span id="key"></span> <output id="pass" for="stage"></output></span>
+</div>
+<!--PACK-->
+<div id="sequence" role="group" aria-label="按线色定位到绣序"></div>
+<div id="progress" aria-live="polite"></div>
+<!--/PACK-->
+<div id="stats" aria-live="polite"></div>
+<!--PACK-->
+<p class="hint">拖动滑块或点选色序。除单色查看外，右图累计到所选色序，按普通针绘制。左边两图保持原照与完整仿真。点击任一图可放大，按 Esc 关闭。</p>
+<hr>
+<p class="hint">照片、仿真和针路已嵌入此页。画布 120 × 120 mm，仿真线径 0.38 mm，光照方向 225°。颜色与密度需用实际线材和布料复核。此页仅用于查看，不含机器文件。</p>
+<p class="hint">原照来自 Wikimedia Commons。巴哥犬为 Scallahan2 的 Black pug，缅因猫为 Dartuchi 的 Cat MaineCoon，白贵宾为 Guanaco 的 Poodle。样本已手工去背景。</p>
+<dialog id="zoom" aria-label="放大查看"><form method="dialog"><button>关闭</button></form><img id="large" alt=""></dialog>
+<!--/PACK-->
+<!--ARCHIVE-->
+<p class="hint">拖动滑块逐次加入线色。圈线标出手工保护范围。统计取完整方案，针路图按几何中心线绘制，不模拟线宽、光照或布料变形。点照片或仿真查看大图。</p>
+<hr>
+<h2>项目里的视觉参考</h2>
+<p>与上方试样的原照不同，只比较针迹如何表现结构。图片原作与制法未核实，不能由图推算密度和绣序。</p>
+<div class="row">
+<figure><a class="panel" href="../pets-20261231/reference-2.jpg"><img src="../pets-20261231/reference-2.jpg" alt="灰犬参考"></a><figcaption><b>灰犬 · 层次</b>　白眉成撮压在眼上，鼻梁中线两侧的毛束向外分开。黑鼻头有自己的一组针向。</figcaption></figure>
+<figure><a class="panel" href="../pets-20261231/reference-1.png"><img src="../pets-20261231/reference-1.png" alt="白猫参考"></a><figcaption><b>白猫 · 白中有白</b>　前额立起，两颊外展，胸毛下垂。白毛的转折靠方向和反光也能读出。</figcaption></figure>
+<figure><a class="panel" href="../pets-20261231/reference-0.png"><img src="../pets-20261231/reference-0.png" alt="橘猫参考"></a><figcaption><b>橘猫 · 软硬交界</b>　金棕和乳白错落穿插，黑眼圈和鼻线依然干净。外轮廓有疏有密。</figcaption></figure>
+</div>
+<h2>原作者图例与过程</h2>
+<div class="links">
+<a href="https://www-ete.com/blog/wilcom_realcat/">Wilcom 猫脸 · 整块布样与近照</a>
+<a href="https://www-ete.com/blog/wp-content/uploads/sites/2/2023/03/F.jpg">工房 ÉTÉ · 猫脸近照</a>
+<a href="https://www-ete.com/blog/real_fur_embroidery_part2/">长毛犬 · 帽子与绒面</a>
+<a href="https://liamdigitizing.com/services/pet-portrait-digitizing">Liam · 原照与 Wilcom 制版单</a>
+<a href="https://www.youtube.com/watch?v=4pDlHMaW-c4&amp;t=4657s">视频 · 巴哥眉弓分区</a>
+<a href="https://www.youtube.com/watch?v=4pDlHMaW-c4&amp;t=9315s">视频 · 眼周与耳毛</a>
+<a href="https://inkstitch.org/tutorials/zigzag-meander-fill/">Ink/Stitch · 装饰猫</a>
+<a href="compare.png">本地 · 三张原照和两版仿真对照</a>
+</div>
+<p class="hint">本页只加载项目本地素材，外部资料需点击访问。移动本页时请保留样本目录结构。</p>
+<!--/ARCHIVE-->
+<script>
+const data=/*REVIEW_DATA*/[];
+const byId=id=>document.getElementById(id);
+const offline=!!byId('sequence');
+const notes=offline?[
+  ['黑色短毛犬　·　看额头的毛束怎样绕过眉弓，再转到鼻梁两侧。','眼睛和鼻头分别标记，额头与两颊有毛向引导。','对照浅色底布，检查深毛间的空隙、眼部反光和鼻翼。'],
+  ['缅因猫　·　看倾斜脸部的眼睑、耳内短毛和胸前长束。','眼鼻按原照角度标注，另画了五条胡须。','把绣序移到最后几步，观察胡须如何穿过浅色长毛。'],
+  ['白贵宾　·　比较头脸的短卷与耳侧长毛。','口部保留了普通保护圈。头顶尖角受原始去背景蒙版影响。','耳毛偏直，可对照眼鼻边缘与前胸卷簇的走向。']
+]:[
+  ['黑色短毛的关键是眉弓、额褶和口鼻之间的转折。','看双眼外沿、鼻翼与额头的褶皱。','额褶出现连续的亮线，眼内能看见横向条带。'],
+  ['长毛猫需要把眼睑、耳内毛、脸侧短毛和胸前长毛分开。','头部倾斜，眼周的方向应跟着脸转。','几条白须很清楚，但眼周和脸颊的颜色接近，胸前长行连成片。'],
+  ['浅色卷毛要留出卷簇的亮脊和暗谷，眼鼻保持平整。','这张照片的耳毛偏长而且较直，不能用作紧卷标准。','耳侧和前胸出现大面积相近的细碎纹理，轮廓沿裁剪线截断。']
+];
+let pet=0,mode=0;
+const stage=byId('stage');
+function buttons(id,index){
+  [...byId(id).querySelectorAll('button')].forEach((btn,i)=>{
+    btn.setAttribute('aria-pressed',String(i===index));
+    btn.onclick=()=>{if(id==='pets')selectPet(i);else{mode=i;paint()}};
+  });
+}
+function selectPet(index){
+  pet=index;
+  const {passes,stats:s,photoBox,photo:src,sim}=data[pet];
+  const ctx=byId('photo').getContext('2d'), photo=new Image();
+  ctx.setTransform(8,0,0,8,0,0);ctx.clearRect(0,0,120,120);
+  photo.onload=()=>{if(index===pet)ctx.drawImage(photo,...photoBox)};
+  photo.src=src;
+  byId('sim').src=sim;
+  if(!offline){byId('photoLink').href=src;byId('simLink').href=sim}
+  ['lead','photoText','simText'].forEach((key,i)=>byId(key).textContent=notes[pet][i]);
+  stage.max=passes.length;stage.value=passes.length;
+  const totals=s.normals.toLocaleString('zh-CN')+' 针　·　'+s.trims+' 次剪线　·　连续段中位数 '+s.median+' 针';
+  byId('stats').textContent=offline?'全版　'+totals+'　·　'+s.tinyRuns+' 个短段　·　'+(passes.length-1)+' 次换色':
+    totals+'　·　'+s.tinyRuns+' 个短段中有 '+(s.tinyRuns-s.tinyIn)+' 个从保护区外起针　·　保护区水平线长占 '+s.horizontalPct+'%';
+  if(offline)byId('sequence').replaceChildren(...passes.map(({color,names},i)=>{
+    const btn=document.createElement('button'), rgb=parseInt(color.slice(1),16);
+    btn.style.background=color;
+    btn.style.color=(rgb>>16)*.3+((rgb>>8)&255)*.59+(rgb&255)*.11>150?'#111':'#fff';
+    btn.textContent=i+1;
+    btn.title='第 '+(i+1)+' 色序　'+color+'　'+(names?.join('、')||'');
+    btn.setAttribute('aria-label',btn.title);
+    btn.onclick=()=>{stage.value=i+1;paint()};
+    return btn;
+  }));
+  buttons('pets',index);
+  paint();
+}
+function paint(){
+  const {passes,marks,guides}=data[pet],end=Number(stage.value),c=byId('plan').getContext('2d');
+  const current=passes[end-1];
+  buttons('modes',mode);
+  byId('pass').textContent=end+' / '+passes.length;
+  byId('key').style.background=current.color;
+  if(offline){
+    [...byId('sequence').children].forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===end-1)));
+    byId('progress').textContent='第 '+end+' 色序　'+current.color+'　'+(current.names?.join('、')||'')+
+      '　·　本色 '+current.count+' 针　·　累计 '+current.total.toLocaleString('zh-CN')+' 针';
+  }
+  byId('legend').textContent=[
+    '按真实换色顺序叠加。留意眼皮、口鼻和高光何时成形。',
+    '当前色序的全部连续段。空白代表此时没有落线。',
+    '橙红色标出只有 1 到 3 针的连续段，灰蓝色为其余针路。',
+    offline?'蓝绿色标出本次手工圈内长度至少 0.7 mm 的水平针，按针段中点判断。':'蓝绿色标出保护圈内长度至少 0.7 mm 的水平针，其余针路用灰色显示。',
+    '橙圈标眼睛，紫圈标鼻头，灰圈标保护范围。绿箭头从毛根指向毛尖，蓝线为手绘胡须。圈线表示手工引导范围。',
+    '落点按 1 mm 方格累计。浅绿 1 针、深绿 2–3 针、黄 4–5 针、橙 6–8 针、红 9 针以上。'
+  ][mode];
+  c.setTransform(12,0,0,12,0,0);
+  c.fillStyle='#eee6d6';c.fillRect(0,0,120,120);c.lineCap='round';c.lineJoin='round';
+  const lines=passes.slice(mode===1?end-1:0,end);
+  if(mode===5){
+    const counts=new Uint32Array(120*120);
+    for(const pass of lines)for(const path of pass.paths)for(let k=2;k<path.length;k+=2){
+      counts[Math.floor(path[k+1])*120+Math.floor(path[k])]++;
+    }
+    counts.forEach((v,i)=>{
+      if(!v)return;
+      c.fillStyle=v>=9?'#ad2027':v>=6?'#de6a26':v>=4?'#e7b848':v>=2?'#378a76':'#aad4ba';
+      c.fillRect(i%120,Math.floor(i/120),1,1);
+    });
+    byId('legend').textContent+=' 当前峰值 '+Math.max(...counts)+' 针。';
+    return;
+  }
+  for(let highlight=0;highlight<=([2,3].includes(mode)?1:0);highlight++){
+    for(const pass of lines){
+      c.strokeStyle=mode<2?pass.color:!highlight?'#afb7b7':mode===2?'#cd351d':'#00605c';
+      c.lineWidth=mode<2?0.27:highlight?0.45:0.19;
+      c.beginPath();
+      for(const path of pass.paths){
+        if(highlight && mode===2 && path.length>8)continue;
+        if(!highlight||mode===2){
+          c.moveTo(path[0],path[1]);
+          for(let j=2;j<path.length;j+=2)c.lineTo(path[j],path[j+1]);
+        }else for(let j=2;j<path.length;j+=2){
+          const x=path[j-2],y=path[j-1],u=path[j],v=path[j+1];
+          if(Math.abs(y-v)<0.001 && Math.hypot(x-u,y-v)>=0.7 &&
+             marks.some(([a,b,r])=>Math.hypot((x+u)/2-a,(y+v)/2-b)<=r)){
+            c.moveTo(x,y);c.lineTo(u,v);
+          }
+        }
+      }
+      c.stroke();
+    }
+  }
+  if(offline && mode!==3 && mode!==4)return;
+  c.setLineDash([0.85,0.55]);c.lineWidth=offline ? 0.55 : 0.32;
+  for(const [x,y,r,kind] of marks){
+    c.strokeStyle=kind==='nose'?'#8639a6':kind==='protect'?'#504842':'#c26a25';
+    c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();
+  }
+  c.setLineDash([]);
+  if(mode===4)for(const {points,tool} of guides){
+    c.beginPath();c.moveTo(...points[0]);for(const p of points.slice(1))c.lineTo(...p);
+    if(tool==='growth'){
+      const [x,y]=points.at(-1),[u,v]=points.at(-2),angle=Math.atan2(y-v,x-u);
+      for(const d of [-.54,.54]){c.moveTo(x,y);c.lineTo(x-3*Math.cos(angle+d),y-3*Math.sin(angle+d))}
+    }
+    c.lineWidth=1.16;c.strokeStyle='#fff';c.stroke();
+    c.lineWidth=.64;c.strokeStyle=tool==='whisker'?'#1664b1':'#00654f';c.stroke();
+  }
+}
+if(offline){
+  const plan=byId('plan');
+  plan.setAttribute('role','button');plan.tabIndex=0;
+  for(const id of ['photoLink','simLink','plan']){
+    const item=byId(id);
+    if(item!==plan)item.href='#zoom';
+    item.setAttribute('aria-haspopup','dialog');
+    item.onclick=event=>{
+      event.preventDefault();
+      const large=byId('large');
+      large.src=item===plan?plan.toDataURL():id==='photoLink'?data[pet].photo:data[pet].sim;
+      large.alt=id==='photoLink'?'去背景原照':id==='simLink'?'完整仿真':byId('legend').textContent;
+      byId('zoom').showModal();
+    };
+  }
+  plan.onkeydown=event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();plan.click()}};
+}
+stage.oninput=paint;
+selectPet(0);
+</script>
+</html>

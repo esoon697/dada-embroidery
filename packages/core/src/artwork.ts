@@ -24,10 +24,19 @@ export type ImageCrop = {
   height: number;
 };
 
-export type TraceMode = 'auto' | 'portrait' | 'tone' | 'flat' | 'legacy';
+export type TraceMode = 'auto' | 'portrait' | 'tone' | 'fur' | 'flat' | 'legacy';
+export type FurStyle = 'short' | 'long' | 'curly' | 'plush';
+export type FurAnalysis = {
+  tracks: number;
+  blendedTips: number;
+  whiskerRuns: number;
+  tufts?: number;
+  curls?: number;
+  featureLayers?: number;
+};
 /** Brush coordinates relative to the original asset, radius relative to its shorter side. */
 export type TraceStroke = {
-  tool: 'protect' | 'erase' | 'restore';
+  tool: 'protect' | 'erase' | 'restore' | 'texture' | 'guide' | 'growth' | 'eye' | 'nose' | 'whisker';
   radius: number;
   points: { x: number; y: number }[];
 };
@@ -37,6 +46,11 @@ export type ImageTraceOptions = {
   strokes?: TraceStroke[];
   /** Override automatic structural direction, or choose the tone raster angle. */
   angleDeg?: number;
+  /** Opt in to texture-guided photo stitches. An explicit angle takes priority. */
+  followTexture?: boolean;
+  /** Fur mode only. Density scales strand count across the local tangent. */
+  furStyle?: FurStyle;
+  furDensity?: number;
   maxColors: number;
   removeBackground: boolean;
   backgroundTolerance: number;

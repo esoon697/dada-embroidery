@@ -318,6 +318,8 @@ export type TraceImageOptions = {
   /** Simplification tolerance in source pixels. */
   simplifyTolerancePx?: number;
   sharedBoundaries?: boolean;
+  /** Inspect component IDs before contour simplification or area sorting. */
+  onLabeling?: (labeling: RegionLabeling) => void;
   maxComponents?: number;
   /** Ignore palette entries by index (e.g. faint background clusters). */
   ignorePaletteIndices?: number[];
@@ -330,6 +332,7 @@ export function traceRegions(image: QuantizedImage, options: TraceImageOptions):
     minSpanPx: (options.minSpanMm ?? 0) / options.mmPerPixel - 1e-9,
     onSmallSpan: options.onSmallSpan,
   });
+  options.onLabeling?.(labeling);
   const ignore = new Set(options.ignorePaletteIndices ?? []);
   const tolerance = options.simplifyTolerancePx ?? 0.8;
   const shared = options.sharedBoundaries ? partition(labeling, tolerance) : undefined;

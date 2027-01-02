@@ -1,10 +1,15 @@
-import type { ImageTraceOptions } from './artwork.js';
+import type { ImageTraceOptions, TraceStroke } from './artwork.js';
 import { buildEdgeBackgroundMask, detectBorderBackground, labDistanceSq, quantizeImage, rgbToLab, type QuantizedImage, type RgbaImage } from './color.js';
 import { labelRegions, traceRegions, tracedRegionsToObjects } from './vision.js';
 import { fitImageToCanvas } from './raster.js';
 import { ringsArea, ringsPerimeter, rotatePoint, simplifyPolyline } from './geometry.js';
 import type { Vec2 } from './units.js';
-import { tonePaths } from './tone.js';
+import { tonePaths, visibleBridge } from './tone.js';
+import { faceDirections, textureField } from './textureField.js';
+import { furProfiles, shapeFurField } from './fur.js';
+import { furFeatures, type FeatureHint } from './furFeatures.js';
+import { featurePalette } from './furPalette.js';
+import { furPaths } from './furPaths.js';
 
 /** Ignore antialiased logo edges. Detect rich gradients or dense screens. */
 export function looksPhotographic({ width, height, data }: RgbaImage): boolean {
@@ -33,19 +38,29 @@ export function looksPhotographic({ width, height, data }: RgbaImage): boolean {
 type Frame = { width: number; height: number; x: number; y: number; sourceWidth: number; sourceHeight: number };
 type PhotoInput = {
   source: RgbaImage; frame: Frame; assetId: string; options: ImageTraceOptions;
-  canvasWidthMm: number; canvasHeightMm: number; mode: 'portrait' | 'tone';
+  canvasWidthMm: number; canvasHeightMm: number; mode: 'portrait' | 'tone' | 'fur';
 };
 
-function brushMask({source, frame, options}: PhotoInput) {
+function projectStroke({source,frame}: PhotoInput, stroke:TraceStroke) {
+  const radius=Math.max(0.6,stroke.radius*Math.min(frame.sourceWidth,frame.sourceHeight)*source.width/frame.width);
+  const points=stroke.points.map(p=>({
+    x:(p.x*frame.sourceWidth-frame.x)*source.width/frame.width,
+    y:(p.y*frame.sourceHeight-frame.y)*source.height/frame.height,
+  }));
+  return {radius,points};
+}
+
+function brushMask(input: PhotoInput, texture=false) {
+  const {source,options}=input;
   const {width:w, height:h} = source;
   const mask = new Uint8Array(w * h);
   for (const stroke of options.strokes ?? []) {
-    const radius = Math.max(0.6, stroke.radius * Math.min(frame.sourceWidth, frame.sourceHeight) * w / frame.width);
+    // The texture selection must never restore an erased pixel or act as a detail mark.
+    if (texture ? stroke.tool!=='texture' : !['erase','restore','protect'].includes(stroke.tool)) continue;
+    const {radius,points}=projectStroke(input,stroke);
     const value = stroke.tool === 'erase' ? 1 : stroke.tool === 'restore' ? 2 : 3;
     let last: Vec2 | undefined;
-    for (const point of stroke.points) {
-      const px = (point.x * frame.sourceWidth - frame.x) * w / frame.width;
-      const py = (point.y * frame.sourceHeight - frame.y) * h / frame.height;
+    for (const {x:px,y:py} of points) {
       const start = last ?? { x: px, y: py };
       last = { x: px, y: py };
       const count = Math.max(1, Math.ceil(Math.hypot(start.x-px, start.y-py) / (radius * 0.5)));
@@ -385,22 +400,73 @@ export function tracePhoto(input: PhotoInput) {
   const marks=brushMask(input);
   const masked=photoSubject(source,options,marks,warnings);
   stage('mask');
+  const fur=mode==='fur' ? furProfiles[options.furStyle ?? 'long'] : undefined;
+  const follow=!!fur || (options.followTexture && options.angleDeg===undefined);
+  let selection=follow && options.strokes?.some(s=>s.tool==='texture') ? brushMask(input,true) : undefined;
+  // Only an explicit detail brush requests the old photo raster.
+  if (fur && marks.includes(3)) {
+    selection ??= new Uint8Array(marks.length).fill(1);
+    for (let p=0; p<marks.length; p++) if (marks[p]===3) selection[p]=0;
+  }
+  const guides=follow ? options.strokes?.filter(s=>s.tool==='guide' && s.points.length>1).map(s=>projectStroke(input,s)) : undefined;
+  const growth=fur ? options.strokes?.filter(s=>s.tool==='growth' && s.points.length>1).map(s=>projectStroke(input,s)) : undefined;
+  const hints:FeatureHint[]=[];
+  if (fur) for (const stroke of options.strokes ?? []) {
+    if ((stroke.tool!=='eye' && stroke.tool!=='nose') || !stroke.points.length) continue;
+    const {points:[p],radius}=projectStroke(input,stroke);
+    if (p.x<0 || p.y<0 || p.x>=source.width || p.y>=source.height ||
+        masked.data[4*(Math.floor(p.y)*source.width+Math.floor(p.x))+3]<=8) {
+      warnings.push('眼鼻中心位于裁剪外或禁绣区，已跳过该标记。');
+      continue;
+    }
+    if (hints.length>=16) throw new Error('单次眼鼻标记过多，请分开处理多只宠物。');
+    hints.push({kind:stroke.tool,center:{x:p.x*mm,y:p.y*mm},radius:radius*mm});
+  }
+  let field=follow ? textureField(masked,mm,selection,guides) : undefined;
+  if (follow) stage('texture');
   const work=smooth(masked,options.detail ?? 80);
   stage('smooth');
-  const quantized=quantizeImage(work,{maxColors:options.maxColors,removeBackground:false,sampleBudget:48000,sampleStride:1,stratified:true,attempts:3});
+  let quantized=quantizeImage(work,{maxColors:options.maxColors,removeBackground:false,sampleBudget:48000,sampleStride:1,stratified:true,attempts:3});
+  let features:ReturnType<typeof furFeatures>|undefined;
+  let active=hints;
+  // A rejected mark must not rotate the face, colour the coat or turn
+  // a flat image into fur. Retry only when the set of valid marks shrinks.
+  while (active.length) {
+    const q={...quantized,palette:quantized.palette.slice(),labels:quantized.labels.slice(),counts:quantized.counts.slice()};
+    featurePalette(masked,work,q,mm,active);
+    const result=furFeatures({image:masked,q,mm,hints:active,clear:(a,b)=>visibleBridge(q,a,b,mm)});
+    if (result.accepted.length===active.length) {
+      features=result;
+      quantized=q;
+      break;
+    }
+    active=result.accepted;
+  }
+  if (active.length<hints.length) warnings.push((hints.length-active.length)+
+    ' 处眼鼻标记重叠、太小或轮廓不清，已跳过。请调整标记范围。');
   restoreDetail(masked,work,quantized,marks);
   stage('palette');
-  if (mode==='tone') {
-    const objects=tonePaths(work,quantized,marks,options,assetId,mm,offsetMm);
+  if (mode==='tone' || mode==='fur') {
+    if (!field && (growth?.length || active.length)) {
+      field={x:new Float32Array(marks.length),y:new Float32Array(marks.length),selection};
+    }
+    const axis=fur && field ? shapeFurField(field,masked,mm,active,growth) : undefined;
+    const whiskers=fur ? options.strokes?.filter(s=>s.tool==='whisker').map(s=>projectStroke(input,s).points) : undefined;
+    const shared={image:work,q:quantized,marks,options,assetId,mm,offset:offsetMm,field,warnings};
+    const result=fur ? furPaths({...shared,profile:fur,whiskers,direction:axis,features})
+      : {...tonePaths(shared),furAnalysis:undefined};
     stage('coverage');
-    if (!objects.length) warnings.push('没有足够长的针行。请放大图案或调整蒙版。');
-    return {objects,warnings,merged:0,timings};
+    if (!result.objects.length) warnings.push('没有足够长的针行。请放大图案或调整蒙版。');
+    return {...result,warnings,merged:0,timings};
   }
   const merged=consolidate(quantized,marks,mm,options);
   stage('merge');
+  let directions: ReturnType<typeof faceDirections> = [];
   const regions=traceRegions(quantized,{mmPerPixel:mm,offsetMm,minAreaPx:1,maxComponents:6000,sharedBoundaries:true,
+    onLabeling:field ? labels=>{ directions=faceDirections(field,labels,mm); } : undefined,
     simplifyTolerancePx:0.35 + (100-(options.detail??80))*0.009});
   const objects=tracedRegionsToObjects(regions,{assetId,startZOrder:0});
+  let adjusted=0;
   objects.forEach((obj,i)=>{
     const area=ringsArea(obj.rings);
     const width=2*area/ringsPerimeter(obj.rings);
@@ -408,11 +474,15 @@ export function tracePhoto(input: PhotoInput) {
     const line=width<0.8 ? featureLines(obj.rings,mm) : undefined;
     if (line) { obj.openContours=true; obj.rings=line; }
     const satin=!line && options.angleDeg===undefined && width<4.2 ? ribbon(obj.rings,area) : undefined;
+    const topology=regions[i]!.topology;
+    const flow=topology && !line && !satin ? directions[topology.face] : undefined;
+    if (flow) adjusted++;
     obj.name=(line?'特征线 ':satin?'缎面柱 ':'明暗面 ')+(i+1);
-    obj.sourceRef.rasterRecipe={mode,angleDeg:options.angleDeg ?? satin?.angle ?? direction(ring),version:2,
-      topology:regions[i]!.topology, technique:line?'running':satin?'satin':'tatami',
+    obj.sourceRef.rasterRecipe={mode,angleDeg:options.angleDeg ?? satin?.angle ?? direction(ring),...flow,version:2,
+      topology, technique:line?'running':satin?'satin':'tatami',
       ...(satin ? {column:satin.column,spacingMm:0.38} : {})};
   });
+  if (follow && !adjusted) warnings.push('没有方向明确的填针分区，已保留原针向。可试用连续色调沿局部纹理走线。');
   // These faces partition a single image. Group them before assigning design
   // z-order so nested bounding boxes do not cause unnecessary colour changes.
   objects.sort((a,b)=>a.fillColor<b.fillColor?-1:a.fillColor>b.fillColor?1:0);

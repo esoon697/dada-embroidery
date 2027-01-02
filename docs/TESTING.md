@@ -33,6 +33,10 @@ AI 桌面回归使用全新配置和仅监听本机的模拟服务。覆盖有�
 
 ### 照片制版回归
 
+- [顺毛走线验证](绣法与顺毛走线验证.md)包括手绘毛向、选区与擦除叠加、弯曲和放射纹理、短连接及关闭后的兼容性。`node scripts/bench-photo.mjs --stress` 会在带孔波纹上比较原生与 Wasm 的完整针迹，核对方向、总线长、剪线和跨孔。开启顺毛的变体示例为 `{"texture":{"mode":"tone","maxColors":12,"detail":95,"followTexture":true}}`。
+- [动物毛发制版](动物毛发制版.md)包含四类毛发、毛尖叠色、标眼鼻与独立胡须的检查。压力测试比较四类毛发的实际方向和段长。指定单张照片与变体可用 `node scripts/bench-photo.mjs pet.png local-samples/pet-trial variants.json --variants-only`。
+- [宠物同图复核](research/pet-fur-validation.md)使用原照片、旧蒙版与既有基线。Windows 下运行 `node scripts/bench-pet-fur.mjs local-samples/pet-run`，再运行 `node scripts/compare-fur-modes.mjs local-samples/pet-run` 和 `node scripts/review-pet-fur.mjs local-samples/pet-run`。首次运行需使用新目录。只复核已有产物可用 `node scripts/verify-pet-fur.mjs local-samples/pet-run` 和 `node scripts/compare-fur-modes.mjs local-samples/pet-run --report`。
+
 - `npm test` 覆盖成对共边、画框四角、三岔与孔洞、缎面判定、默认照片预设重放、改区后重新配对、锁定、撤销、项目重开、可见覆盖面积和模型提案校验。`npm run test:engine` 包括弯曲针行跨孔检查、缎面交替轨道和缓存冷、热结果一致性。
 - `node scripts/bench-photo.mjs --stress` 额外核对两种弯曲方向、窄柱、高频纹理和一万独立对象。变体文件中可设置第一轮推荐项 `{"first":{"mode":"auto","autoSetup":true}}`，或 `{"field":{"mode":"portrait","bend":15}}` 强制所有闭合面试用弯曲参数。后者供压力测试，建议生产时仅在合适局部设置。
 - 桌面构建后运行 `node scripts/run-electron.mjs scripts/ai-electron-smoke.cjs`，本机回环模拟服务将核对图片请求与文本制版提案分流、试算和最终采用。脚本使用临时用户目录与测试密钥。

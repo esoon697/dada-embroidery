@@ -29,6 +29,10 @@ function recommendation(trace:ImportImageResult, project:ProjectSnapshot) {
   const heavy=trims>Math.max(30,needles/20);
   const {widthMm,heightMm}=project.design.canvas;
   const small=Math.min(widthMm,heightMm)*trace.options.scalePercent/100<75;
+  if (trace.analysis?.mode==='fur') return {
+    message:'放大查看毛尖和眼鼻，核对剪线次数。可固定当前版，与相同线色数的普通混线比较。',
+    label:'试算普通混线',patch:{mode:'tone',followTexture:false},
+  } as const;
   if (photo && heavy && (trace.options.maxColors>6 || (trace.options.detail??80)>63 || trace.analysis?.mode==='tone')) return {
     message:'每 '+Math.round(needles/Math.max(1,trims))+' 针约需剪线一次。减少色阶和细碎分区可缩短加工时间，可能损失细节。',
     label:'试算少剪线版',patch:{mode:'portrait',maxColors:Math.min(trace.options.maxColors,6),detail:63,ignoreSpecksMm:1.55,thinLinesToStitches:false},
@@ -136,6 +140,7 @@ export function CraftStudio({item,trace,sample,ready,joining,joinLabel,linked,cl
     {recipe.column && <small>原柱宽 {recipe.column.minWidthMm.toFixed(2)}–{recipe.column.maxWidthMm.toFixed(2)} mm · 绿色为中心线</small>}
     {type==='satin' && !recipe.column && <small>请核对长轴。过宽的缎面将按最大针长拆针。</small>}
     {recipe.mode==='tone' && <small>连续色调按整层改色与调针长。逐个明暗区修改请切到结构照片。</small>}
+    {recipe.mode==='fur' && <small>按整层换色。针长限制单针的最大跨度，原有毛束转折点会保留。</small>}
     <div className="craft-grid">
       {!outline && <NumberField label={type==='satin'?'柱轴':'针向'} min={0} max={179} unit="°" step={5}
         value={recipe.angleDeg} onChange={angleDeg=>edit({angleDeg})}/>}
@@ -211,7 +216,7 @@ export function CraftStudio({item,trace,sample,ready,joining,joinLabel,linked,cl
           {absent>0 && <small role="status">{absent} 项局部调整未匹配当前形状，已暂停应用。撤销分区变化可恢复。</small>}
           {linked && <small>画布上手动改过的针法与线色优先，锁定对象需先解锁。</small>}
         </section>}
-        <CraftCommand revision={item} path={selected} endpoint={endpoint} apply={proposal=>{
+        <CraftCommand revision={item} path={selected} endpoint={endpoint} fur={options.mode==='fur'} apply={proposal=>{
           if(proposal.scope==='image') choose(proposal.patch);
           else {
             const patch=proposal.patch;
